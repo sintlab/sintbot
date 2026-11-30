@@ -180,11 +180,11 @@ In a Feishu group, any text message is a task. Replies arrive in a card that app
 
 | Command | Effect |
 | --- | --- |
-| `/status` | Group status: model, project, busy or idle (steps and current work while busy), queue |
+| `/status` | Group status: model (and a pending model change), project, busy or idle (steps and current work while busy), queue |
 | `/skip` | Cancel only the current task; queued messages run next and the conversation is kept |
 | `/stop` | Stop the current task and cancel queued ones; the conversation is kept |
 | `/new` | Start a new conversation, forgetting the previous one (only while the group is idle) |
-| `/model` | Opens a tap-to-pick card: choose the backend, model and thinking depth, then confirm. You can also send `/model high`, `/model <model>` or `/model <backend>`. A model or depth change continues the conversation; a backend change starts a new one. Only while the group is idle |
+| `/model` | Opens a tap-to-pick card: choose the backend, model and thinking depth, then confirm. You can also send `/model high`, `/model <model>` or `/model <backend>`. A model or depth change continues the conversation; a backend change starts a new one. Change it at any time: a change made while a task runs applies from the next task, and the running task finishes on the model it started with |
 | `/hud` | Quota of the current model and usage of this conversation; Claude groups also show the idle compaction line and the last compaction time |
 | `/issue text` | Log feedback; review and close it in the console overview |
 | `/help` | List commands, with this group's project and model |
@@ -211,11 +211,11 @@ For a Claude Code model with a compaction line, the context bar has two marks: p
 
 The settings panel of a Claude Code group has Plugins: an unchecked MCP server is not loaded for that group, everything else loads as before, from the next turn. A server that cannot be reached is skipped and comes back by itself.
 
-With `--ui`, open `http://127.0.0.1:4600` on this Mac. The console shows each group, stops tasks, starts a new conversation for an idle group, binds new groups, switches the model or project folder of an idle group, and adds or configures models. For LAN access, set a console password in its settings first, then enable LAN access.
+With `--ui`, open `http://127.0.0.1:4600` on this Mac. The console shows each group, stops tasks, starts a new conversation for an idle group, binds new groups, switches a group's model (a change made while a task runs applies from the next task) or an idle group's project folder, and adds or configures models. For LAN access, set a console password in its settings first, then enable LAN access.
 
 The Chat page lists the conversations held on this Mac. There you can create one (project folder and model), send messages, stop the current task and start a new session; the model, access mode and project folder are still changed under Groups · Projects, where conversations appear beside groups. With only conversations and no chat platform connected, the console opens on this page.
 
-The Message action also works while a group is busy. It follows the group’s follow-up setting: the message waits for model reading or joins the queue. “Accepted” does not yet confirm that the model has read it. New sessions and model changes still require an idle group.
+The Message action also works while a group is busy. It follows the group’s follow-up setting: the message waits for model reading or joins the queue. “Accepted” does not yet confirm that the model has read it. New sessions still require an idle group; a model change made while the group is busy applies from its next task.
 
 Settings → Software updates checks for new releases. In the foreground setup above it shows the upgrade steps: press Ctrl-C and wait for exit, rerun the one-line installer, then start again with the same command. If your own launchd agent starts SintBot, Upgrade now waits until every group is idle and settled, installs the new version into an isolated release directory and switches the agent to it; if the new version does not connect every group within 90 seconds, the previous one is restored. A window shows each step, reconnects by itself while the service restarts and can be left running in the background. On the first start after an upgrade, each serving group gets one card listing what changed, with a link to that version's release notes on the website; to turn this off, clear "Announce upgrades in groups" under Settings → Software updates.
 

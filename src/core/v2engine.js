@@ -10,7 +10,7 @@ const { redact } = require('./redact')
 const { fmtStamp, normalizeTz } = require('./time')
 const { settleUsage, manifestPolicy, manifestHeader, manifestContext, manifestFeatures, manifestSkills,
   followupEnabled, systemAppendix, turnPrompt, engineTerminalStep, engineQueueStep,
-  idleCompactPlan, idleCompactSettle, idleCompactHold, compactEvent, classifyError, scheduleStep, unfinishedStep, briefStep, agentsView, quotaNotice, failureNotice, queueNotice, terminalClosure } = require('../agent/privatecore')
+  idleCompactPlan, idleCompactSettle, idleCompactHold, compactEvent, classifyError, scheduleStep, unfinishedStep, briefStep, agentsView, quotaNotice, failureNotice, queueNotice, terminalClosure, brainChange } = require('../agent/privatecore')
 const { taskId } = require('./enginecheckpoint')
 const { prepareCardTerminalPath } = require('./c2cardterminalpath')
 const { terminalReplyText, terminalNoticeText, TERMINAL_NOTICES } = require('./c2terminaleffectbridge')
@@ -26,6 +26,7 @@ const { modelName } = require('./modelname')
 const { chatLang, pick } = require('../chatlang')
 const { parseModelWords, resolveModel, effortsFor, speedsFor, fastNote, whatName, modelChoices, fillPicks, recommendEffort, MODEL_LIST_CAP } = require('./modelcmd')
 const { DEFAULT_VALUE: MODEL_CARD_DEFAULT } = require('../platform/modelcard')
+const { pendingBrainOf, sameBrain } = require('../groupbrain')
 // A /model card answers taps for ten minutes; older cards turn read-only.
 const MODEL_CARD_TTL_MS = 10 * 60 * 1000
 const { GROUP_COMMANDS, RUNTIME_ENTRY, runtimeCommand } = require('../runtimefacts')
@@ -224,7 +225,7 @@ const T = {
     threads ? '· /stop — 在任务的线程里发，只停那一件，排队的继续；在频道里发，手头和排队的全取消；之前聊的还记得'
       : '· /stop — 手头和排队的全取消；之前聊的还记得',
     '· /new — 忘掉之前聊的，从头开始（要等手头任务结束）',
-    `· /model — 看或改${w.of}模型：/model high 调深度、/model 型号 换型号（都接着当前对话）、/model 后端 换后端（开新对话）；要等手头任务结束`,
+    `· /model — 看或改${w.of}模型：/model high 调深度、/model 型号 换型号（都接着当前对话）、/model 后端 换后端（开新对话）；任务进行中改的，下个任务起生效`,
     '· /hud — 额度与本段对话的用量',
     '· /issue 一句话 — 记下问题反馈，给管理员看',
     '· /help — 这份说明',
@@ -236,7 +237,8 @@ const T = {
       : `△ ${w.recall}自己发的消息 = 取消那件事（已和别的消息合成一轮在做的除外）`,
     ...(readOnly ? [`△ ${w.here}为只读模式：能看代码、答问题；要改文件需管理员放开权限`] : []),
   ].join('\n'),
-  status: ({ model, project, state, doing = [], agents = [], queue, session, w = GROUP_WORDS }) => [`【${w.of}状态】`, `· 模型：${model}`,
+  status: ({ model, project, state, doing = [], agents = [], queue, session, pending = '', w = GROUP_WORDS }) => [`【${w.of}状态】`, `· 模型：${model}`,
+    ...(pending ? [`· 待生效：${pending}`] : []),
     `· 项目：${project}`, `· 状态：${state}`,
     ...(doing.length ? [`· 最近在做：${doing.join(' · ')}`] : []),
     ...agents,
@@ -284,7 +286,8 @@ const T = {
     if (o.speeds && o.speeds.length) L.push(o.speed === 'fast' ? '· 回到标准：/model 标准（接着当前对话）' : '· 开 Fast：/model fast（接着当前对话）')
     if (o.exModel) L.push(`· 换型号：/model ${modelName(o.exModel)}（接着当前对话）`)
     if (o.exProvider) L.push(`· 换后端：/model ${o.exProvider}（开新对话）`)
-    L.push('△ 要等手头任务结束才能改')
+    if (o.pending) L.push(`· 待生效：${o.pending}（下个任务起）`)
+    L.push('· 随时可改；任务进行中改的，下个任务起生效')
     return L.join('\n')
   },
   modelUnknownWord: (word, o) => (o.choices === null
@@ -304,16 +307,28 @@ const T = {
   // dropped: Fast was on and the new model has no Fast tier, so the group is
   // back at standard speed; said out loud, or it reads as still on.
   speedDropped: dropped => (dropped ? `\n· ${modelName(dropped) || dropped} 没有 Fast 档，已回到标准速度` : ''),
-  modelSwitched: (current, note, filled, dropped, w = GROUP_WORDS) => `✓ 已切到 ${current}\n△ 换了后端，新的一段对话从这里开始，之前聊的内容不再带着` + (note ? ` —— ${note}` : '')
+  modelSwitched: (current, note, filled, dropped, w = GROUP_WORDS) => `✓ 已切到 ${current}，下条消息起生效\n△ 换了后端，新开对话，之前聊的内容不再带着` + (note ? ` —— ${note}` : '')
     + (filled ? `\n· ${w.here}在这个后端还没选过${filled}，先用推荐的；要换就 /model 加名字` : '') + T.speedDropped(dropped),
-  modelChanged: (current, filled, dropped) => `✓ 已改为 ${current} —— 接着当前对话，下条消息生效\n· 对话很长时新型号可能装不下，可发 /new 重开`
+  modelChanged: (current, filled, dropped) => `✓ 已改为 ${current}，下条消息起生效\n· 对话很长时新型号可能装不下，可发 /new 重开`
     + (filled ? `\n· ${filled}先用推荐的` : '') + T.speedDropped(dropped),
-  effortSwitched: (effort, label) => `✓ 思考深度已调为 ${effort}（${label}）—— 接着当前对话，下条消息生效`,
+  effortSwitched: (effort, label) => `✓ 思考深度已调为 ${effort}（${label}），下条消息起生效`,
+  // Asked for while a task runs: held for the next task (fresh: the backend
+  // changes, so that task starts a new conversation; replaced: the change
+  // held before, now dropped).
+  // current: the running task's setting, '' when nothing has started yet (a
+  // message waiting for a slot is itself the next task).
+  modelDeferred: ({ to, current = '', fresh = false, replaced = '' }) => {
+    const notes = [fresh ? '新开对话' : '', replaced ? `替换 ${replaced}` : ''].filter(Boolean)
+    return `✓ 下个任务起改用 ${to}${notes.length ? `（${notes.join('，')}）` : ''}`
+      + (current ? `\n· 当前任务和补充的话仍用 ${current}；要马上换，先 /stop` : '')
+  },
+  modelCancelled: current => `✓ 已取消，继续用 ${current}`,
+  heldDropped: label => `\n· 之前记下的 ${label} 已取消`,
   // Speed changed (possibly together with depth): turning Fast on states its
   // cost first, then that scheduled tasks stay at standard speed.
   tuneSwitched: ({ effort, effortChanged, speed, label, note }) => {
     const did = [effortChanged ? `思考深度已调为 ${effort || '未选'}` : '', speed === 'fast' ? '已开 Fast' : '已回到标准速度'].filter(Boolean).join('、')
-    return `✓ ${did}（${label}）—— ` + (speed === 'fast' ? `${note}；` : '') + '接着当前对话，下条消息生效'
+    return `✓ ${did}（${label}），` + (speed === 'fast' ? `${note}；` : '') + '下条消息起生效'
       + (speed === 'fast' ? '；定时任务仍按标准速度' : '')
   },
   modelSwitchFailed: '△ 没换成 —— 请管理员到控制台看一下',
@@ -399,7 +414,7 @@ const T_EN = {
     threads ? '· /stop — sent in the thread of a task, it stops that task only and queued ones go on; sent in the channel, it cancels the current task and everything queued; the conversation is kept'
       : '· /stop — cancel the current task and everything queued; the conversation is kept',
     '· /new — forget the conversation so far and start over (waits for the current task to finish)',
-    `· /model — see or change ${w.of} model: /model high sets the thinking effort, /model plus a model name switches the model (both keep the conversation), /model plus a backend name switches the backend (starts a new conversation); waits for the current task to finish`,
+    `· /model — see or change ${w.of} model: /model high sets the thinking effort, /model plus a model name switches the model (both keep the conversation), /model plus a backend name switches the backend (starts a new conversation); a change made during a task applies from the next task`,
     '· /hud — quota and how much this conversation has used',
     '· /issue plus one sentence — report a problem to the admin',
     '· /help — this message',
@@ -408,7 +423,8 @@ const T_EN = {
       : `△ ${upperFirst(w.recall)} your own message to cancel that task (unless it is already running in one round with other messages)`,
     ...(readOnly ? [`△ ${upperFirst(w.here)} is read-only: it can read code and answer questions; changing files needs an admin to grant permission`] : []),
   ].join('\n'),
-  status: ({ model, project, state, doing = [], agents = [], queue, session, w = GROUP_WORDS_EN }) => [`${upperFirst(w.of)} status`, `· Model: ${model}`,
+  status: ({ model, project, state, doing = [], agents = [], queue, session, pending = '', w = GROUP_WORDS_EN }) => [`${upperFirst(w.of)} status`, `· Model: ${model}`,
+    ...(pending ? [`· Pending: ${pending}`] : []),
     `· Project: ${project}`, `· State: ${state}`,
     ...(doing.length ? [`· Recently: ${doing.join(' · ')}`] : []),
     ...agents,
@@ -443,7 +459,8 @@ const T_EN = {
     if (o.speeds && o.speeds.length) L.push(o.speed === 'fast' ? '· Back to standard: /model standard (keeps the conversation)' : '· Turn on Fast: /model fast (keeps the conversation)')
     if (o.exModel) L.push(`· Switch the model: /model ${modelName(o.exModel, 'en')} (keeps the conversation)`)
     if (o.exProvider) L.push(`· Switch the backend: /model ${o.exProvider} (starts a new conversation)`)
-    L.push('△ A change waits until the current task has finished')
+    if (o.pending) L.push(`· Pending: ${o.pending} (from the next task)`)
+    L.push('· Change it any time; a change made during a task applies from the next task')
     return L.join('\n')
   },
   modelUnknownWord: (word, o) => (o.choices === null
@@ -461,14 +478,21 @@ const T_EN = {
   modelSame: (current, w = GROUP_WORDS_EN) => `${upperFirst(w.here)} already uses ${current}; nothing changed`,
   modelBusy: '△ A task is still running — wait for it to finish before changing, or send /stop first',
   speedDropped: dropped => (dropped ? `\n· ${modelName(dropped, 'en') || dropped} has no Fast tier; back at standard speed` : ''),
-  modelSwitched: (current, note, filled, dropped, w = GROUP_WORDS_EN) => `✓ Switched to ${current}\n△ The backend changed, so a new conversation starts here and earlier messages are no longer carried along` + (note ? ` — ${note}` : '')
+  modelSwitched: (current, note, filled, dropped, w = GROUP_WORDS_EN) => `✓ Switched to ${current}; applies from the next message\n△ The backend changed, so a new conversation starts and earlier messages are no longer carried along` + (note ? ` — ${note}` : '')
     + (filled ? `\n· ${upperFirst(w.here)} had no ${filled} chosen on this backend, so the recommendation is used; to change it, send /model plus the name` : '') + T_EN.speedDropped(dropped),
-  modelChanged: (current, filled, dropped) => `✓ Changed to ${current} — the conversation continues; it applies from the next message\n· A long conversation may not fit the new model; send /new to start over`
+  modelChanged: (current, filled, dropped) => `✓ Changed to ${current}; applies from the next message\n· A long conversation may not fit the new model; send /new to start over`
     + (filled ? `\n· Using the recommended ${filled} for now` : '') + T_EN.speedDropped(dropped),
-  effortSwitched: (effort, label) => `✓ Thinking effort set to ${effort} (${label}) — the conversation continues; it applies from the next message`,
+  effortSwitched: (effort, label) => `✓ Thinking effort set to ${effort} (${label}); applies from the next message`,
+  modelDeferred: ({ to, current = '', fresh = false, replaced = '' }) => {
+    const notes = [fresh ? 'new conversation' : '', replaced ? `replaces ${replaced}` : ''].filter(Boolean)
+    return `✓ From the next task: ${to}${notes.length ? ` (${notes.join('; ')})` : ''}`
+      + (current ? `\n· The current task and its follow-ups stay on ${current}; to switch now, send /stop first` : '')
+  },
+  modelCancelled: current => `✓ Cancelled; staying on ${current}`,
+  heldDropped: label => `\n· The pending ${label} is cancelled`,
   tuneSwitched: ({ effort, effortChanged, speed, label, note }) => {
     const did = [effortChanged ? `thinking effort set to ${effort || 'none'}` : '', speed === 'fast' ? 'Fast turned on' : 'back at standard speed'].filter(Boolean).join(', ')
-    return `✓ ${upperFirst(did)} (${label}) — ` + (speed === 'fast' ? `${note}; ` : '') + 'the conversation continues; it applies from the next message'
+    return `✓ ${upperFirst(did)} (${label}); ` + (speed === 'fast' ? `${note}; ` : '') + 'applies from the next message'
       + (speed === 'fast' ? '; scheduled tasks stay at standard speed' : '')
   },
   modelSwitchFailed: '△ The change did not go through — please ask an admin to check the console',
@@ -641,7 +665,7 @@ class Engine {
       durableV2NormalRoute = true, durableV2StreamFrames = false,
       durableV2AcquireCapacity = null, durableV2SealCapacity = null,
       durableV2SwitchProvider = null, durableV2SetBrain = null, durableV2ModelCatalog = null,
-      durableV2ModelCard = null,
+      durableV2ModelCard = null, durableV2SetPendingBrain = null, durableV2PromoteBrain = null,
       durableV2UsageProbe = null, durableV2Issues = null,
       durableV2Version = '', durableV2DataDir = '', durableV2ConsoleEnabled = false,
       durableV2CompactSession = null, durableV2CapacitySnapshot = null,
@@ -670,6 +694,8 @@ class Engine {
         durableV2SealCapacity !== null && !sync(durableV2SealCapacity) ||
         durableV2SwitchProvider !== null && !sync(durableV2SwitchProvider) ||
         durableV2SetBrain !== null && !sync(durableV2SetBrain) ||
+        durableV2SetPendingBrain !== null && !sync(durableV2SetPendingBrain) ||
+        durableV2PromoteBrain !== null && !sync(durableV2PromoteBrain) ||
         durableV2ModelCatalog !== null && typeof durableV2ModelCatalog !== 'function' ||
         durableV2ModelCard !== null && !sync(durableV2ModelCard) ||
         durableV2UsageProbe !== null && typeof durableV2UsageProbe !== 'function' ||
@@ -687,7 +713,7 @@ class Engine {
       durableV2AssertWriterLock, durableV2Journal, durableV2NormalRoute,
       durableV2StreamFrames, durableV2AcquireCapacity, durableV2SealCapacity,
       durableV2SwitchProvider, durableV2SetBrain, durableV2ModelCatalog, durableV2ModelCard,
-      durableV2UsageProbe, durableV2Issues, durableV2Version,
+      durableV2SetPendingBrain, durableV2PromoteBrain, durableV2UsageProbe, durableV2Issues, durableV2Version,
       durableV2DataDir, durableV2ConsoleEnabled, durableV2CompactSession, durableV2CapacitySnapshot,
       durableV2RecoveryNotes, durableV2RollbackWindow })
     this.projectMemory = options.projectMemory || null
@@ -986,6 +1012,19 @@ _resolveProvider(chatId, group) {
 _brain(group, name, provider) {
     return groupBrain(group, name, provider, { defaultProvider: this.cfg.defaultProvider })
   }
+// The change this group holds for its next task, as /model names a setting
+// ('' when none is held or this run cannot hold one).
+_pendingLabel(group, lang = 'zh') {
+    const held = this.durableV2SetPendingBrain ? pendingBrainOf(group?.pendingBrain) : null
+    return held ? brainLabel(held.provider, this._heldBrain(held), lang) : ''
+  }
+// What a held change runs on: its own picks over the card's defaults, the way
+// the group will read them once it is written.
+_heldBrain(held) {
+    const pick = { ...(held.model ? { model: held.model } : {}), ...(held.effort ? { effort: held.effort } : {}),
+      ...(held.speed ? { speed: held.speed } : {}) }
+    return this._brain({ provider: held.provider, providerPrefs: { [held.provider]: pick } }, held.provider, this.cfg.providers?.[held.provider])
+  }
 
 // Chat commands are answered before any receipt, like /stop with nothing to
 // stop: nothing enters the journal and each returns its single reply as an
@@ -1039,7 +1078,8 @@ async _durableV2Command(msg, cmd, rest, platform = null) {
       if (busy && rt.v2Agents) {
         try { agents = agentRows(rt.v2Agents, null, lang).lines.map(line => redact(line, { pii: group?.redactPii !== false })) } catch {}
       }
-      return reject('status', T.status({ model: label(name, provider), project: projectName(group, lang), state,
+      return reject('status', T.status({ model: label(name, provider), pending: this._pendingLabel(group, lang),
+        project: projectName(group, lang), state,
         doing: busy && Array.isArray(rt.v2Doing) ? rt.v2Doing : [], agents, queue: queued,
         session: this.store.getSession(msg.chatId) ? T.sessionActive : T.sessionNone, w }))
     }
@@ -1091,8 +1131,9 @@ async _durableV2Command(msg, cmd, rest, platform = null) {
 // /model: backend · model · thinking depth. Words are parsed exactly
 // (core/modelcmd.js); the decision is _durableV2ApplyModel (shared with the
 // model card) and the write goes through the console's configuration writer.
-// Every change needs this group idle and settled; only a backend change
-// starts a new conversation.
+// An idle group changes now; a busy one holds the change for its next task
+// (the built-in core's brainChange). Only a backend change starts a new
+// conversation.
 async _durableV2ModelCommand(msg, want, group, w = null) {
     const reject = (reason, notice) =>
       rejectC2Input('C2 v2 model command answered before receipt', { reason, notice })
@@ -1112,7 +1153,7 @@ async _durableV2ModelCommand(msg, want, group, w = null) {
       const o = this._modelOpts(names, name, cat, cur, lang)
       const concrete = cat && Array.isArray(cat.models) ? cat.models.map(m => m.id) : []
       const exModel = concrete.find(c => (o.choices || []).includes(c) && c !== cur.model) || ''
-      const text = T.modelInfo({ ...o, w, current: brainLabel(name, cur, lang),
+      const text = T.modelInfo({ ...o, w, current: brainLabel(name, cur, lang), pending: this._pendingLabel(group, lang),
         exEffort: exEffortOf(o.efforts, cur.effort), exModel,
         exProvider: names.find(n => n !== name) || '' })
       // Feishu gets a tap-to-pick card; the text above is its fallback.
@@ -1206,10 +1247,17 @@ async _modelPanel(chatId, group, extra = {}) {
       const note = lang === 'en'
         ? (dp !== name ? 'Backend changed — a new conversation will start' : dModel !== b.model ? 'Model changed — the conversation continues' : `Only the ${tuned} ${effortTuned && speedTuned ? 'change' : 'changes'} — the conversation continues`)
         : dp !== name ? '换了后端 —— 会开新对话' : dModel !== b.model ? '换了型号 —— 接着当前对话' : `只调${tuned} —— 接着当前对话`
+      // A task running now keeps its setting: the change is held for the next one.
+      const later = this._durableV2GroupBusy(chatId) ? pick(lang, ' · 有任务在跑，下个任务起生效', ' · a task is running; applies from the next task') : ''
       preview = { to: brainLabel(dp, { model: dModel, effort: dEffort, speed: dSpeed }, lang),
-        note: note + (speedDropped ? pick(lang, ' · 这个型号没有 Fast，回到标准速度', ' · this model has no Fast tier; back to standard speed') : '') }
+        note: note + (speedDropped ? pick(lang, ' · 这个型号没有 Fast，回到标准速度', ' · this model has no Fast tier; back to standard speed') : '') + later }
+    } else if (this._pendingLabel(group, lang)) {
+      // The draft is the setting in use while a change is held: confirming it
+      // cancels that change.
+      preview = { cancel: true, to: brainLabel(dp, { model: dModel, effort: dEffort, speed: dSpeed }, lang),
+        note: pick(lang, '取消待生效的更改', 'Cancels the pending change') }
     }
-    return { mode, current, draft, preview, failover: '', quota: '',
+    return { mode, current, draft, preview, failover: '', quota: '', pending: this._pendingLabel(group, lang),
       backends: names.map(n => ({ name: n, selected: n === dp })),
       model, efforts, speeds, speedNote, issuedAt: extra.issuedAt || 0, ...marked }
   }
@@ -1257,6 +1305,22 @@ async handleModelCard({ chatId, who = '', value = {}, option } = {}) {
       ...(speed !== undefined ? { speed } : {}) },
     { sender: by, said: `[模型卡] ${d.p}·${d.m || '-'}·${d.e || '-'}${d.s === 'fast' ? '·fast' : ''}`, source: 'card' })
     if (out.kind === 'reject' && out.reason === 'busy') return { toast: { type: 'warning', content: pick(lang, '手头还有任务在跑 —— 等它做完再确认，或先发 /stop', 'A task is still running — confirm after it finishes, or send /stop first') } }
+    if (out.kind === 'deferred' || out.kind === 'cancelled') {
+      const at = fmtStamp(now, this.tz).slice(-5)
+      const deferred = out.kind === 'deferred'
+      return {
+        toast: { type: deferred ? 'success' : 'info', content: deferred
+          ? pick(lang, `下个任务起改用 ${out.label}`, `From the next task: ${out.label}`)
+          : pick(lang, `已取消，继续用 ${out.label}`, `Cancelled; staying on ${out.label}`) },
+        state: { mode: 'receipt', current: deferred ? out.current : out.label, ...(lang === 'en' ? { lang } : {}),
+          receipt: deferred
+            ? { kind: 'deferred', line: pick(lang, `${by} 改为 ${out.label} · 下个任务起生效${out.switching ? ' · 新开对话' : ''}${out.replaced ? ` · 替换 ${out.replaced}` : ''} · ${at}`,
+              `${by} changed it to ${out.label} · applies from the next task${out.switching ? ' · new conversation' : ''}${out.replaced ? ` · replaces ${out.replaced}` : ''} · ${at}`),
+            before: out.running ? pick(lang, `当前任务和补充的话仍用 ${out.current}`, `The current task and its follow-ups stay on ${out.current}`) : '' }
+            : { kind: 'cancelled', line: pick(lang, `${by} 取消了待生效的更改 · 继续用 ${out.label} · ${at}`,
+              `${by} cancelled the pending change · staying on ${out.label} · ${at}`) } },
+      }
+    }
     if (out.kind === 'reject' || out.kind === 'failed') return { toast: { type: 'error', content: String(out.text || '').split('\n')[0].replace(/^△\s*/, '') } }
     const g2 = (this.cfg.groups && this.cfg.groups[chatId]) || group
     if (out.kind === 'same') return { toast: { type: 'info', content: pick(lang, '已经是这个了，没有变化', 'Already set to this; nothing changed') }, state: await this._modelPanel(chatId, g2, { issuedAt: now }) }
@@ -1303,14 +1367,19 @@ _logModelReject(chatId, said, reason, sender) {
 
 // pw = { provider?, model?, models?, effort?, speed? } from parseModelWords,
 // or the model card's confirmed draft. Returns { kind, reason?, text, label?, after? }
-// with kind ∈ reject | failed | same | switched | model | effort | tune.
+// with kind ∈ reject | failed | same | switched | model | effort | tune |
+// deferred (held for the next task) | cancelled (a held change dropped).
 // Missing picks on the target backend are filled with the catalog's
 // recommendation (fillPicks); a depth-only change never fills a model.
 // speed: 'fast' turns Fast on, '' goes back to standard (meaningful, not
 // "unset"), undefined leaves it alone. Like depth it keeps the session; Fast
 // on a model without the tier (live catalog) refuses the whole command, and a
 // model or backend change onto such a model drops Fast and says so (fillPicks).
-async _durableV2ApplyModel(chatId, group, pw, { sender = 'unknown', said = '', source = 'command', w = null } = {}) {
+async _durableV2ApplyModel(chatId, group, pw, { sender = 'unknown', said = '', source = 'command', w = null, retried = false } = {}) {
+    // The caller read the group before awaiting the model list; a task that
+    // started meanwhile may have written a held change into it.
+    group = this.cfg.groups?.[chatId] || group
+    const asked = pw
     const reject = (reason, text) => { this._logModelReject(chatId, said, reason, sender); return { kind: 'reject', reason, text } }
     const lang = chatLang(group)
     const T = textsFor(lang)
@@ -1366,17 +1435,71 @@ async _durableV2ApplyModel(chatId, group, pw, { sender = 'unknown', said = '', s
     } else if (pw.speed !== undefined) speed = pw.speed === (tBrain.speed || '') && model === undefined && !switching ? undefined : pw.speed
     else speed = f.speed
     const current = brainLabel(name, this._brain(group, name, provider), lang)
-    if (!switching && model === undefined && effort === undefined && speed === undefined) return { kind: 'same', text: T.modelSame(current, w), label: current }
-    // Speed alone is read at the next turn's start and keeps the session, so
-    // it may change while a task runs; anything else waits for the group.
+    const changed = switching || model !== undefined || effort !== undefined || speed !== undefined
+    // The whole setting asked for, as the group's own picks on the target
+    // backend (what the user asked for, else what the group had chosen; never
+    // a card default, which keeps following the card). The label is what it
+    // runs on.
+    const want = { provider: target, model: model === undefined ? tBrain.groupModel || '' : model,
+      effort: effort === undefined ? tBrain.groupEffort || '' : effort,
+      speed: speed === undefined ? tBrain.speed || '' : speed }
+    const wantLabel = brainLabel(target, { model: model === undefined ? tBrain.model : model,
+      effort: effort === undefined ? tBrain.effort : effort, speed: want.speed }, lang)
+    // A setting may change at any time. While the group is busy it is held
+    // for the next task: the running one, follow-ups included, finishes on the
+    // setting it started with. When idle it is written now, after any idle
+    // compaction stops; one that does not stop counts as busy.
+    let busy = this._durableV2GroupBusy(chatId)
     const speedOnly = !switching && model === undefined && effort === undefined && speed !== undefined
-    if (!speedOnly) {
-      if (this._durableV2GroupBusy(chatId)) return reject('busy', T.modelBusy)
+    if (changed && !busy && !speedOnly) {
       const stopping = this._stopIdleCompact(this.rts.get(chatId), '会话已重置')
-      if (stopping && await stopping !== true) return reject('busy', T.modelBusy)
-      if (this._durableV2GroupBusy(chatId)) return reject('busy', T.modelBusy)
+      if (stopping && await stopping !== true) busy = true
+      if (this._durableV2GroupBusy(chatId)) busy = true
+    }
+    // Read after every wait above: a task that started meanwhile may have
+    // written the change held before.
+    const live = this.cfg.groups?.[chatId] || group
+    // The group was rewritten during those waits (a held change applied, say):
+    // what was resolved against it may name the wrong backend; resolve again.
+    if (live !== group && !retried) return this._durableV2ApplyModel(chatId, live, asked, { sender, said, source, w, retried: true })
+    const held = this.durableV2SetPendingBrain ? pendingBrainOf(live.pendingBrain) : null
+    const heldLabel = held ? brainLabel(held.provider, this._heldBrain(held), lang) : ''
+    // The running task keeps its setting; a message still waiting for a slot
+    // or in the queue is the next task, so only a started one is named.
+    const running = !!this.rts.get(chatId)?.v2RunnerGeneration
+    let decision
+    try {
+      decision = brainChange({ busy, changed, pending: !!held, samePending: !!held && sameBrain(want, held) }).kind
+    } catch (error) {
+      this.log(`/model failed for ${chatId}: ${error?.message || String(error)}`)
+      return { kind: 'failed', reason: 'failed', text: T.modelSwitchFailed }
+    }
+    if (decision === 'same') return { kind: 'same', text: T.modelSame(current, w), label: current }
+    // A host that cannot hold a change: speed alone is still written while a
+    // task runs (read at the next start, session kept); anything else waits.
+    if (decision !== 'apply' && !this.durableV2SetPendingBrain) {
+      if (!speedOnly) return reject('busy', T.modelBusy)
+      decision = 'apply'
     }
     if (this.durableV2AssertWriterLock() !== true) return reject('busy', T.modelBusy)
+    const hold = (replacing = decision === 'replace') => {
+      this.durableV2SetPendingBrain(chatId, { ...want, by: sender, source, at: Date.now() })
+      const replaced = replacing ? heldLabel : ''
+      this.log(`/model held for the next task: ${chatId} ${target}·${want.model || '-'}·${want.effort || '-'}${want.speed ? '·' + want.speed : ''}${replaced ? ' (replaces a held change)' : ''} (by ${sender}, ${source})`)
+      return { kind: 'deferred', text: T.modelDeferred({ to: wantLabel, current: running ? current : '', fresh: switching, replaced }),
+        label: wantLabel, current, switching, replaced, running }
+    }
+    if (decision === 'cancel' || decision === 'defer' || decision === 'replace') {
+      try {
+        if (decision !== 'cancel') return hold()
+        this.durableV2SetPendingBrain(chatId, null)
+        this.log(`/model: ${chatId} held change dropped, stays on ${name} (by ${sender}, ${source})`)
+        return { kind: 'cancelled', text: T.modelCancelled(current), label: current }
+      } catch (error) {
+        this.log(`/model failed for ${chatId} → ${target}: ${error?.message || String(error)}`)
+        return { kind: 'failed', reason: 'failed', text: T.modelSwitchFailed }
+      }
+    }
     let r
     try {
       if (this.durableV2SetBrain) {
@@ -1386,6 +1509,12 @@ async _durableV2ApplyModel(chatId, group, pw, { sender = 'unknown', said = '', s
         this.durableV2SwitchProvider(chatId, target)
       } else throw new Error('Model and depth writer unavailable')
     } catch (error) {
+      // A task began between the decision and the write: hold it instead.
+      if (/settled|任务进行中|空闲/.test(error?.message || '') && this.durableV2SetPendingBrain) {
+        try {
+          return hold(brainChange({ busy: true, changed, pending: !!held, samePending: !!held && sameBrain(want, held) }).kind === 'replace')
+        } catch {}
+      }
       this.log(`/model failed for ${chatId} → ${target}: ${error?.message || String(error)}`)
       return { kind: 'failed', reason: 'failed',
         text: /settled|任务进行中|空闲/.test(error?.message || '') ? T.modelBusy : T.modelSwitchFailed }
@@ -1398,6 +1527,8 @@ async _durableV2ApplyModel(chatId, group, pw, { sender = 'unknown', said = '', s
     const filled = f.filled.length ? f.filled.join(pick(lang, '和', ' and ')) : ''
     // Fast was on and the model now in effect has no tier: say it went back to standard.
     const dropped = f.speedDropped && tBrain.speed === 'fast' && after.speed !== 'fast' ? (after.model || target) : ''
+    // A change held for the next task that this one replaced is said, not dropped silently.
+    const withHeld = text => (held && !sameBrain(want, held) ? text + T.heldDropped(heldLabel) : text)
     if (switching) {
       let note = ''
       try {
@@ -1406,17 +1537,17 @@ async _durableV2ApplyModel(chatId, group, pw, { sender = 'unknown', said = '', s
         const h = this.projectMemory ? this.projectMemory(group.workdir, opts) : null
         if (h?.note) note = h.note
       } catch {}
-      return { kind: 'switched', text: T.modelSwitched(label, note, filled, dropped, w), label, after }
+      return { kind: 'switched', text: withHeld(T.modelSwitched(label, note, filled, dropped, w)), label, after }
     }
-    if (r?.modelChanged) return { kind: 'model', text: T.modelChanged(label, filled, dropped), label, after }
+    if (r?.modelChanged) return { kind: 'model', text: withHeld(T.modelChanged(label, filled, dropped)), label, after }
     // Speed changed (maybe with depth): kind 'tune'; a depth-only change keeps its own receipt.
     const speedChanged = r ? !!r.speedChanged : speed !== undefined && (tBrain.speed || '') !== (after.speed || '')
     if (speedChanged) {
       const effortChanged = r ? !!r.effortChanged : effort !== undefined && tBrain.effort !== after.effort
-      return { kind: 'tune', text: T.tuneSwitched({ effort: after.effort, effortChanged, speed: after.speed || '', note: fastNote(cat, after.model, lang),
-        label: brainLabel(target, { model: after.model, effort: effortChanged ? '' : after.effort }, lang) }), label, after }
+      return { kind: 'tune', text: withHeld(T.tuneSwitched({ effort: after.effort, effortChanged, speed: after.speed || '', note: fastNote(cat, after.model, lang),
+        label: brainLabel(target, { model: after.model, effort: effortChanged ? '' : after.effort }, lang) })), label, after }
     }
-    return { kind: 'effort', text: T.effortSwitched(after.effort, brainLabel(target, { model: after.model }, lang)), label, after }
+    return { kind: 'effort', text: withHeld(T.effortSwitched(after.effort, brainLabel(target, { model: after.model }, lang))), label, after }
   }
 
 // Before a step of another message (a new message, a follow-up taken over or
@@ -2637,6 +2768,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
     rt.v2CardQuotaFailure = false
     rt.v2CardFailureNotice = false
     rt.v2CardModelInfo = null
+    rt.v2BrainSwitch = null
     rt.v2CardBinding = null
     rt.v2CardAnchor = null
     rt.v2CardJoinedNames = []
@@ -2671,6 +2803,25 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
         generation, verifyGeneration })
       if (capability.effectId !== effectId) {
         throw new Error('C2 v2 runner effect changed before start')
+      }
+      // The change held while an earlier task ran is written now, before this
+      // task reads its settings or its session: this is the next task it was
+      // held for. One that can no longer be written is dropped and the task
+      // runs on the setting the group has; its reply card says which. One
+      // that cannot even be dropped stays held for the task after.
+      if (this.durableV2PromoteBrain && pendingBrainOf(this.cfg.groups?.[chatId]?.pendingBrain)) {
+        const lang = this._chatLang(chatId)
+        let out = null
+        try { out = this.durableV2PromoteBrain(chatId) } catch (error) {
+          out = { ok: false, pending: pendingBrainOf(this.cfg.groups?.[chatId]?.pendingBrain), error: error?.message || String(error) }
+        }
+        if (out?.pending) {
+          // Kept: it could not be written for now (another group opening, say)
+          // and is tried again at the next task; the card says it waits.
+          rt.v2BrainSwitch = { ok: out.ok === true, kept: !!out.kept, to: cardModelDetail(cardModelInfo(this._heldBrain(out.pending), lang), null) || out.pending.provider }
+          this.log(out.ok ? `held model change applied: ${chatId} → ${out.pending.provider}·${out.pending.model || '-'}·${out.pending.effort || '-'}`
+            : `held model change ${out.kept ? 'kept for the next task' : 'dropped'}: ${chatId} → ${out.pending.provider}: ${out.error || 'not written'}`)
+        }
       }
       const projection = createC2TurnProjection({ receiptId, turnToken,
         quiet: receipt.quiet, requireResult: true,
@@ -3471,8 +3622,13 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
       // the turn, the footer keeps the count next to the model.
       let agentCount = 0
       try { agentCount = rt.v2Agents ? agentRows(rt.v2Agents, null).total : 0 } catch {}
+      // The first task after a held change names the switch next to its model.
+      const switched = rt.v2BrainSwitch, modelDetail = cardModelDetail(rt.v2CardModelInfo, rt.v2RunnerResult)
+      const lang = this._chatLang(chatId)
       const footerDetail = job.platform.features?.cardQuota === true
-        ? [cardModelDetail(rt.v2CardModelInfo, rt.v2RunnerResult),
+        ? [switched?.ok && modelDetail ? pick(lang, '已换成 ', 'Switched to ') + modelDetail
+          : switched?.kept ? modelDetail + pick(lang, `（${switched.to} 留到下个任务）`, ` (${switched.to} waits for the next task)`)
+          : switched && !switched.ok ? modelDetail + pick(lang, `（没换成 ${switched.to}）`, ` (not switched to ${switched.to})`) : modelDetail,
           agentCount > 0 ? `${agentCount} agent${agentCount > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') : ''
       // Milestones from tool calls first, then the model's own `>> ` lines;
       // the card shows them in its "process" fold (display only).

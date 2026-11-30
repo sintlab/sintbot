@@ -5,7 +5,7 @@
 // two stay in sync.
 
 const http = require('node:http')
-const { followupEnabled, groupsView, usageView, machineView, proxyView, connectPlan, claudePluginPlan, modelDefaults } = require('../agent/privatecore')
+const { followupEnabled, groupsView, usageView, machineView, proxyView, connectPlan, claudePluginPlan, modelDefaults, brainChange } = require('../agent/privatecore')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -56,7 +56,7 @@ const { feishuClient, fetchBotOpenId, fetchAppIdentity, fetchChats, createChat, 
 const { slackPrecheck, fetchSlackChannels, sendSlackText, slackInviteHint } = require('../platform/slack') // Slack:控制台侧只用这几个助手(收发在 daemon 里)
 const { getUsage, refreshUsage, usageFacts, queryable } = require('../usage')
 const brainMod = require('../core/brain') // a group's model and depth on one backend: the single resolver
-const { applyBrainChange, auditRow } = require('../groupbrain')
+const { applyBrainChange, auditRow, pendingBrainOf, sameBrain } = require('../groupbrain')
 const { effortsFor, fillPicks, speedsFor, fastNote } = require('../core/modelcmd')
 
 // 反馈本默认落点(与 CLI / 群命令同一个文件 —— 三个入口一本账,不许各记各的)
@@ -620,12 +620,43 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       const maximum = codexCatalogWindows().get(nextModel)?.maxTokens
       if (maximum && tProv.contextWindowTokens > maximum) return { status: 400, body: { error: `「${target}」的自定义上下文窗口超过这个型号的上限 ${maximum} token,先在「模型」页调小` } }
     }
+    const held = runtimePolicy && runtimePolicy.setPendingBrain ? pendingBrainOf(g.pendingBrain) : null
     const r = applyBrainChange(raw, chatId, { provider: switching ? target : undefined, model, effort, ...(speed !== undefined ? { speed } : {}) })
     if (r.error === 'bad-speed') return { status: 400, body: { error: BAD_SPEED_TEXT } }
     if (r.error) return { status: 400, body: { error: r.error } }
-    if (!r.changed) return { status: 200, body: { ...(await buildState()), brainChange: { changed: false } } }
+    // A setting may change at any time: while the group is busy it is held for
+    // its next task (the running one keeps the setting it started with), the
+    // same rule as /model in the chat (the binary core's brainChange).
+    // The group's own picks (a card default keeps following the card); the
+    // reply names what it runs on.
+    const want = { provider: target, model: r.after.groupModel || '', effort: r.after.groupEffort || '', speed: r.after.speed || '' }
+    const canHold = !!(runtimePolicy && runtimePolicy.setPendingBrain && runtimePolicy.groupSettled)
+    const hold = async () => {
+      try { runtimePolicy.setPendingBrain(chatId, { ...want, by, source: 'console', at: Date.now() }) } catch (e) {
+        return { status: 400, body: { error: (e && e.message) || String(e) } }
+      }
+      return { status: 200, body: { ...(await buildState()), brainChange: { changed: true, deferred: true, switching: r.switching,
+        provider: target, model: r.after.model || '', effort: r.after.effort || '', speed: want.speed, filled: f.filled } } }
+    }
+    if (canHold) {
+      let kind
+      try {
+        kind = brainChange({ busy: runtimePolicy.groupSettled(chatId) !== true, changed: r.changed, pending: !!held,
+          samePending: !!held && sameBrain(want, held) }).kind
+      } catch (e) { return { status: 500, body: { error: (e && e.message) || String(e) } } }
+      if (kind === 'cancel') {
+        try { runtimePolicy.setPendingBrain(chatId, null) } catch (e) { return { status: 400, body: { error: (e && e.message) || String(e) } } }
+        return { status: 200, body: { ...(await buildState()), brainChange: { changed: false, cancelled: true } } }
+      }
+      if (kind === 'defer' || kind === 'replace') return hold()
+      if (kind === 'same') return { status: 200, body: { ...(await buildState()), brainChange: { changed: false } } }
+      // apply: written now; the change held before goes with it.
+      delete raw.groups[chatId].pendingBrain
+    } else if (!r.changed) return { status: 200, body: { ...(await buildState()), brainChange: { changed: false } } }
     try { writeRaw(raw) } catch (e) {
       const m = (e && e.message) || String(e)
+      // A task began between the decision and the write: hold it instead.
+      if (canHold && /settled|unresolved|未结/.test(m)) return hold()
       return { status: 400, body: { error: /settled|unresolved|未结/.test(m) ? '该群有任务进行中或记录未结账，等它结束后再改' : m } }
     }
     audit.append(auditRow(chatId, r, { source: 'console', by }))

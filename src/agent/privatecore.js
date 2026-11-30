@@ -1,9 +1,9 @@
-// ABI v52 adapter for the built-in decision core. Manifest assembly still stays in JS.
+// ABI v53 adapter for the built-in decision core. Manifest assembly still stays in JS.
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '66afa81d729f0bddcb7289290d9c5998b721f74ceaaf0bbe672890ef0839683f'
+const EXPECTED_SHA256 = '472b64a563cd3b1663d54dc71cef1addddb4b7ae8fefd7f5e4472b6ae0a38d50'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 52) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 53) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1212,6 +1212,19 @@ function queueNotice(input) {
   return value
 }
 
+// ABI 53: what a change of a group's backend, model, depth or speed does:
+// written now when the group is idle, held for its next task while it is
+// busy (the running task finishes on the setting it started with), a held
+// one replaced, or dropped when the request is the setting in use.
+const BRAIN_CHANGE_KINDS = ['same', 'apply', 'defer', 'replace', 'cancel']
+function brainChange(input) {
+  const value = coreJson('brain_change', input, 'decide the model change')
+  if (!isObject(value) || !BRAIN_CHANGE_KINDS.includes(value.kind)) {
+    throw new Error('SintBot binary core returned an invalid model change')
+  }
+  return value
+}
+
 // ABI 46: what a Claude Code stream event is to the running turn, before the
 // executor's start signal and after the turn's result. The runner reports the
 // event's type and subtype; the core says whether it is the start signal, an
@@ -1273,4 +1286,4 @@ function modelDefaults(runner) {
   return value
 }
 
-module.exports = { ...entries, terminalClosure: guarded(terminalClosure), claudeEventRole: guarded(claudeEventRole), agentsStep: guarded(agentsStep), agentsView: guarded(agentsView), quotaNotice: guarded(quotaNotice), failureNotice: guarded(failureNotice), queueNotice: guarded(queueNotice), modelDefaults: guarded(modelDefaults), claudePluginPlan: guarded(claudePluginPlan), identityView: guarded(identityView), idleCompactHold: guarded(idleCompactHold), contextView: guarded(contextView), proxyView: guarded(proxyView), scheduleStep: guarded(scheduleStep), unfinishedStep: guarded(unfinishedStep), firstUseStep: guarded(firstUseStep), briefStep: guarded(briefStep), groupsView: guarded(groupsView), usageView: guarded(usageView), machineView: guarded(machineView), resumeCheck: guarded(resumeCheck), classifyErrorCode: guarded(classifyErrorCode), engineStep, resetBinaryCore, HUMAN_BY_KIND: HUMAN, slackManifestShapeOk }
+module.exports = { ...entries, terminalClosure: guarded(terminalClosure), claudeEventRole: guarded(claudeEventRole), agentsStep: guarded(agentsStep), agentsView: guarded(agentsView), quotaNotice: guarded(quotaNotice), failureNotice: guarded(failureNotice), queueNotice: guarded(queueNotice), brainChange: guarded(brainChange), modelDefaults: guarded(modelDefaults), claudePluginPlan: guarded(claudePluginPlan), identityView: guarded(identityView), idleCompactHold: guarded(idleCompactHold), contextView: guarded(contextView), proxyView: guarded(proxyView), scheduleStep: guarded(scheduleStep), unfinishedStep: guarded(unfinishedStep), firstUseStep: guarded(firstUseStep), briefStep: guarded(briefStep), groupsView: guarded(groupsView), usageView: guarded(usageView), machineView: guarded(machineView), resumeCheck: guarded(resumeCheck), classifyErrorCode: guarded(classifyErrorCode), engineStep, resetBinaryCore, HUMAN_BY_KIND: HUMAN, slackManifestShapeOk }

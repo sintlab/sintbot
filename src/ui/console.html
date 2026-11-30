@@ -1117,7 +1117,7 @@ h4.sec{font-size:12px;line-height:18px;font-weight:500;color:var(--dim);margin:1
 .gcard:hover .drag,.gcard:focus-within .drag{opacity:1}
 /* 副标题一行:状态 · 项目目录 */
 .gsub{display:flex;align-items:center;gap:8px;min-width:0;margin:0 0 10px 20px;font-size:12px;line-height:18px;color:var(--muted)}
-.gsub .gstat-w,.gcard .gnote-w{display:contents}
+.gsub .gstat-w,.gcard .gnote-w,.gcard .gbrain-w{display:contents}
 .gsub .gpath{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
 .gsub .gbad{flex:none;color:var(--fail)}
 .gsub .sep{flex:none;width:2px;height:2px;border-radius:50%;background:var(--muted);opacity:.7}
@@ -3347,7 +3347,7 @@ function cronFullHtml(text){
   }).join('');
 }
 const RUNTIME_UI_TEXT={
-  "groups": "卡片右上角的键可以插话、开新会话、暂停或恢复、停止；点卡片打开设置，修改后端、型号、思考深度、项目目录、权限、数据输出和忙时跟进，该群须没有进行中的任务和未结记录。换后端或项目会开始新的一段对话，换型号或调深度接着当前对话。群里发 /model 也能改。移除群项目、解散飞书群在设置面板的最后一节；暂停或出故障的群也能移除，它的记录归档保留、不会重发。",
+  "groups": "卡片右上角的键可以插话、开新会话、暂停或恢复、停止；点卡片打开设置：后端、型号和思考深度随时可改，任务进行中改的下个任务起生效；项目目录、权限、数据输出和忙时跟进要等该群没有进行中的任务和未结记录。换后端或项目会开始新的一段对话，换型号或调深度接着当前对话。群里发 /model 也能改。移除群项目、解散飞书群在设置面板的最后一节；暂停或出故障的群也能移除，它的记录归档保留、不会重发。",
   "skills": "当前支持飞书文字消息、忙时跟进、任务回复和停止；服务开放定时任务后，在本卡「定时任务」一行创建和管理。生图、群消息管理、画布与预览暂未接入。",
   "cron": "到点让模型处理任务、直接运行命令或发消息。在这里创建、修改、暂停和删除；这一版还不能在群里让模型创建定时任务。",
   "cronLegacy": "这些是旧版定时任务定义，当前服务不执行，仅供查看。",
@@ -3444,7 +3444,7 @@ async function saveGroupBrain(chatId,change){
     const c=r.brainChange||{};
     const filled=c.filled&&c.filled.length?'（未选的'+c.filled.join('和')+'先用推荐）':'';
     const what=[c.model?modelName(c.model):'',c.effort||'',c.speed==='fast'?'Fast':''].filter(Boolean).join(' · ');
-    toast(!c.changed?'没有变化':c.switching?`已切到 ${c.provider}${what?' · '+what:''} · 会话已重置，下条消息生效${filled}`:c.modelChanged?`已改为 ${what} · 接着当前对话，下条消息生效${filled}`
+    toast(c.deferred?'已保存，下个任务起生效':c.cancelled?'已取消，继续用当前设置':!c.changed?'没有变化':c.switching?`已切到 ${c.provider}${what?' · '+what:''} · 会话已重置，下条消息生效${filled}`:c.modelChanged?`已改为 ${what} · 接着当前对话，下条消息生效${filled}`
       :c.speedChanged?(c.speed==='fast'?'已开 Fast':'已回到标准速度')+(c.effortChanged?' · 思考深度 '+(c.effort||'未选'):'')+' · 会话保留'
       :`思考深度已调为 ${c.effort} · 下条消息生效`,'ok');
   }catch(e){toast(e.message,'err');renderGroups();}
@@ -3876,15 +3876,23 @@ function gvModelText(g,v){
   const text=[b.provider,b.model?modelName(b.model)||b.model:'—',b.effort,b.speed==='fast'?'Fast':''].filter(Boolean).join(' · ');
   return `<span class="vv" data-i18n-skip title="${esc(text)}">${esc(text)}</span>`;
 }
+// 任务进行中改的模型:记下、下个任务起生效(服务给 g.pendingBrain)。和当前同一个后端时不重复写后端名
+function gvPendRow(g,cancel){
+  const p=g&&g.pendingBrain;if(!p)return '';
+  const cur=(g.brain&&g.brain.provider)||g.effectiveProvider||g.provider||'';
+  const text=[p.provider!==cur?p.provider:'',p.model?modelName(p.model)||p.model:'',p.effort,p.speed==='fast'?'Fast':''].filter(Boolean).join(' · ')||p.provider;
+  const x=cancel?`<button type="button" class="btn" data-gpendx="${esc(g.chatId)}" title="取消待生效的更改">${IC.x}<span>取消</span></button>`:'';
+  return `<div class="kv gpend" title="下个任务起生效"><span class="kk">待生效</span><span class="vv" data-i18n-skip title="${esc(text)}">${esc(text)}</span>${x}</div>`;
+}
 // 卡片里随实时状态变的几块,外面各包一层(display:contents),tick 时只换这几块
-function gvLiveParts(g,v){return {ctl:gvCtlHtml(g,v),stat:gvStatHtml(g,v),note:gvNoteHtml(v),paused:v?v.status==='paused':!!g.paused};}
+function gvLiveParts(g,v){return {ctl:gvCtlHtml(g,v),stat:gvStatHtml(g,v),note:gvNoteHtml(v),brain:`<div class="kv"><span class="kk">模型</span>${gvModelText(g,v)}</div>${gvPendRow(g)}`,paused:v?v.status==='paused':!!g.paused};}
 function groupCardHtml(g){
   const v=gvOf(g.chatId), lp=gvLiveParts(g,v), name=gName(g)||g.chatId;
   const access=v&&GV_ACCESS[v.access]?`<div class="kv"><span class="kk">权限</span><span class="vv${v.accessRisk?' risk':''}">${v.accessRisk?IC.warn+' ':''}${GV_ACCESS[v.access]}</span></div>`:'';
   return `<div class="card pcard gcard${lp.paused?' gpaused':''}" data-gid="${esc(g.chatId)}" data-plat="${esc(g.platform||'')}" tabindex="0" role="button" aria-label="${esc(name)} · 打开设置" data-live="${esc(JSON.stringify(lp))}">
     <div class="ph"><div class="pn"><span class="drag" draggable="true" title="拖动排序">${IC.grip}</span><span class="gname" data-i18n-skip>${esc(name)}</span><span class="tag tan">${GV_PLAT[g.platform]||GV_PLAT.feishu}</span></div><span class="gctl" role="group" aria-label="运行控制">${lp.ctl}</span></div>
     <div class="gsub"><span class="gstat-w">${lp.stat}</span><span class="gpath mono" data-i18n-skip title="${esc(g.workdir||'')}">${esc(tildePath(g.workdir))}</span>${v&&v.dirMissing?'<span class="sep"></span><span class="gbad">目录不存在</span>':''}</div>
-    <div class="kv"><span class="kk">模型</span>${gvModelText(g,v)}</div>
+    <span class="gbrain-w">${lp.brain}</span>
     ${access}
     <div class="kv"><span class="kk">忙时跟进</span><span class="vv">${g.followupEnabled?'开':'关'}</span></div>
     ${gvSchedRow(g.chatId)}
@@ -3948,8 +3956,8 @@ function groupsLive(){
     const lp=gvLiveParts(g,gvOf(g.chatId)), sig=JSON.stringify(lp);
     if(card.dataset.live===sig)continue;
     card.dataset.live=sig;
-    const ctl=card.querySelector('.gctl'),stat=card.querySelector('.gstat-w'),note=card.querySelector('.gnote-w');
-    if(ctl)ctl.innerHTML=lp.ctl;if(stat)stat.innerHTML=lp.stat;if(note)note.innerHTML=lp.note;
+    const ctl=card.querySelector('.gctl'),stat=card.querySelector('.gstat-w'),note=card.querySelector('.gnote-w'),brain=card.querySelector('.gbrain-w');
+    if(ctl)ctl.innerHTML=lp.ctl;if(stat)stat.innerHTML=lp.stat;if(note)note.innerHTML=lp.note;if(brain)brain.innerHTML=lp.brain;
     card.classList.toggle('gpaused',lp.paused);
     gvBindLive(card);
   }
@@ -4131,9 +4139,9 @@ function groupPanelHtml(g,v,open){
     +(v&&v.dirMissing?'<div class="hint one bad">目录不存在，群里的任务会失败。</div>':'')
     +(rt?`<div class="gids" data-i18n-skip><span>${id}</span><span title="${esc(g.workdir||'')}">${esc(g.workdir||'')}</span></div>`:L.ids)+L.repo;
   // ② 模型
-  const rule='换后端会开新对话；换型号或调深度接着当前对话 · 群空闲时才能改';
-  const model=groupBrainRows(g,{speed:has('speed'),fastMissing:!!(v&&v.fastMissing)})
-    +`<div class="hint one" title="${rule}">换后端会开新对话；群空闲时才能改。</div>`;
+  const rule='随时可改，任务进行中改的下个任务起生效 · 换后端会新开对话，换型号或调深度接着当前对话';
+  const model=groupBrainRows(g,{speed:has('speed'),fastMissing:!!(v&&v.fastMissing)})+gvPendRow(g,true)
+    +`<div class="hint one" title="${rule}">随时可改，任务进行中改的下个任务起生效；换后端会新开对话。</div>`;
   // ③ 权限与行为
   const modeControl=`<div class="segtoggle" data-g="${id}">
         <button type="button" class="gseg${isBypass?'':' on'}" data-g="${id}" data-mode="" title="${safeLabel}"><span>${safeLabel}</span></button>
@@ -4191,6 +4199,8 @@ function gpBind(g,opening){
   $$('#gsheet [data-gpbrowse]').forEach(b=>b.onclick=()=>openFsPicker(p=>{if(p){if(dir)dir.value=p;saveDir(p);}}));
   // ② 模型
   $$('#gsheet .gprov').forEach(sel=>sel.onchange=()=>saveGroupBrain(sel.dataset.g,{provider:sel.value}));
+  // 待生效那一行的「取消」:按正在用的后端再存一次,服务端判定为取消
+  $$('#gsheet [data-gpendx]').forEach(b=>b.onclick=()=>{const g=gvGroup(b.dataset.gpendx),cur=g&&((g.brain&&g.brain.provider)||g.effectiveProvider||g.provider);if(cur)saveGroupBrain(b.dataset.gpendx,{provider:cur});});
   $$('#gsheet .gmodel').forEach(sel=>sel.onchange=()=>{const box=$('.gcustom[data-g="'+sel.dataset.g+'"]');
     if(sel.value==='__custom__'){if(box){box.hidden=false;box.querySelector('input').focus();}return;}
     if(box)box.hidden=true;saveGroupBrain(sel.dataset.g,{model:sel.value});});
@@ -6503,7 +6513,7 @@ const I18N_EN=[
   ["正在升级，稍后再封存", "An upgrade is in progress; seal later"],
   ["已在封存，服务正在重启", "Already sealing; the service is restarting"],
   ["只有后台托管运行时才能在这里封存；请停止服务后按使用指南在终端处理", "Sealing here needs the background service; stop the service and follow the usage guide in a terminal"],
-  ["卡片右上角的键可以插话、开新会话、暂停或恢复、停止；点卡片打开设置，修改后端、型号、思考深度、项目目录、权限、数据输出和忙时跟进，该群须没有进行中的任务和未结记录。换后端或项目会开始新的一段对话，换型号或调深度接着当前对话。群里发 /model 也能改。移除群项目、解散飞书群在设置面板的最后一节；暂停或出故障的群也能移除，它的记录归档保留、不会重发。", "Use the keys at the top right of a card to send a message, start a new session, pause or resume, and stop. Click a card to open its settings and change the backend, model, thinking depth, project folder, permissions, data output and busy follow-up; the group must have no task in progress and no unsettled records. Changing the backend or project starts a new conversation; changing the model or depth continues the current one. You can also change it with /model in the group. Removing a group project and disbanding a Feishu group are in the last section of the settings panel; a paused or faulted group can be removed too, and its records are archived and never resent."],
+  ["卡片右上角的键可以插话、开新会话、暂停或恢复、停止；点卡片打开设置：后端、型号和思考深度随时可改，任务进行中改的下个任务起生效；项目目录、权限、数据输出和忙时跟进要等该群没有进行中的任务和未结记录。换后端或项目会开始新的一段对话，换型号或调深度接着当前对话。群里发 /model 也能改。移除群项目、解散飞书群在设置面板的最后一节；暂停或出故障的群也能移除，它的记录归档保留、不会重发。", "Use the keys at the top right of a card to send a message, start a new session, pause or resume, and stop. Click a card to open its settings. The backend, model and thinking depth can change any time; a change made during a task applies from the next task. The project folder, permissions, data output and busy follow-up wait until the group has no task in progress and no unsettled records. Changing the backend or project starts a new conversation; changing the model or depth continues the current one. You can also change it with /model in the group. Removing a group project and disbanding a Feishu group are in the last section of the settings panel; a paused or faulted group can be removed too, and its records are archived and never resent."],
   ["当前支持飞书文字消息、忙时跟进、任务回复和停止；服务开放定时任务后，在本卡「定时任务」一行创建和管理。生图、群消息管理、画布与预览暂未接入。", "Feishu text messages, busy-turn followups, task replies and stopping are supported; once the service offers scheduled tasks, create and manage them in the \"Scheduled tasks\" row of this card. Image generation, group message management, canvas and previews are unavailable."],
   ["到点让模型处理任务、直接运行命令或发消息。在这里创建、修改、暂停和删除；这一版还不能在群里让模型创建定时任务。", "When due, hand a task to the model, run a command directly, or send a message. Create, edit, pause and delete them here; in this version the model cannot create scheduled tasks from the chat yet."],
   ["到点让模型处理任务、运行命令或发消息", "A model task, a command or a message, when due"],
@@ -6636,7 +6646,7 @@ const I18N_EN=[
   ["项目目录不存在:群里的任务会失败,点本卡片上的「修改」即可改目录","The project folder does not exist: tasks in this group will fail. Click Edit on this card to change it."],
   ["编辑白名单","Edit allowlist"],
   ["allow 留空 = 只读","allow empty = read-only"],
-  ["换后端会开新对话；换型号或调深度接着当前对话 · 群空闲时才能改","Changing the backend starts a new conversation; changing the model or depth continues it · only while the group is idle"],
+  ["随时可改，任务进行中改的下个任务起生效 · 换后端会新开对话，换型号或调深度接着当前对话","Change it any time; a change made during a task applies from the next task · a backend change starts a new conversation, a model or depth change continues it"],
   ["当前版本只能查看本群加载的 MCP","This version only shows which MCP servers this group loads"],
   [",无 allow/deny 细粒度(Claude 专属)。"," with no fine-grained allow/deny (Claude only)."],
   ["模型 · 库","Models · Library"],
@@ -6797,7 +6807,12 @@ const I18N_EN=[
   ["这个型号不支持", "Not supported by this model"],
   ["上下文", "Context"],
   ["型号 id", "Model id"],
-  ["换后端会开新对话；换型号或调深度接着当前对话 · 群空闲时才能改", "A backend change starts a new conversation; a model or depth change continues it · only while the group is idle"],
+  ["随时可改，任务进行中改的下个任务起生效；换后端会新开对话。", "Change it any time; a change made during a task applies from the next task. A backend change starts a new conversation."],
+  ["已保存，下个任务起生效", "Saved; applies from the next task"],
+  ["已取消，继续用当前设置", "Cancelled; the current setting stays"],
+  ["下个任务起生效", "Applies from the next task"],
+  ["待生效", "Pending"],
+  ["取消待生效的更改", "Cancel the pending change"],
   ["没有变化", "No change"],
   ["填写型号 id", "Enter a model id"],
   ["添加模型","Add model"],
@@ -7957,7 +7972,7 @@ const I18N_EN=[
   ["选择","Choose"],
   ["换目录会开新对话。","A new folder starts a new conversation."],
   ["目录不存在，群里的任务会失败。","The folder is missing, so tasks here will fail."],
-  ["换后端会开新对话；群空闲时才能改。","A new backend starts a new conversation. Idle groups only."],
+
   ["权限与行为","Permissions and behavior"],
   ["：跳过权限校验与目录限制，可读写整台 Mac。",": skips permission checks and folder limits, and can read and write the whole Mac."],
   ["点保存生效","Takes effect when saved"],

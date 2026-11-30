@@ -110,6 +110,7 @@ const WRITE_PATHS = ['/api/wecom/attach', '/api/wecom/attach/cancel', '/api/weco
 const DELETE_PATHS = ['/api/groups', '/api/feishu/chats']
 const SUPPORTED_RUNNERS = ['claude', 'codex']
 const { groupBrain } = require('./core/brain')
+const { pendingBrainOf } = require('./groupbrain')
 const { codexCatalogWindows, windowForProvider } = require('./agent/modelwindows')
 const { GROUP_COMMANDS } = require('./runtimefacts')
 const { contextView } = require('./agent/privatecore')
@@ -136,6 +137,9 @@ function brainFields(group, name, provider, cfg) {
 function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = () => new Map(), activity = null, store = null,
   assertWriterLock, validateConfig, applyConfig, beforeWrite = () => true,
   appliedResets = () => [], now = Date.now,
+  // Whether a group's task settings would wait, and the change held for its
+  // next task (src/c2configcontrol.js); absent in a run without them.
+  groupSettled = null, setPendingBrain = null,
   // Console injection reaches a group only through the service's own ingress
   // and that group's real platform adapter. Without them it is refused.
   getPlatform = null, routeMessage = null, isServing = () => false, isFrozen = () => false,
@@ -174,7 +178,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     restart: typeof restartService === 'function',
     groupCommands: GROUP_COMMANDS,
     reason: '此操作尚未接入当前版本的持久处理流程，未执行。',
-    summary: '实时状态、认证管理、停止任务、空闲群开新会话、支持忙时跟进的控制台插话、绑定新群、空闲群的模型切换（Codex / Claude Code）和项目目录修改、模型的添加与设置，以及后台运行时的软件升级已接入；该群有任务或未结记录时不能修改，也不能开新会话；改模型的型号、后端或端点时，用它的群须空闲，并会开始新的一段对话。插话会把这句话（标着「管理员」）和回复都发进群，群忙时按该群的忙时跟进设置尝试加入当前任务，关闭或暂不支持时排队；确认模型读取后才显示已加入；静默插话和不回复的插话暂不支持。定时任务已接入：到点在会话里发一行并按普通消息处理、只发一句话，或在项目目录运行一条命令；同一次至多触发一次，错过的不补。可以移除群项目、解散飞书群：群里须没有任务在进行，暂停或出故障的群也能移除，它的记录归档保留、不会重发。移除模型和画布暂不可用。',
+    summary: '实时状态、认证管理、停止任务、空闲群开新会话、支持忙时跟进的控制台插话、绑定新群、群的模型切换（Codex / Claude Code；任务进行中改的下个任务起生效）、空闲群的项目目录修改、模型的添加与设置，以及后台运行时的软件升级已接入；项目目录等其余设置在该群有任务或未结记录时不能修改，这时也不能开新会话；改模型的型号、后端或端点时，用它的群须空闲，并会开始新的一段对话。插话会把这句话（标着「管理员」）和回复都发进群，群忙时按该群的忙时跟进设置尝试加入当前任务，关闭或暂不支持时排队；确认模型读取后才显示已加入；静默插话和不回复的插话暂不支持。定时任务已接入：到点在会话里发一行并按普通消息处理、只发一句话，或在项目目录运行一条命令；同一次至多触发一次，错过的不补。可以移除群项目、解散飞书群：群里须没有任务在进行，暂停或出故障的群也能移除，它的记录归档保留、不会重发。移除模型和画布暂不可用。',
     allowed: { GET: READ_PATHS, POST: WRITE_PATHS, DELETE: DELETE_PATHS } })
   function held() {
     if (assertWriterLock() !== true) throw new Error('服务写入权限已失效，操作未执行')
@@ -394,6 +398,8 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     applyConfig(raw) { held(); applyConfig(raw) },
     // Groups whose session the last applied configuration write reset.
     appliedResets: () => appliedResets(),
+    groupSettled: typeof groupSettled === 'function' ? chatId => { held(); return groupSettled(chatId) } : null,
+    setPendingBrain: typeof setPendingBrain === 'function' ? (chatId, pending) => { held(); return setPendingBrain(chatId, pending) } : null,
     decorateState(state) {
       state.runtimeCapabilities = capabilities
       for (const group of state.groups || []) {
@@ -405,6 +411,14 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
           actualModel: null, brain: { provider: name, model: fields.model, effort: fields.reasoningEffort, speed: fields.speed,
             groupModel: fields.groupModel, groupEffort: fields.groupEffort },
           providerPrefs: source.providerPrefs || null,
+          // The setting held for this group's next task (the page shows it beside the model).
+          pendingBrain: (() => {
+            const p = pendingBrainOf(source.pendingBrain)
+            if (!p) return null
+            const pick = { ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.speed ? { speed: p.speed } : {}) }
+            const b = groupBrain({ provider: p.provider, providerPrefs: { [p.provider]: pick } }, p.provider, cfg.providers?.[p.provider], { defaultProvider: cfg.defaultProvider })
+            return { provider: p.provider, model: b.model || '', effort: b.effort || '', speed: b.speed || '' }
+          })(),
           contextWindow: provider ? windowForProvider({ ...provider, model: fields.model }, null, codexCatalogWindows()) : null })
       }
       state.previews = (state.previews || []).filter(item => getConfig().groups?.[item.chatId])

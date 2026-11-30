@@ -620,6 +620,21 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
               if (chatId !== route.chatId) throw new Error('Model change targets another group')
               return setGroupBrain(chatId, change, meta)
             },
+            // A change asked for while the group is busy, held for its next
+            // task (null drops it); applied when that task starts.
+            durableV2SetPendingBrain: (chatId, pending) => {
+              if (chatId !== route.chatId) throw new Error('Model change targets another group')
+              return configControl.setPendingBrain(chatId, pending)
+            },
+            durableV2PromoteBrain: chatId => {
+              if (chatId !== route.chatId) throw new Error('Model change targets another group')
+              const out = configControl.promotePendingBrain(chatId)
+              if (out?.ok && out.summary?.changed) {
+                audit.append(groupBrainMod.auditRow(chatId, out.summary,
+                  { source: out.pending.source || 'pending', by: out.pending.by || '' }))
+              }
+              return out
+            },
             durableV2ModelCatalog: (name, provider, opts) => modelCatalog(name, provider, opts),
             durableV2ModelCard: state => buildModelCard(state),
             durableV2UsageProbe: usageProbe, durableV2Issues: issues,

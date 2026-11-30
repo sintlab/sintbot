@@ -8,7 +8,7 @@ const { loadInstallationFromRaw, assertJournalScope, assertRunnerExecutable,
   MANIFEST, RETIRED, RETIRED_DIR, readRetired, VALIDATORS, SUPPORTED_RUNNERS } = require('./c2install')
 const { C2DurableJournal } = require('./core/c2durablejournal')
 const { assertNoLegacyGroupState } = require('./c2migration')
-const { applyBrainChange } = require('./groupbrain')
+const { applyBrainChange, pendingBrainOf } = require('./groupbrain')
 const { platformsConfigured } = require('./config')
 
 const GLOBAL_TASK_KEYS = ['agent', 'timezone', 'brand']
@@ -64,12 +64,14 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
     if (assertWriterLock() !== true) throw new Error('Service writer authority is unavailable')
   }
   // The group as the settled gate sees it: everything but the per-backend
-  // speed and the language of the bot's own words (src/chatlang.js). Neither
-  // touches the session; each is read again for the next message.
+  // speed, the language of the bot's own words (src/chatlang.js) and the
+  // change held for its next task (pendingBrain). None touches the session or
+  // the running task; each is read again when the next one starts.
   function taskView(group) {
     if (!group || typeof group !== 'object') return group
     const view = { ...group }
     delete view.lang
+    delete view.pendingBrain
     if (!group.providerPrefs || typeof group.providerPrefs !== 'object') return view
     const prefs = {}
     for (const [name, pref] of Object.entries(group.providerPrefs)) {
@@ -90,6 +92,13 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
       throw new Error(message)
     }
     assertJournalScope(binding.journal, chatId, { requireSettled: true })
+  }
+  // Whether a write to this group's task settings would wait: a task running,
+  // waiting or queued, or a record not yet settled. A group the service has
+  // not opened has nothing running.
+  function groupSettled(chatId) {
+    const binding = getBindings().get(chatId)
+    try { assertSettled(chatId, binding); return true } catch { return false }
   }
 
   // Model library edits. A provider that is added or edited must be one the
@@ -122,7 +131,11 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
     }
   }
 
-  function validateConfig(raw) {
+  // boundary: the one group whose next task is starting right now
+  // (promotePendingBrain). Its task settings may change although its record
+  // is not settled: the task that was running has ended and the starting one
+  // reads them only after this write. Every other group is checked as always.
+  function validateConfig(raw, { boundary = null } = {}) {
     prepared = null
     appliedResets = []
     held()
@@ -241,8 +254,12 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
     // Global task settings affect every group; a group edit affects only that
     // group. Authentication/profile-only edits never wait for running turns.
     const global = globalTaskChanged(cfg, next.cfg)
+    if (boundary && (global || changed.some(chatId => chatId !== boundary) || moved.some(chatId => chatId !== boundary))) {
+      throw new Error('A change at the start of a task may touch only that group')
+    }
     for (const [chatId, binding] of bindings) {
       if (!nextIds.has(chatId)) continue
+      if (chatId === boundary) continue
       if (global || changed.includes(chatId)) assertSettled(chatId, binding)
       else if (moved.includes(chatId)) {
         const name = next.cfg.groups?.[chatId]?.name || chatId.slice(-8)
@@ -396,12 +413,12 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
 
   // One writer for the console and chat commands: read the file, change it,
   // validate, reset affected sessions, replace atomically, then go live.
-  function writeConfig(mutate) {
+  function writeConfig(mutate, { boundary = null } = {}) {
     held()
     if (typeof mutate !== 'function') throw new TypeError('Configuration change needs a mutation')
     const raw = JSON.parse(fs.readFileSync(cfg._path, 'utf8'))
     mutate(raw)
-    validateConfig(raw)
+    validateConfig(raw, { boundary })
     beforeWrite(raw)
     atomicWriteJSON(cfg._path, raw, { mode: 0o600 })
     applyConfig(raw)
@@ -411,22 +428,90 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
   // Backend · model · depth of one group (console, /model, model card). The
   // writer validates, resets the session only when the backend changes, and
   // goes live. Returns the change summary; throws on refusal.
-  function setGroupBrain(chatId, change = {}) {
+  // A change written now also drops the one held for the next task.
+  function setGroupBrain(chatId, change = {}, _meta = null, options = {}) {
     let summary = null
     writeConfig(raw => {
       if (!raw.groups?.[chatId]) throw new Error('Unknown group')
       const result = applyBrainChange(raw, chatId, change)
       if (result.error) throw new Error({ 'unknown-provider': 'Unknown model',
         'bad-model': 'Invalid model id', 'bad-effort': 'Invalid thinking depth' }[result.error] || 'Unknown group')
+      delete raw.groups[chatId].pendingBrain
       summary = result
-    })
+    }, options)
     return summary
   }
   function switchGroupProvider(chatId, name) {
     return setGroupBrain(chatId, { provider: name })
   }
+  // The change held for this group's next task (src/groupbrain.js
+  // pendingBrainOf), or null to drop it. Writing it never waits for the
+  // running task, which keeps the setting it started with.
+  // A backend the group does not run yet is checked now, as an idle switch
+  // would be, so a held change is not refused only when its task starts.
+  function setPendingBrain(chatId, pending) {
+    writeConfig(raw => {
+      const group = raw.groups?.[chatId]
+      if (!group) throw new Error('Unknown group')
+      if (pending == null) { delete group.pendingBrain; return }
+      const clean = pendingBrainOf(pending)
+      // The card as the service runs it (a built-in default has no entry in
+      // the file), and one it could actually start a task on.
+      const card = clean && cfg.providers?.[clean.provider]
+      if (!card || card.hidden || raw.providers?.[clean.provider]?.hidden) throw new Error('Unknown model')
+      if (card.baseUrl && !card.apiKey) throw new Error('The model has no API key')
+      if (clean.provider !== (group.provider || raw.defaultProvider)) probeRunner(card, cfg)
+      group.pendingBrain = clean
+    })
+    return true
+  }
+  // At the start of the group's next task: the held change is written, then
+  // read by that task. A change that can no longer be written is dropped, so
+  // it is never tried again; the group keeps its setting and says so.
+  // Returns null (nothing held) | { ok, pending, summary?, error?, kept? }.
+  function promotePendingBrain(chatId) {
+    const held = pendingBrainOf(cfg.groups?.[chatId]?.pendingBrain)
+    if (!held) return null
+    try {
+      // Checked before anything is written: a task that started on a card it
+      // cannot run would be lost, so the group keeps the one it has.
+      const card = cfg.providers?.[held.provider]
+      if (!card) throw new Error('Unknown model')
+      if (card.baseUrl && !card.apiKey) throw new Error('The model has no API key')
+      let summary = null
+      writeConfig(raw => {
+        const group = raw.groups?.[chatId]
+        if (!group) throw new Error('Unknown group')
+        const pending = pendingBrainOf(group.pendingBrain)
+        delete group.pendingBrain
+        if (!pending) throw new Error('The held change is gone')
+        const { provider, model, effort, speed } = pending
+        if (raw.providers?.[provider]?.hidden) throw new Error('The model is hidden')
+        // Same backend: only the picks change, as an idle /model would write
+        // them (a built-in default card has no entry in the file to name).
+        const same = provider === (group.provider || cfg.defaultProvider)
+        const result = applyBrainChange(raw, chatId, { ...(same ? {} : { provider }), model, effort, speed })
+        if (result.error) throw new Error({ 'unknown-provider': 'Unknown model',
+          'bad-model': 'Invalid model id', 'bad-effort': 'Invalid thinking depth' }[result.error] || 'Unknown group')
+        summary = result
+      }, { boundary: chatId })
+      return { ok: true, pending: held, summary }
+    } catch (error) {
+      // When even dropping it cannot be written (another group still opening,
+      // the service upgrading), nothing is wrong with the change: it is kept
+      // and tried at the next task.
+      try {
+        writeConfig(raw => { if (raw.groups?.[chatId]) delete raw.groups[chatId].pendingBrain }, { boundary: chatId })
+      } catch (cleanup) {
+        log(`group ${chatId}: the held model change is kept for the next task: ${cleanup?.message || String(cleanup)}`)
+        return { ok: false, kept: true, pending: held, error: error?.message || String(error) }
+      }
+      return { ok: false, pending: held, error: error?.message || String(error) }
+    }
+  }
 
   return { validateConfig, beforeWrite, applyConfig, writeConfig, switchGroupProvider, setGroupBrain,
+    setPendingBrain, promotePendingBrain, groupSettled,
     // Groups whose session the last applied write reset (for the console).
     appliedResets: () => [...appliedResets] }
 }

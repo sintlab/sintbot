@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.5.7",
+    "date": "2026-11-30",
+    "name": "Change the model while a task runs",
+    "items": [
+      {
+        "t": "Change the model at any time",
+        "d": "/model in the group, the model card and the console's group settings now accept a change while a task runs. The running task and the follow-ups it takes finish on the model they started with, and the next task uses the new one; a change made while the group is idle applies from the next message. The project folder and other settings still wait for the group to be idle."
+      },
+      {
+        "t": "See a change that has not applied yet",
+        "d": "A held change shows as Pending in /status, on the model card and on the console's group card; choosing the setting in use again, or Cancel in the console, cancels it. When the next task starts, its reply card says Switched to …, or which model it stayed on if the change could not be made."
+      }
+    ]
+  },
+  {
     "version": "1.5.6",
     "date": "2026-11-28",
     "name": "The design style and icon libraries are gone; fixes for recalls, queue notices and the usage card",

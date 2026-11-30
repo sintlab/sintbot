@@ -36,8 +36,10 @@ function buttonRow(buttons) {
  *   backends: [{ name, selected }], model: { options: [{ value, label }], selected } | null(null = 这家型号到后台改),
  *   efforts: [{ value, label, selected }],            —— label 里由调用方标「(默认)」
  *   speeds: [{ value:'std'|'fast', label, selected }] | null, speedNote: ''  —— 这个型号有 Fast 档才有;null / 没给 ⇒ 不出这一行,卡与此前逐字节相同
- *   preview: { to, note } | null,                     —— 草稿与当前不同才有;null ⇒「确认更新」灰着
- *   receipt: { line, before },                        —— receipt:谁改成了什么 · 之前是什么
+ *   preview: { to, note, cancel? } | null,            —— 草稿与当前不同才有;cancel = 草稿就是正在用的、确认即取消待生效的更改;null ⇒「确认更新」灰着
+ *   receipt: { kind?, line, before },                 —— receipt:谁改成了什么 · 之前是什么;
+ *                                                        kind 'deferred' = 任务进行中改的,下个任务起生效;'cancelled' = 取消了待生效的更改
+ *   pending: ''                                       —— 本群已记下、下个任务起生效的设置(有才给)
  *   issuedAt: 发卡 / 上次操作的时刻(写进回调值,10 分钟过期)
  * }
  */
@@ -57,8 +59,10 @@ function buildModelCard(s, { redact } = {}) {
   let header
   if (mode === 'receipt') {
     // 确认之后:收成一行回执 —— 控件全收起(卡片就此「关闭」),群里留一条谁改成了什么
-    header = head('模型已更新', 'green', '已更新', 'green')
     const rc = s.receipt || {}
+    header = rc.kind === 'deferred' ? head('模型待生效', 'blue', '待生效', 'blue')
+      : rc.kind === 'cancelled' ? head('本群模型', 'grey', '已取消', 'neutral')
+        : head('模型已更新', 'green', '已更新', 'green')
     els.push({ tag: 'markdown', text_size: 'normal', content: esc(r(rc.line || '')) })
     if (rc.before) els.push(grey(r(rc.before)))
   } else if (mode === 'closed') {
@@ -72,6 +76,7 @@ function buildModelCard(s, { redact } = {}) {
     const info = []
     if (s.failover) info.push(`**额度切换** ${esc(s.failover)}`)
     if (s.quota) info.push(`**额度** ${esc(s.quota)}`)
+    if (s.pending) info.push(`**待生效** ${esc(r(s.pending))} · 下个任务起`)
     if (info.length) els.push({ tag: 'markdown', text_size: 'normal', content: info.join('\n') })
     const backendBtns = buttonRow((s.backends || []).map((b) => button(b.name, { selected: b.selected, value: b.selected ? null : cb('p', b.name) })))
     let modelCtl
@@ -95,14 +100,14 @@ function buildModelCard(s, { redact } = {}) {
     }
     els.push({ tag: 'hr' })
     if (s.preview) {
-      els.push({ tag: 'markdown', text_size: 'normal', content: `**将改为** ${esc(s.preview.to)}` })
+      els.push({ tag: 'markdown', text_size: 'normal', content: s.preview.cancel ? `**继续用** ${esc(s.preview.to)}` : `**将改为** ${esc(s.preview.to)}` })
       if (s.preview.note) els.push(grey(s.preview.note))
     }
     els.push(buttonRow([
       button('确认更新', { selected: !!s.preview, value: s.preview ? cb('ok') : null, disabled: !s.preview }),
       button('关闭', { value: { a: 'mc', f: 'x', t } }),
     ]))
-    els.push(grey(`选好后点「确认更新」才生效 · 换后端会开新对话，换型号或调深度${hasSpeed ? '或速度' : ''}接着当前对话 · 要等手头任务结束 · 10 分钟内有效 · 点不动时可直接发 /model high 这类文字`))
+    els.push(grey(`选好后点「确认更新」才生效 · 换后端会开新对话，换型号或调深度${hasSpeed ? '或速度' : ''}接着当前对话 · 任务进行中改的，下个任务起生效 · 10 分钟内有效 · 点不动时可直接发 /model high 这类文字`))
   }
   return { schema: '2.0', config: { width_mode: 'fill', update_multi: true }, header, body: { padding: '12px 12px 12px 12px', vertical_spacing: '8px', elements: els } }
 }

@@ -59,6 +59,29 @@ function applyBrainChange(raw, chatId, change = {}) {
     changed: switching || modelChanged || effortChanged || speedChanged }
 }
 
+// The change a busy group holds for its next task (groups[chatId].pendingBrain):
+// the whole setting it will run on, so applying it is one applyBrainChange.
+//   { provider, model, effort, speed, by?, source?, at? }
+// model / effort '' = the backend's own choice; speed 'fast' | ''.
+// Returns the clean copy, or null when the value is not one.
+function pendingBrainOf(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const { provider, model = '', effort = '', speed = '', by, source, at } = value
+  if (typeof provider !== 'string' || !provider) return null
+  if (typeof model !== 'string' || (model && !brainMod.isModel(model))) return null
+  if (typeof effort !== 'string' || (effort && !brainMod.isEffort(effort))) return null
+  if (speed !== '' && speed !== 'fast') return null
+  return { provider, model, effort, speed,
+    ...(typeof by === 'string' && by ? { by: by.slice(0, 80) } : {}),
+    ...(typeof source === 'string' && source ? { source: source.slice(0, 20) } : {}),
+    ...(Number.isFinite(at) ? { at } : {}) }
+}
+// Two settings are the same when they run the same backend, model, depth and speed.
+function sameBrain(a, b) {
+  return !!a && !!b && a.provider === b.provider && (a.model || '') === (b.model || '') &&
+    (a.effort || '') === (b.effort || '') && (a.speed || '') === (b.speed || '')
+}
+
 // One audit row (console, chat command and card share the shape; source tells which).
 // Speed is written into from / to only while Fast is on (standard = no key) and
 // speedChanged only when it changed, so rows that never touched speed are byte-identical.
@@ -140,4 +163,4 @@ function stripCardDefaults(raw) {
   return out
 }
 
-module.exports = { applyBrainChange, auditRow, fillGroupPicks, stripCardDefaults }
+module.exports = { applyBrainChange, auditRow, fillGroupPicks, stripCardDefaults, pendingBrainOf, sameBrain }

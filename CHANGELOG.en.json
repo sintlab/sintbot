@@ -1,5 +1,28 @@
 [
   {
+    "version": "1.5.8",
+    "date": "2026-11-30",
+    "name": "Subagent usage and a new setup page",
+    "items": [
+      {
+        "t": "Subagent usage is counted",
+        "d": "The usage of subagents that a Claude Code task starts was not recorded before. The reply card footer now shows their usage, and the task details in the console show how many ran and what they used; a stopped or timed-out task records only the count."
+      },
+      {
+        "t": "Rules for parallel subagents",
+        "d": "Tasks in Claude Code groups now carry rules for parallel subagents: split the work by file and let the main task merge shared files at the end, give one-of-a-kind tools such as the browser to one subagent at a time, and leave commits and pushes to the main task. Claude Code tasks no longer start forked subagents that inherit the whole conversation by default. Codex groups are unchanged."
+      },
+      {
+        "t": "An honest queue receipt",
+        "d": "When a Claude Code task says at its start that it will not take follow-ups, the receipt for a new group message says where it is in the queue instead of saying it will join the running task."
+      },
+      {
+        "t": "A new look for the setup page",
+        "d": "The first-run setup page and the console sign-in page for Feishu now share the console look in black, white and grey, in light and dark; the terminal QR page gets the same colours and mark, in light only. The content and steps are unchanged."
+      }
+    ]
+  },
+  {
     "version": "1.5.7",
     "date": "2026-11-30",
     "name": "Change the model while a task runs",

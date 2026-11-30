@@ -1,6 +1,6 @@
 {
   "name": "sintbot",
-  "version": "1.5.7",
+  "version": "1.5.8",
   "private": false,
   "description": "A free, open-source personal AI agent on your Mac: local conversations, Slack, Feishu groups and WeCom chats with Codex or Claude Code.",
   "bin": {
@@ -170,6 +170,7 @@
     "src/slackverify.js",
     "src/systemproxy.js",
     "src/ui/auth.js",
+    "src/ui/brandkit.js",
     "src/ui/browser.html",
     "src/ui/browserroutes.js",
     "src/ui/console.html",

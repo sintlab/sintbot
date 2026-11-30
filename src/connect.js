@@ -19,6 +19,7 @@ const { fillPicks } = require('./core/modelcmd')
 const { applyBrainChange } = require('./groupbrain')
 const { newLocalChatId, isLocalChatId } = require('./platform/local')
 const { chatLang } = require('./chatlang')
+const brand = require('./ui/brandkit')
 
 const CONNECT_OPTIONS = Object.freeze({
   config: { type: 'string' }, 'data-dir': { type: 'string' }, workdir: { type: 'string' },
@@ -126,8 +127,8 @@ function sdkAddons(addons) {
 const escapeHtml = text => String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch])
 const shellQuote = text => "'" + String(text).replace(/'/g, "'\\''") + "'"
 
-// One SVG rect per run of dark modules, quiet zone 4 modules, about 360px.
-function qrPage(url) {
+// One SVG rect per run of dark modules, quiet zone 4 modules. White ground in every theme so a phone can read it.
+function qrSvg(url, attrs = '') {
   const matrix = core.qrMatrix(url)
   const quiet = 4
   const total = matrix.size + quiet * 2
@@ -142,11 +143,21 @@ function qrPage(url) {
       x += run
     }
   })
+  return `<svg xmlns="http://www.w3.org/2000/svg"${attrs ? ' ' + attrs : ''} viewBox="0 0 ${total} ${total}"><rect width="${total}" height="${total}" fill="#fff"/><g fill="#000">${rects.join('')}</g></svg>`
+}
+
+// The page `sintbot connect` opens in the browser: the SintBot mark and wordmark, the QR at about 360px, the link under it.
+function qrPage(url) {
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>SintBot · Feishu</title>
-<style>body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font:14px/1.5 -apple-system,system-ui,sans-serif;background:#fff;color:#222}
-svg{width:360px;height:360px;shape-rendering:crispEdges}p{max-width:560px;word-break:break-all;text-align:center;padding:0 16px}</style></head>
-<body><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}"><rect width="${total}" height="${total}" fill="#fff"/><g fill="#000">${rects.join('')}</g></svg>
+<style>:root{color-scheme:light;${brand.TOKENS_BASE}
+${brand.TOKENS_LIGHT}}
+${brand.brandFonts()}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;font:400 14px/1.6 var(--sb-sans);background:var(--sb-grain),var(--sb-ground);color:var(--sb-fg);-webkit-font-smoothing:antialiased}
+.brand{display:flex;align-items:center;gap:9px}.brand .logo{display:block;width:22px;height:22px}.brand .word{display:block;width:62.77px;height:14px;color:var(--sb-fg)}
+.qr{display:block;width:360px;height:360px;max-width:calc(100vw - 32px);max-height:calc(100vw - 32px);shape-rendering:crispEdges;border-radius:4px;box-shadow:0 0 0 .5px var(--sb-rim),0 0 0 5px var(--sb-well),0 0 0 5.5px var(--sb-rim)}
+p{max-width:560px;margin:0;padding:0 16px;word-break:break-all;text-align:center;font:400 12px/1.6 var(--sb-mono);color:var(--sb-fg2)}a{color:inherit;text-underline-offset:2px}</style></head>
+<body><div class="brand">${brand.MARK}${brand.WORDMARK}</div>${qrSvg(url, 'class="qr"')}
 <p><a href="${escapeHtml(url)}">${escapeHtml(url)}</a></p></body></html>
 `
 }
@@ -989,4 +1000,4 @@ async function scannerName(client, openId, sdkName, basic, d, lang = 'zh') {
   return { person: name, group: name ? core.connectManifest(basic, name, d.version, lang).appPreset.name : '' }
 }
 
-module.exports = { runConnect, runLocalSetup, runWecomSetup, runSlackSetup, CONNECT_OPTIONS, sdkAddons, qrPage, failureInput, probeRunners, probeSignedIn, chooseGroupModel, EXIT_INTERRUPTED, connectModelCatalog, applyInitialGroupDefaults }
+module.exports = { runConnect, runLocalSetup, runWecomSetup, runSlackSetup, CONNECT_OPTIONS, sdkAddons, qrPage, qrSvg, failureInput, probeRunners, probeSignedIn, chooseGroupModel, EXIT_INTERRUPTED, connectModelCatalog, applyInitialGroupDefaults }

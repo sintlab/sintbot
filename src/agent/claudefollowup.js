@@ -4,7 +4,9 @@
 const { randomUUID } = require('node:crypto')
 const { claudeFollowupStep } = require('./privatecore')
 
-function createClaudeFollowup({ write, end, onReady, onLanded, onFailure,
+// onReady gets the control when the binary finds the executor can take
+// follow-ups; onUnavailable is told when it cannot (this turn takes none).
+function createClaudeFollowup({ write, end, onReady, onUnavailable, onLanded, onFailure,
   receiptTimeoutMs = 10000, holdMs = 20000 } = {}) {
   let state = null, disposed = false, holdTimer = null, sessionId = null
   const firstId = randomUUID()
@@ -64,7 +66,7 @@ function createClaudeFollowup({ write, end, onReady, onLanded, onFailure,
       sessionId = raw.session_id
       const decision = step({ type: 'init', capabilities: raw.capabilities })
       if (decision.action === 'ready') onReady?.(control)
-      else end()
+      else { onUnavailable?.(); end() }
       return decision.action
     },
     result(event) {

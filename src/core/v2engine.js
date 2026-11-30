@@ -367,11 +367,17 @@ const T = {
       : kind === 'service-key'
         ? 'SintBot 服务环境里的 ANTHROPIC_API_KEY 无效、已过期或账号不可用，这条消息没有处理。请管理员检查或去掉服务环境里的这个 Key（这张卡随后改用本机的 Claude Code 登录），或用 /model 换一个模型。'
         : '当前模型的 Key 无效、已过期或账号不可用，这条消息没有处理。请管理员在控制台检查这张模型卡的 Key 后再发送，或用 /model 换一个模型。'),
-  cardFooter: ({ ms, tokens }) => {
+  // `subs`: what the turn's subagents used on top of the main session (ABI 54
+  // settle_usage); written only when the core gave their tokens.
+  cardFooter: ({ ms, tokens, subs }) => {
     const parts = [`耗时 ${cardDuration(ms)}`]
     const tokenLabel = n => n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n)
     if (tokens && ((tokens.in || 0) + (tokens.cr || 0) + (tokens.cw || 0) + (tokens.out || 0)) > 0) {
       parts.push(`tokens ↑${tokenLabel((tokens.in || 0) + (tokens.cr || 0) + (tokens.cw || 0))} ↓${tokenLabel(tokens.out || 0)}`)
+    }
+    const sub = subs?.tokens
+    if (sub && ((sub.in || 0) + (sub.cr || 0) + (sub.cw || 0) + (sub.out || 0)) > 0) {
+      parts.push(`子代理 ↑${tokenLabel((sub.in || 0) + (sub.cr || 0) + (sub.cw || 0))} ↓${tokenLabel(sub.out || 0)}`)
     }
     return parts.join(' · ')
   },
@@ -526,11 +532,15 @@ const T_EN = {
       : kind === 'service-key'
         ? "The ANTHROPIC_API_KEY in the SintBot service's environment is invalid, expired or its account is unavailable, so this message was not handled. Ask an admin to check that key or remove it from the service's environment (the card then uses this Mac's Claude Code sign-in), or switch models with /model."
         : "The current model's key is invalid, expired or its account is unavailable, so this message was not handled. Ask an admin to check this model card's key in the console, then send it again, or switch models with /model."),
-  cardFooter: ({ ms, tokens }) => {
+  cardFooter: ({ ms, tokens, subs }) => {
     const parts = [`Took ${cardDuration(ms, 'en')}`]
     const tokenLabel = n => n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n)
     if (tokens && ((tokens.in || 0) + (tokens.cr || 0) + (tokens.cw || 0) + (tokens.out || 0)) > 0) {
       parts.push(`tokens ↑${tokenLabel((tokens.in || 0) + (tokens.cr || 0) + (tokens.cw || 0))} ↓${tokenLabel(tokens.out || 0)}`)
+    }
+    const sub = subs?.tokens
+    if (sub && ((sub.in || 0) + (sub.cr || 0) + (sub.cw || 0) + (sub.out || 0)) > 0) {
+      parts.push(`subagents ↑${tokenLabel((sub.in || 0) + (sub.cr || 0) + (sub.cw || 0))} ↓${tokenLabel(sub.out || 0)}`)
     }
     return parts.join(' · ')
   },
@@ -723,6 +733,14 @@ class Engine {
     this.rts = new Map()
     // Messages on their way to a receipt, by chat and message ID (see runDurableV2Message).
     this.durableV2Arrivals = new Map()
+  }
+
+  // A stopped or timed-out turn's subagents as the core counted them, without
+  // tokens (its usage, if any arrived, is not the whole turn's).
+  _countedSubs(subs) {
+    if (!subs) return null
+    const { tokens, ...counted } = subs
+    return counted
   }
 
   // Read-only diagnostics must never change admission, delivery or settlement.
@@ -1982,8 +2000,9 @@ async _queueDurableV2Notice(rt, msg, platform, receiptId) {
 // binary core's answer (ABI 52). The host passes whether that task still
 // reads this chat's queue for follow-ups (they are open for it, it is not
 // wrapping up, and its runner has not taken follow-ups yet or is still taking
-// the ones queued before), and the threads. Without an answer it keeps the
-// notice of the message's place in the queue.
+// the ones queued before), what its runner said at its start about taking
+// follow-ups (ABI 54: one that declined them takes none), and the threads.
+// Without an answer it keeps the notice of the message's place in the queue.
 _queueNoticeText(rt, msg, notice) {
     const said = this._texts(msg.chatId)
     try {
@@ -1991,8 +2010,8 @@ _queueNoticeText(rt, msg, notice) {
         !rt.v2Controller.signal.aborted && !rt.v2RunnerStopVerified && !rt.v2TerminalStarted &&
         !rt.v2StreamQuiescing && !rt.v2SteerClosing &&
         (!rt.v2SteerControl || rt.v2SteerDrainAhead?.() === true))
-      const { kind } = queueNotice({ handover, scheduled: isScheduledMessage(msg),
-        ...this._durableV2ThreadFacts(rt, msg) })
+      const { kind } = queueNotice({ handover, runnerFollowups: rt.v2RunnerFollowups || 'unanswered',
+        scheduled: isScheduledMessage(msg), ...this._durableV2ThreadFacts(rt, msg) })
       return kind === 'may-join' ? said.queuedMayJoin : said.queued(notice)
     } catch (error) {
       try { this.log(`queue notice wording not chosen: ${error?.message || error}`) } catch {}
@@ -2389,9 +2408,13 @@ async _drainDurableV2Turns(initial) {
             assertWriterLock: this.durableV2AssertWriterLock })
         // Stopped (or its message deleted): durably cancelled.
         this._closePlainProgress(rt, 'stopped')
+        // The subagents it started stay on its record: how many, how deep, how many
+        // did not finish. No tokens: a stopped run's usage is not the whole turn's.
+        const stoppedSubs = this._countedSubs(rt.v2TurnSubs)
         rt.v2RunnerResult = null
         rt.v2TerminalProjection = null
         rt.v2UsageDecision = null
+        rt.v2TurnSubs = null
         rt.v2StartedAt = null
         rt.v2CardBinding = null
         rt.v2StreamRequested = false
@@ -2423,7 +2446,9 @@ async _drainDurableV2Turns(initial) {
         for (const settledReceiptId of cancelled.cancelledReceiptIds ||
           [identity.receiptId]) {
           this._observeActivity('finish', { chatId: identity.chatId, receiptId: settledReceiptId,
-            status: control === 'recall' ? 'recalled' : 'stopped' })
+            status: control === 'recall' ? 'recalled' : 'stopped',
+            // Only the running turn's own row: messages still queued behind it never ran.
+            ...(stoppedSubs && settledReceiptId === identity.receiptId ? { subs: stoppedSubs } : {}) })
           settled.push({ receiptId: settledReceiptId,
             status: control === 'recall' ? 'recalled' : 'stopped',
             terminalEffectId: null, cancellationEventId: cancelled.eventId })
@@ -2467,9 +2492,11 @@ async _drainDurableV2Turns(initial) {
           generation, timeoutProof, cardCleanup, verifyGeneration,
           assertWriterLock: this.durableV2AssertWriterLock })
         this._closePlainProgress(rt, 'failed')
+        const timeoutSubs = this._countedSubs(rt.v2TurnSubs)
         rt.v2RunnerResult = null
         rt.v2TerminalProjection = null
         rt.v2UsageDecision = null
+        rt.v2TurnSubs = null
         rt.v2StartedAt = null
         rt.v2CardBinding = null
         rt.v2StreamRequested = false
@@ -2486,7 +2513,8 @@ async _drainDurableV2Turns(initial) {
         for (const settledReceiptId of released.settledReceiptIds ||
           [identity.receiptId]) {
           this._observeActivity('finish', { chatId: identity.chatId, receiptId: settledReceiptId,
-            status: 'timeout', err: '任务超过运行时限，已停止' })
+            status: 'timeout', err: '任务超过运行时限，已停止',
+            ...(timeoutSubs && settledReceiptId === identity.receiptId ? { subs: timeoutSubs } : {}) })
           settled.push({ receiptId: settledReceiptId,
             status: 'timeout', terminalEffectId: null,
             cancellationEventId: released.eventId })
@@ -2761,6 +2789,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
     rt.v2Doing = []
     // Who is working: the state the executor reports about its subagents.
     rt.v2Agents = null
+    rt.v2TurnSubs = null
     // A progress message an earlier turn left open (a path that missed its
     // own close) ends before this turn can open one.
     this._closePlainProgress(rt, 'failed')
@@ -2855,6 +2884,10 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       rt.v2FollowupEnabled = scheduledTurnPolicy(scheduledTurn, groupFollowups, null).followups
       const followupsClosed = groupFollowups && !rt.v2FollowupEnabled
       rt.v2SteerControl = null
+      // What this turn's runner said at its start about taking follow-ups:
+      // 'unanswered' until it says, then 'accepts' or 'declines' (Claude Code
+      // without the capabilities follow-ups need). Read by the queue notice.
+      rt.v2RunnerFollowups = 'unanswered'
       rt.v2SteerEntries = new Map()
       rt.v2SteerClosing = false
       rt.v2SteerLandedChain = Promise.resolve()
@@ -2862,7 +2895,9 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       const steerAlive = () => rt.v2RunnerGeneration === generation && !rt.v2SteerClosing &&
         !controller?.signal.aborted && !rt.v2TerminalStarted
       const onSteerReady = control => {
-        if (!steerAlive() || followupsClosed) return
+        if (!steerAlive()) return
+        rt.v2RunnerFollowups = 'accepts'
+        if (followupsClosed) return
         if (typeof control?.steerDurable !== 'function') {
           authority.close(); controller?.abort(); return
         }
@@ -2906,6 +2941,9 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
         })
         rt.v2SteerDrain.catch(() => {})
       }
+      // The runner takes no follow-ups in this turn: later messages only
+      // wait, and their queue notice says so.
+      const onSteerUnavailable = () => { if (steerAlive()) rt.v2RunnerFollowups = 'declines' }
       const onSteerLanded = msgId => {
         if (!steerAlive()) return
         const entry = [...rt.v2SteerEntries.values()].find(value => value.job.msg.msgId === msgId)
@@ -3348,7 +3386,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
         },
         onSpawnFailed: value => this._durableV2SpawnWitness({ chatId, capability, value }),
         onPreStartFailure: facts => this._durableV2PreStartFailure({ rt, chatId, receiptId, capability, facts, provider }),
-        onSteerReady, onSteerLanded,
+        onSteerReady, onSteerUnavailable, onSteerLanded,
         log: this.log })
       rt.v2Compacted = false // 「进度可能已折叠」只带一轮
       // The handed-back reply belongs to that same turn only; and this turn's
@@ -3413,10 +3451,20 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       // arithmetic as the legacy path, without writing session state before
       // terminal effects have been confirmed.
       const usage = settledResult?.result?.usage
-      const usageDecision = usage ? settleUsage(
-        this.store.getSessionStats?.(chatId) || null,
-        settledResult?.sessionId || this.store.getSession(chatId) || null,
-        settledResult.result) : null
+      // How many subagents the executor reported starting this turn (Claude
+      // Code only). With them the core also settles `subs`.
+      let agentsSeen = 0
+      try { agentsSeen = rt.v2Agents ? agentRows(rt.v2Agents, null).total : 0 } catch {}
+      const usagePrior = this.store.getSessionStats?.(chatId) || null
+      const usageKey = settledResult?.sessionId || this.store.getSession(chatId) || null
+      const usageDecision = usage ? settleUsage(usagePrior, usageKey, settledResult.result, agentsSeen) : null
+      // A turn without usage (stopped before its result) is asked for the
+      // subagent count alone; nothing of that answer is written. Display only.
+      let turnSubs = usageDecision?.subs || null
+      if (!usage && agentsSeen > 0) {
+        try { turnSubs = settleUsage(usagePrior, usageKey, settledResult?.result || null, agentsSeen).subs || null }
+        catch { this.log('Subagent count unavailable for this turn') }
+      }
       const outputTokens = Number(usageDecision?.tokens?.out) || 0
       const projected = projection.complete({ runnerResult: settledResult,
         outputTokens, resumedSessionCurrent: false })
@@ -3446,6 +3494,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       rt.v2RunnerResult = settledResult // process-local only; no reply until terminal effect
       rt.v2TerminalProjection = projected
       rt.v2UsageDecision = usageDecision
+      rt.v2TurnSubs = turnSubs
       return { effectId, accepted: true, outputHeld: true }
     } catch (error) {
       if (capTimer) clearTimeout(capTimer)
@@ -3617,7 +3666,7 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
       if (!preopened) await path.open({ suppressCard })
       for (const text of updates) path.update(text)
       const footer = this._texts(chatId).cardFooter({ ms: Math.max(0, Date.now() - rt.v2StartedAt),
-        tokens: rt.v2UsageDecision?.tokens || null })
+        tokens: rt.v2UsageDecision?.tokens || null, subs: rt.v2TurnSubs || null })
       // How many subagents this turn started: the running rows leave with
       // the turn, the footer keeps the count next to the model.
       let agentCount = 0
@@ -3656,7 +3705,8 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
         status: finishStatus,
         reply: groupReply,
         err: quotaFailure ? this._quotaNoticeText(chatId, T) : closedFailure ? terminalReplyText(payload) : '',
-        tokens: rt.v2UsageDecision?.tokens || null, sessionId: projected.display.sessionId })
+        tokens: rt.v2UsageDecision?.tokens || null, sessionId: projected.display.sessionId,
+        ...(rt.v2TurnSubs ? { subs: rt.v2TurnSubs } : {}) })
       const after = authority.snapshot()
       const queue = after.state?.lanes?.queue?.[chatId]?.queue
       let successor = null
@@ -3692,6 +3742,7 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
       rt.v2RunnerResult = null
       rt.v2TerminalProjection = null
       rt.v2UsageDecision = null
+      rt.v2TurnSubs = null
       rt.v2StartedAt = null
       rt.v2AutoMilestones = []
       rt.v2CardQuotaFailure = false

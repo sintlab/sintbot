@@ -10,6 +10,21 @@ const LIMIT = 256, TEXT = 16384, FILE_LIMIT = 12 * 1024 * 1024
 const CLOSED = new Set(['answered', 'silent', 'stopped', 'recalled', 'timeout', 'error', 'not-started', 'unknown'])
 const clean = (s, n = TEXT) => redact(String(s || ''), { pii: false }).slice(0, n)
 const finite = n => Number.isFinite(n) && n >= 0
+// The subagents a turn started, as the core settled them: numbers only, and
+// nothing at all for a turn that started none.
+function subsOf(subs) {
+  if (!subs || typeof subs !== 'object' || !finite(subs.n) || subs.n <= 0) return null
+  const out = { n: subs.n }
+  if (finite(subs.depth)) out.depth = subs.depth
+  if (finite(subs.failed)) out.failed = subs.failed
+  const t = subs.tokens
+  if (t && typeof t === 'object') {
+    const tokens = {}
+    for (const key of ['in', 'out', 'cr', 'cw']) if (finite(t[key])) tokens[key] = t[key]
+    if (Object.keys(tokens).length) out.tokens = tokens
+  }
+  return out
+}
 
 // onClose({ status, err }) hears each turn the moment its row closes (once per
 // row; a restart's 'unknown' marking of rows left open is not a close here).
@@ -108,11 +123,13 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     if (compact || measured || event.tools?.length || milestones)
       touch(row, compact, !!event.tools?.length || !!milestones)
   }
-  function finish({ chatId, receiptId, status, reply, err, tokens, sessionId }) {
+  function finish({ chatId, receiptId, status, reply, err, tokens, sessionId, subs }) {
     const row = locate(chatId, receiptId)
     if (!row || CLOSED.has(row.status)) return
     row.status = status; row.endedAt = now(); row.ms = row.startedAt ? row.endedAt - row.startedAt : 0
     row.reply = clean(reply); row.err = clean(err, 1000); row.tokens = tokens || null
+    const subagents = subsOf(subs)
+    if (subagents) row.subs = subagents
     row.truncated ||= String(reply || '').length > TEXT
     if (sessionId) row.sessionId = sessionId
     const ctx = contexts.get(chatId)

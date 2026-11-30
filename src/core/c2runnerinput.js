@@ -7,7 +7,7 @@ const { followupEnabled } = require('../agent/privatecore')
 // credentials, callback handles, or environment values.
 function prepareC2RunnerInput({ prompt, appendSystemPrompt, msg, group, provider,
   config, brain = null, sessionId = null, signal, extraEnv, onTurnAccepted, onSpawnFailed, onPreStartFailure, onDurableEvent,
-  onEvent = () => {}, onSteerReady, onSteerLanded, reteach = false, log = () => {} } = {}) {
+  onEvent = () => {}, onSteerReady, onSteerUnavailable, onSteerLanded, reteach = false, log = () => {} } = {}) {
   if (typeof prompt !== 'string' || !prompt || typeof reteach !== 'boolean' ||
       typeof appendSystemPrompt !== 'string' || !appendSystemPrompt ||
       !msg || typeof msg.chatId !== 'string' || !msg.chatId ||
@@ -32,6 +32,7 @@ function prepareC2RunnerInput({ prompt, appendSystemPrompt, msg, group, provider
   const enabled = followupEnabled(group, provider.runner)
   const codexSteer = isCodex && enabled
   if ((onSteerReady !== undefined && typeof onSteerReady !== 'function') ||
+      (onSteerUnavailable !== undefined && typeof onSteerUnavailable !== 'function') ||
       (onSteerLanded !== undefined && typeof onSteerLanded !== 'function') ||
       (enabled && (typeof onSteerReady !== 'function' ||
         typeof onSteerLanded !== 'function'))) {
@@ -53,6 +54,10 @@ function prepareC2RunnerInput({ prompt, appendSystemPrompt, msg, group, provider
     steer: !isCodex && enabled,
     codexProjectDocFallback: isCodex && group.codexProjectDocFallback === true,
     onSteerReady, onSteerLanded,
+    // Claude Code says at its start whether it takes follow-ups; told when it
+    // does not (the engine notes it for the queue notice). Absent otherwise,
+    // so the Codex input shape is unchanged.
+    ...(!isCodex && enabled && onSteerUnavailable ? { onSteerUnavailable } : {}),
     // The group's model and depth on this backend (core/brain.js); empty
     // leaves the choice to the executor.
     model: brain ? brain.model || undefined : group.model,

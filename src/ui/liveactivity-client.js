@@ -263,6 +263,14 @@ const activityPanel = (() => {
       metric(tr('用量','tokens'),`↑${num((d.tokens.in||0)+cr+cw)} ↓${num(d.tokens.out||0)}`)
       if (cr||cw) metric(tr('缓存','cache'),num(cr)+(cw ? ' / ' + tr('写 ','write ') + num(cw) : ''))
     }
+    // The subagents the task started, beside the main session's usage above
+    // (settled by the service's core; tokens absent when not known).
+    if (d.subs?.n > 0) {
+      const s = d.subs, t = s.tokens, parts = [tr(s.n + ' 个', String(s.n)) + (t ? ` ↑${num((t.in||0)+(t.cr||0)+(t.cw||0))} ↓${num(t.out||0)}` : '')]
+      if (s.depth > 1) parts.push(tr('最深 ' + s.depth + ' 层','depth ' + s.depth))
+      if (s.failed > 0) parts.push(tr(s.failed + ' 个没跑完',s.failed + ' not finished'))
+      metric(tr('子代理','subagents'),parts.join(' · '))
+    }
     if (meta.children.length) box.append(meta)
     if (d.messages?.length || d.milestones?.length) {
       const source = node('details','la-source'); source.append(node('summary','',tr('请求、补充与阶段进度','Request, follow-ups and progress')))

@@ -1,9 +1,9 @@
-// ABI v53 adapter for the built-in decision core. Manifest assembly still stays in JS.
+// ABI v54 adapter for the built-in decision core. Manifest assembly still stays in JS.
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '472b64a563cd3b1663d54dc71cef1addddb4b7ae8fefd7f5e4472b6ae0a38d50'
+const EXPECTED_SHA256 = '9a95c4e814832961438faa80dc0563a5dd0e19664290fa47d7937f97a65a0813'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 53) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 54) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -176,7 +176,35 @@ function appUsageFromTotal(total) {
   }
 }
 
-function settleUsage(prior, sessionKey, result) {
+// ABI 54: the subagent facts of a Claude Code result, numbers only. The
+// usage since each result of the turn keeps four token counts per model,
+// never the model's name or cost; the executor's own count keeps its numbers.
+const finiteOrUndefined = value => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
+function modelUsageFacts(modelUsage) {
+  if (!modelUsage || typeof modelUsage !== 'object' || Array.isArray(modelUsage)) return undefined
+  return Object.values(modelUsage).filter(entry => entry && typeof entry === 'object').map(entry => ({
+    inputTokens: finiteOrUndefined(entry.inputTokens),
+    outputTokens: finiteOrUndefined(entry.outputTokens),
+    cacheReadInputTokens: finiteOrUndefined(entry.cacheReadInputTokens),
+    cacheCreationInputTokens: finiteOrUndefined(entry.cacheCreationInputTokens),
+  }))
+}
+// One set that is not usage makes the turn's total unknown rather than short.
+function modelUsageSinceFacts(sets) {
+  if (!Array.isArray(sets)) return undefined
+  const facts = sets.map(modelUsageFacts)
+  return facts.every(Boolean) ? facts : undefined
+}
+function subagentStatsFacts(stats) {
+  if (!stats || typeof stats !== 'object' || Array.isArray(stats)) return undefined
+  const killed = stats.killed && typeof stats.killed === 'object'
+    ? Object.values(stats.killed).map(finiteOrUndefined).filter(value => value !== undefined)
+    : finiteOrUndefined(stats.killed)
+  return { spawned: finiteOrUndefined(stats.spawned), max_depth: finiteOrUndefined(stats.max_depth),
+    failed: finiteOrUndefined(stats.failed), killed }
+}
+
+function settleUsage(prior, sessionKey, result, agentsSeen) {
   // Only numeric/accounting fields cross this ABI. A run result may also hold
   // model text or tool output, which the usage decision must never receive.
   const usage = result && result.usage
@@ -191,8 +219,11 @@ function settleUsage(prior, sessionKey, result) {
     usageCumulative: result && result.usageCumulative,
     contextTokens: result && result.contextTokens,
     contextCompacted: result && result.contextCompacted,
+    modelUsageSince: modelUsageSinceFacts(result && result.modelUsageSince),
+    subagentStats: subagentStatsFacts(result && result.subagentStats),
   }
-  const input = encoder.encode(JSON.stringify({ prior, sessionKey, result: projection }))
+  const input = encoder.encode(JSON.stringify({ prior, sessionKey, result: projection,
+    agentsSeen: finiteOrUndefined(agentsSeen) }))
   const inputPtr = core.alloc(input.length)
   let outputPtr = 0, outputSize = 0
   try {
@@ -207,7 +238,9 @@ function settleUsage(prior, sessionKey, result) {
     const decision = JSON.parse(decoder.decode(new Uint8Array(buffer, outputPtr + 4, length)))
     if (!decision || typeof decision !== 'object' || typeof decision.write !== 'boolean' ||
         (decision.tokens !== null && (typeof decision.tokens !== 'object' || Array.isArray(decision.tokens))) ||
-        (decision.write && (!decision.stats || typeof decision.stats !== 'object' || Array.isArray(decision.stats)))) {
+        (decision.write && (!decision.stats || typeof decision.stats !== 'object' || Array.isArray(decision.stats))) ||
+        (decision.subs !== undefined && (!decision.subs || typeof decision.subs !== 'object' ||
+          Array.isArray(decision.subs) || !(decision.subs.n > 0)))) {
       throw new Error('SintBot binary core returned invalid usage decision')
     }
     return decision
@@ -1203,6 +1236,8 @@ function failureNotice(input) {
 
 // ABI 52: which wording a queued message's notice is told with. A message the
 // running task may still take as a follow-up is not promised a later turn.
+// ABI 54: the runner's answer about follow-ups ('unanswered', 'accepts',
+// 'declines') is required; a runner that declined them only lets messages wait.
 const QUEUE_NOTICE_KINDS = ['queued', 'may-join']
 function queueNotice(input) {
   const value = coreJson('queue_notice', input, 'choose the queue notice')

@@ -13,6 +13,7 @@
 // ⚠ 这里的 HTML 是用户可见文案:零工具名、零机器路径。
 
 const crypto = require('node:crypto')
+const brand = require('./brandkit')
 
 const AUTHORIZE_URL = 'https://accounts.feishu.cn/open-apis/authen/v1/authorize'
 const TOKEN_URL = 'https://accounts.feishu.cn/oauth/v3/token' // v2 已标废弃,文档推荐 v3
@@ -110,7 +111,7 @@ function adminMatch(admins, openId) {
 const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 // 回调落地页:成功 → 把令牌写进浏览器存储再回首页;失败 → 说人话并给回登录页的链接。
-// 令牌只经这页的脚本落地,不进 URL、不进日志。样式跟随系统深浅色,不依赖控制台的 CSS。
+// 令牌只经这页的脚本落地,不进 URL、不进日志。样式跟随系统深浅色,配色、字体、标志与控制台同一套(brandkit),不依赖控制台的 CSS。
 function loginResultHtml({ ok, token = '', name = '', message = '' }) {
   const tok = /^[0-9a-f]{16,128}$/.test(String(token)) ? String(token) : ''
   const body = ok && tok
@@ -118,7 +119,11 @@ function loginResultHtml({ ok, token = '', name = '', message = '' }) {
 <script>try{localStorage.setItem('sbot-token','${tok}');sessionStorage.setItem('sbot-token','${tok}')}catch(e){}location.replace('/')</script>`
     : `<p class="t">没能登录</p><p class="s">${escHtml(message || '未知原因')}</p><p class="s"><a href="/">回到登录页</a></p>`
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SintBot 控制台</title>
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#f6f6f7;color:#1c1c1e}@media(prefers-color-scheme:dark){body{background:#1e1e2e;color:#cdd6f4}}main{padding:28px 32px;border-radius:14px;background:rgba(127,127,127,.08);text-align:center}.t{font-size:16px;font-weight:600;margin:0 0 6px}.s{margin:0;opacity:.75}a{color:inherit}</style></head><body><main>${body}</main></body></html>`
+<style>:root{color-scheme:light dark;${brand.TOKENS_BASE}
+${brand.TOKENS_LIGHT}}
+@media(prefers-color-scheme:dark){:root{${brand.TOKENS_DARK}}}
+${brand.brandFonts()}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;font:400 14px/1.6 var(--sb-sans);background:var(--sb-grain),var(--sb-ground);color:var(--sb-fg);-webkit-font-smoothing:antialiased}.brand{display:flex;align-items:center;gap:9px}.brand .logo{display:block;width:22px;height:22px}.brand .logo.rev{display:none}@media(prefers-color-scheme:dark){.brand .logo{display:none}.brand .logo.rev{display:block}}.brand .word{display:block;width:62.77px;height:14px;color:var(--sb-fg)}main{padding:28px 32px;border-radius:8px;background:var(--sb-plate);box-shadow:var(--sb-edge);text-align:center}.t{font:500 16px/1.3 var(--sb-sans);margin:0 0 6px}.s{margin:0;color:var(--sb-fg2)}a{color:var(--sb-fg);text-underline-offset:2px}</style></head><body><div class="brand">${brand.MARK}${brand.MARK_REVERSED}${brand.WORDMARK}</div><main>${body}</main></body></html>`
 }
 
 // 入口能不能亮:三样都齐才亮(缺一样就在设置页说清缺哪样,登录页不出按钮)。

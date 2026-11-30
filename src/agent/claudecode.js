@@ -124,6 +124,15 @@ function buildEnv(provider = {}, baseUrlOverride, extraEnv, effort = '') {
   delete env.CLAUDECODE
 
   if (provider.env?.ANTHROPIC_BASE_URL) delete env.ANTHROPIC_API_KEY
+  // No fork subagents (the kind that carries the whole parent conversation)
+  // by default: a group session often sits at 200k-450k tokens and a fork
+  // resends all of it on every request; fresh subagents still run. Set before
+  // the card env, so a value inherited from the service's own environment
+  // never reopens it, while a model card may: an empty string in its `env`
+  // returns to the CLI default. Never write "1" there: that moves every
+  // subagent to the background, and each turn is its own process, so work
+  // left in the background never comes back to the turn.
+  env.CLAUDE_CODE_FORK_SUBAGENT = '0'
   if (provider.env) Object.assign(env, provider.env)
   // The group's own thinking depth wins over a card-level value.
   if (effort) env.CLAUDE_CODE_EFFORT_LEVEL = effort
@@ -175,6 +184,13 @@ function normalizeEvent(ev) {
     result.subtype = ev.subtype
     result.isError = ev.is_error
     result.usage = ev.usage
+    // The subagents' share (ABI 54 settle_usage): `usage` is the main session
+    // only; `subagent_stats` is the CLI's own count for this process, so with
+    // follow-ups the last result holds the turn's. The usage per model since
+    // each result is listed by runTurn (`modelUsageSince`); the CLI's
+    // `modelUsage` is not used, as a resumed conversation carries its earlier
+    // turns in it. Passed on as the CLI wrote them; the core does the sums.
+    if (ev.subagent_stats && typeof ev.subagent_stats === 'object') result.subagentStats = ev.subagent_stats
     result.sessionId = ev.session_id
     if (!Object.hasOwn(result, 'text')) result.text = undefined
     if (ev.is_error) tagError(result, result.text)
@@ -228,7 +244,7 @@ function runTurn({
   log = () => {}, // daemon logger — 与 codex runner 同一个口子(engine 两边都传 this.log)
   spawnFn = spawn, // 可注入,供单测驱动 spawn/解析环路(与 codexcode 同一形状)
   softStopGraceMs = 10000,
-  steer = false, onSteerReady, onSteerLanded,
+  steer = false, onSteerReady, onSteerUnavailable, onSteerLanded,
   steerReceiptTimeoutMs = 10000, steerHoldMs = 20000, interruptGraceMs = 2000,
   requireCloseProof = false,
   closeProofGraceMs = 3000,
@@ -351,6 +367,10 @@ function runTurn({
 
       let capturedSessionId = sessionId || null
       let lastResult = null
+      // Usage per model since each result of this turn, in order (ABI 54 subs).
+      // A result without it leaves the turn's subagent usage unknown, not short.
+      const usageSince = []
+      let usageSinceWhole = true
       let lastMsgUsage = null // 最后一条 assistant 消息的逐请求 usage —— 当前上下文规模的直接来源
       let buf = ''
       let stderr = ''
@@ -466,7 +486,7 @@ function runTurn({
         armCloseGrace() // even after a kill, 'close' can hang on a clinging pipe — bound it
       }
       if (steer) followup = createClaudeFollowup({ write: writeFrame, end: endStdin,
-        onReady: onSteerReady, onLanded: onSteerLanded, onFailure: failDurableEvent,
+        onReady: onSteerReady, onUnavailable: onSteerUnavailable, onLanded: onSteerLanded, onFailure: failDurableEvent,
         receiptTimeoutMs: steerReceiptTimeoutMs, holdMs: steerHoldMs })
       if (signal) {
         if (signal.aborted) onAbort()
@@ -589,6 +609,10 @@ function runTurn({
             // message.usage 里(2.1.222 真机核对),兜底走 usage.iterations 末元素(同一形状)。
             const last = lastMsgUsage || (ev.usage && Array.isArray(ev.usage.iterations) ? ev.usage.iterations[ev.usage.iterations.length - 1] : null)
             if (last) ev.contextTokens = (last.input_tokens || 0) + (last.cache_read_input_tokens || 0) + (last.cache_creation_input_tokens || 0)
+            const since = raw.model_usage_since_last_result
+            if (since && typeof since === 'object' && !Array.isArray(since)) usageSince.push(since)
+            else usageSinceWhole = false
+            ev.modelUsageSince = usageSinceWhole ? usageSince.slice() : undefined
           }
           if (followup && !aborted && ev.type === 'result') {
             ev = followup.result(ev)
@@ -766,7 +790,7 @@ function isSubscription(provider = {}) {
 //   整段会话的缓存全部失效(旧 sbot 11-12 实测换工具集缓存写入 2.6 倍)。输入一律纯文本,不开跟进通道。
 // 停:引擎的 abort signal ⇒ 与普通轮同一条两段式收尾。结果:onEvent 收到 system/compact_boundary(preTokens)与 result。
 function compactSession(opts = {}) {
-  const { onSteerReady, onSteerLanded, steer, prompt, onDurableEvent, onTurnAccepted, keep, ...rest } = opts
+  const { onSteerReady, onSteerUnavailable, onSteerLanded, steer, prompt, onDurableEvent, onTurnAccepted, keep, ...rest } = opts
   if (!keep) return Promise.reject(new Error('compactSession: keep required'))
   return runTurn({ ...rest, requireCloseProof: true, prompt: '/compact ' + keep })
 }

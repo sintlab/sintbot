@@ -260,13 +260,15 @@ function readAuthFile(home = process.env.CODEX_HOME || path.join(os.homedir(), '
 function describeLogin(s, file = null) {
   const who = file && file.exists ? [file.plan, file.email].filter(Boolean).join(' · ') : ''
   if (s && s.verified && s.ok) return { level: 'ok', text: '订阅登录已验证' + (who ? ' · ' + who : '') }
-  if (s && s.dead) return { level: 'fail', text: '登录态已失效(服务端拒绝了这台机器的令牌)— 在这台机器上重新跑 codex login' + (who ? ' · ' + who : '') }
+  // dead = 服务端明确拒绝了本机的令牌:只能重新登录
+  if (s && s.dead) return { level: 'fail', text: '登录已失效：在这台 Mac 上重新运行 codex login' + (who ? ' · ' + who : '') }
   // 原因尾巴:服务端原话里的接口地址去掉再截 60 字 —— 这行会上控制台,用户可见文案不带服务商域名
-  const why = s && s.error ? ' — ' + String(s.error).replace(/https?:\/\/\S+/g, '…').slice(0, 60) : ''
+  const err = s && s.error ? String(s.error).replace(/https?:\/\/\S+/g, '…').slice(0, 60) : ''
+  const tail = err ? '；' + err : ''
   // 文件不在 ≠ 未登录:codex 可配成走系统钥匙串(cli_auth_credentials_store),没探到时只能说「可能」
-  if (file && file.exists === false) return { level: 'warn', text: '未验证 — 本机没有登录文件(可能未登录)' + why }
-  if (file && file.expired) return { level: 'warn', text: `未验证且令牌已过期(${new Date(file.accessExp).toISOString().slice(0, 10)}),很可能要重新登录${why}` }
-  return { level: 'warn', text: '未验证' + why }
+  if (file && file.exists === false) return { level: 'warn', text: '未验证：这台 Mac 上没有登录文件（可能没登录）' + tail }
+  if (file && file.expired) return { level: 'warn', text: `未验证：令牌已于 ${new Date(file.accessExp).toISOString().slice(0, 10)} 过期，多半要重新登录${tail}` }
+  return { level: 'warn', text: '未验证' + (err ? '：' + err : '') }
 }
 
 // model/list 响应 → 精简模型清单(过滤 hidden;efforts 兼容字符串/对象两形)。

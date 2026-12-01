@@ -57,7 +57,7 @@ function humanizeGitError(out) {
   if (/Permission denied \(publickey|Permission denied, please try again/i.test(s)) {
     // ssh 对「有 key 但没被接受」和「压根没有 key 可提供」返回同一句 Permission denied (publickey),
     // 但两者修法完全不同 ⇒ 两种都点出来,别让人以为一定是加错了账号。
-    return '凭据不通:这台机器没有能被该主机接受的 SSH key — 可能是①这台机器上还没配 key(~/.ssh 里没有对应私钥,或 ~/.ssh/config 没指向它),或②公钥没加到对应账号 / 该账号对本仓库无权限'
+    return '凭据不通：这台 Mac 没有该主机认可的 SSH key。可能是 ① 这台 Mac 还没配 key（~/.ssh 里没有对应私钥，或 ~/.ssh/config 没指向它）；② 公钥没加到对应账号，或该账号对本仓库没有权限'
   }
   if (/Host key verification failed|No ED25519 host key is known|authenticity of host/i.test(s)) {
     return '主机密钥未预置:在该机器上先跑 ssh-keyscan <host> >> ~/.ssh/known_hosts(无头环境无法交互确认)'
@@ -94,7 +94,7 @@ async function repoStatus(workdir) {
 async function linkRepo(workdir, url) {
   const v = validateRepoUrl(url)
   if (!v.ok) return v
-  if (!workdir || !fs.existsSync(workdir)) return { ok: false, error: `workdir 不存在: ${workdir}` }
+  if (!workdir || !fs.existsSync(workdir)) return { ok: false, error: `项目目录不存在：${workdir}` }
   let st = await repoStatus(workdir)
   if (st.nestedIn) return { ok: false, error: `该目录在另一个 git 仓库内(${st.nestedIn}),拒绝在此 git init` }
   let initialized = false

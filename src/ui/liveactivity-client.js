@@ -58,7 +58,7 @@ const activityPanel = (() => {
       .la .la-l2{font-size:12px;line-height:18px;color:var(--faint);margin:1px 0 0 15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .la .la-ctx{min-width:0;font-variant-numeric:tabular-nums}
       .la .la-ctx-t{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:12px;line-height:20px;color:var(--faint);white-space:nowrap}
-      .la .la-ctx-t b{font-size:15px;font-weight:600;color:var(--ink)}.la .la-ctx-t b[data-hi]{color:var(--warn)}.la .la-ctx-t b[data-na]{font-size:12px;font-weight:400;color:var(--muted)}
+      .la .la-ctx-t b{font-size:15px;font-weight:600;color:var(--ink)}.la .la-ctx-t b[data-hi]{color:var(--warn)}.la .la-ctx-t b[data-na]{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400;color:var(--muted)}.la .la-ctx-t span{flex:none}
       .la .la-track{position:relative;height:6px;margin-top:4px;background:var(--line);overflow:hidden;border-radius:3px}
       .la .la-mark{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);opacity:.34;pointer-events:none}.la .la-mark[data-k=turn]{opacity:.72}
       .la .la-ctx-n{font-size:11px;line-height:16px;margin-top:2px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.la .la-ctx-n[data-s=run]{color:var(--ember)}.la .la-ctx-n[data-s=warn]{color:var(--warn)}
@@ -105,7 +105,7 @@ const activityPanel = (() => {
     const panel = node('div', 'card la-panel'), head = node('div', 'la-head')
     // The running/queued readout lives in the console's page-header slot while Overview is open.
     capacityNode = node('span', 'la-capacity'); capacityNode.setAttribute('data-i18n-skip', ''); capacityNode.dataset.for = 'overview'
-    capacityNode.append(node('span'), node('span', 'la-slots'), node('span'))
+    capacityNode.append(node('span'), node('span', 'la-slots'), node('b', 'la-cap'), node('span', 'la-q'))
     head.append(node('h2')); panel.append(head)
     groupBody = node('div', 'la-groups'); panel.append(groupBody); root.append(panel)
     const note = node('div', 'la-notice'); note.dataset.la = 'note'; note.setAttribute('role', 'status'); root.append(note)
@@ -123,7 +123,7 @@ const activityPanel = (() => {
     actionPending.add(actionKey); button.disabled = true
     try {
       const result = await api(action === 'stop' ? '/api/groups/stop' : '/api/groups/interrupt','POST',{chatId})
-      toast(action === 'new' ? tr('已开新会话','New session started') : result.ok ? tr('已请求停止，等待结束确认','Stop requested; waiting for confirmation') : tr('当前没有可停止的运行任务','No running task to stop'),'ok')
+      toast(action === 'new' ? tr('已开新对话','New conversation started') : result.ok ? tr('已请求停止，等待任务结束','Stop requested; waiting for the task to end') : tr('没有可停止的任务','Nothing to stop'),'ok')
       await sync()
     } catch (e) { toast(e.message,'err') }
     finally { actionPending.delete(actionKey); schedule() }
@@ -139,7 +139,7 @@ const activityPanel = (() => {
     if (g.held || g.queueFaulted) return ['att', tr('需要处理','Needs attention')]
     if (g.paused) return ['off', tr('已暂停','Paused')]
     if (g.finalizing) return ['busy', tr('收尾中','Finishing')]
-    if (g.waitingForCapacity) return ['busy', tr('等待容量','Waiting for a slot')]
+    if (g.waitingForCapacity) return ['busy', tr('等待名额','Waiting for a slot')]
     if (g.busy) return ['busy', tr('运行中 ','Running ') + clock(g.sinceMs) + (g.queue ? ' · ' + tr('排队 ','queued ') + g.queue : '')]
     if (g.queue) return ['busy', tr('排队 ','Queued ') + g.queue]
     return [S?.live?.running ? 'idle' : 'off', '']
@@ -182,14 +182,14 @@ const activityPanel = (() => {
     text(l2, backend(g) + ' · ' + modelLabel(g))
     const blocked = !S?.live?.running || g.paused || g.held || g.queueFaulted
     const busy = g.busy || g.pending > 0 || g.queue > 0 || g.waitingForCapacity || g.finalizing
-    for (const [action,zh,eng] of [['say','插话','Message'],['stop','停止','Stop'],['new','新对话','New chat']]) {
+    for (const [action,zh,eng] of [['say','插话','Message'],['stop','停止','Stop'],['new','新对话','New conversation']]) {
       const button = n.querySelector('[data-action='+action+']')
       button.disabled = actionPending.has(g.chatId + ':' + action) || blocked || (action === 'stop' ? !busy : action === 'new' ? !!busy : !!g.sayBlocked)
       text(button.lastChild, tr(zh,eng))
       button.setAttribute('aria-label',tr(zh,eng) + ' · ' + nameOf(g))
       const why = !S?.live?.running ? tr('服务未运行','The service is not running') : g.paused ? tr('该群已暂停','This group is paused') : g.held || g.queueFaulted ? tr('该群需要先处理','This group needs attention first')
         : action === 'stop' && !busy ? tr('当前没有运行中的任务','No task is running') : action === 'new' && busy ? tr('任务进行中，先停止再开新对话','A task is running; stop it first') : action === 'say' && g.sayBlocked ? tr('该群暂时不能插话','Messages are paused for this group') : ''
-      button.title = button.disabled && why ? why : action === 'say' ? tr('向这个群插一句，这句话和回复都会发进群','Send a message; it and the reply go to this group') : action === 'new' ? tr('开始新对话，清除当前会话上下文','Start a new chat with fresh context') : tr('停止当前任务，保留会话','Stop the current task and keep the session')
+      button.title = button.disabled && why ? why : action === 'say' ? tr('向这个群插一句，这句话和回复都会发进群','Send a message; it and the reply go to this group') : action === 'new' ? tr('开始新对话，清空当前上下文','Start a new conversation with fresh context') : tr('停止当前任务，保留会话','Stop the current task and keep the session')
     }
     const valid = ctx?.usedTokens != null, capacity = ctx?.windowTokens > 0
     const percent = valid && capacity ? Math.round(ctx.usedTokens / ctx.windowTokens * 100) : null
@@ -213,7 +213,7 @@ const activityPanel = (() => {
       for (const m of marks) { const tick = node('i', 'la-mark'); tick.dataset.k = m.kind; tick.style.left = (m.tokens / ctx.windowTokens * 100).toFixed(2) + '%'; track.append(tick) }
     }
     const last = cv?.last, at = last?.at ? ' ' + stamp(last.at) : ''
-    const noteText = cv?.state === 'holding' ? tr('正在整理上下文，新消息在等它做完','Tidying context; a message is waiting for it')
+    const noteText = cv?.state === 'holding' ? tr('正在整理上下文，新消息等它完成后处理','Tidying context; new messages wait until it finishes')
       : cv?.state === 'compacting' ? tr('正在整理上下文','Tidying context')
       : last?.code === 'compacted' ? tr('上次整理','Last tidied') + at + (last.pre && last.post ? ' · ' + num(last.pre) + ' → ' + num(last.post) : '')
       : last?.code === 'interrupted' ? tr('上次整理被打断','Last tidy was interrupted') + at
@@ -241,7 +241,7 @@ const activityPanel = (() => {
         if (epoch !== value.epoch) return
         d = { ...value, lang: langOf() }; detailCache.set(k, d)
         while (detailCache.size > 40) detailCache.delete(detailCache.keys().next().value)
-      } catch { detailErrors.set(k,r.detailRevision);body.replaceChildren(node('div','la-code la-error',tr('详情暂不可用，收起后可重新打开。','Details unavailable. Close and reopen to retry.'))); return }
+      } catch { detailErrors.set(k,r.detailRevision);body.replaceChildren(node('div','la-code la-error',tr('详情暂时打不开，收起再展开可重试。','Details unavailable. Close and reopen to retry.'))); return }
       finally { detailPending.delete(k) }
     }
     if (!open.has(k) || !n.isConnected) return
@@ -326,12 +326,14 @@ const activityPanel = (() => {
     text(root.querySelector('.la-panel h2'),tr('群项目','Projects'))
     const concurrency = S?.live?.concurrency, capacity = concurrency?.max ?? S?.agent?.maxConcurrent ?? 0
     const running = concurrency?.active ?? [...groups.values()].filter(g=>g.busy).length
-    const [capLabel, slots, capText] = capacityNode.children
+    const [capLabel, slots, capText, capQueue] = capacityNode.children
     text(capLabel, tr('并发','Slots'))
     const want = capacity > 0 && capacity <= 8 ? capacity : 0
     if (slots.children.length !== want) slots.replaceChildren(...Array.from({ length: want }, () => node('i')))
     ;[...slots.children].forEach((slot, i) => slot.classList.toggle('on', i < running))
-    text(capText, running + (capacity > 0 ? ' / ' + capacity : '') + (S?.live?.queue ? ' · ' + tr('排队 ','queued ') + S.live.queue : ''))
+    // running count as a readout beside disk and memory: the number, then the cap as a small dimmed unit; queued stays plain text beside it
+    if (capText.textContent !== running + (capacity > 0 ? '/' + capacity : '')) capText.replaceChildren(String(running), ...(capacity > 0 ? [node('small', '', '/' + capacity)] : []))
+    text(capQueue, S?.live?.queue ? tr('排队 ','queued ') + S.live.queue : '')
     if (loaded && selected && !groups.has(selected)) selected = ''
     reconcile(groupBody, groups.size ? [...groups.values()].map(groupNode) : [node('div','empty',loaded ? tr('暂无群项目','No projects') : tr('正在同步…','Syncing…'))])
     const group = groups.get(selected)
@@ -346,7 +348,7 @@ const activityPanel = (() => {
     reconcile(listBody, shown.length ? shown.map(rowNode) : [node('div','empty',loaded ? tr('该群暂无任务活动','No task activity for this group') : tr('正在同步…','Syncing…'))])
     const more = root.querySelector('[data-la=more]'); more.hidden=shown.length>=all.length;text(more,tr('查看更早的任务','Show earlier tasks'))
     const note = root.querySelector('[data-la=note]')
-    text(note, !connected ? tr('连接中断，当前为最后收到的记录','Disconnected — showing last received records') : error ? tr('部分活动记录暂不可用','Some activity records are unavailable') : !selected ? tr('点一个群项目，查看它的任务活动','Select a project to view its tasks') : '')
+    text(note, !connected ? tr('连接已断开，显示的是最后收到的记录','Disconnected; showing the last records received') : error ? tr('部分活动记录暂不可用','Some activity records are unavailable') : !selected ? tr('点一个群项目，查看它的任务活动','Select a project to view its tasks') : '')
     note.hidden = !note.textContent
     for (const id of groupNodes.keys()) if (!groups.has(id)) groupNodes.delete(id)
     for (const k of rowNodes.keys()) if (!rows.has(k)) { rowNodes.delete(k); open.delete(k); detailCache.delete(k);detailErrors.delete(k) }

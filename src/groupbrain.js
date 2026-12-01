@@ -27,7 +27,9 @@ function applyBrainChange(raw, chatId, change = {}) {
   const { provider, model, effort, speed } = change
   const g = raw && raw.groups && raw.groups[chatId]
   if (!g) return { error: 'no-group' }
-  if (provider !== undefined && !(raw.providers || {})[provider]) return { error: 'unknown-provider' }
+  // A built-in backend (DEFAULTS.providers) needs no entry in the file: the
+  // service runs it as it loads the file, so the writer accepts it the same way.
+  if (provider !== undefined && !{ ...DEFAULTS.providers, ...(raw.providers || {}) }[provider]) return { error: 'unknown-provider' }
   if (model !== undefined && model !== '' && !brainMod.isModel(model)) return { error: 'bad-model' }
   if (effort !== undefined && effort !== '' && !brainMod.isEffort(effort)) return { error: 'bad-effort' }
   if (speed !== undefined && speed !== '' && !brainMod.isSpeed(speed)) return { error: 'bad-speed' }

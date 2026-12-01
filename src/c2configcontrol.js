@@ -9,7 +9,7 @@ const { loadInstallationFromRaw, assertJournalScope, assertRunnerExecutable,
 const { C2DurableJournal } = require('./core/c2durablejournal')
 const { assertNoLegacyGroupState } = require('./c2migration')
 const { applyBrainChange, pendingBrainOf } = require('./groupbrain')
-const { platformsConfigured } = require('./config')
+const { platformsConfigured, normalizeConfig } = require('./config')
 
 const GLOBAL_TASK_KEYS = ['agent', 'timezone', 'brand']
 // The concurrency cap is read at start only, so saving a new one changes no
@@ -197,6 +197,19 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
     const effective = (chatId, group, config) =>
       sessions(chatId)?.getProvider?.(chatId) || group.provider || config.defaultProvider
     assertProviderEdits(next, effective)
+    // A group whose backend this write changes must be able to start on it:
+    // a card that needs a key and has none in the file would be refused at the
+    // next task and the group held. Same test as a held change (startableCard),
+    // so an idle switch and a held one are refused alike.
+    for (const route of routes) {
+      const target = next.routes.find(item => item.chatId === route.chatId)
+      if (!target || target.group.paused === true) continue
+      const now = target.group.provider || next.cfg.defaultProvider
+      if (now === (route.group.provider || cfg.defaultProvider)) continue
+      try { startableCard(raw, now) } catch (error) {
+        if (/API key/.test(error?.message || '')) throw new Error(`模型「${now}」缺 API Key`)
+      }
+    }
     const resets = [], activations = [], changed = [], moved = []
     for (const route of routes) {
       const target = next.routes.find(item => item.chatId === route.chatId)
@@ -455,15 +468,24 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
       if (!group) throw new Error('Unknown group')
       if (pending == null) { delete group.pendingBrain; return }
       const clean = pendingBrainOf(pending)
-      // The card as the service runs it (a built-in default has no entry in
-      // the file), and one it could actually start a task on.
-      const card = clean && cfg.providers?.[clean.provider]
-      if (!card || card.hidden || raw.providers?.[clean.provider]?.hidden) throw new Error('Unknown model')
-      if (card.baseUrl && !card.apiKey) throw new Error('The model has no API key')
+      if (!clean) throw new Error('Unknown model')
+      const card = startableCard(raw, clean.provider)
       if (clean.provider !== (group.provider || raw.defaultProvider)) probeRunner(card, cfg)
       group.pendingBrain = clean
     })
     return true
+  }
+  // The card a task would start on once this file is in effect: read from the
+  // file being written (built-in defaults and key references resolved as the
+  // service loads it), not from the copy in memory, which a hand edit of the
+  // file may have left behind. The same test a task start makes.
+  function startableCard(raw, name) {
+    const all = normalizeConfig(raw, cfg._path, { registerSecrets: false }).providers || {}
+    const card = Object.hasOwn(all, name) ? all[name] : null
+    if (!card || typeof card !== 'object' || Array.isArray(card) || card.hidden) throw new Error('Unknown model')
+    if (card.baseUrl && !card.apiKey) throw new Error('The model has no API key')
+    // A card without a runner is Claude Code, as the loader reads it (src/c2install.js).
+    return card.runner === undefined ? { ...card, runner: 'claude' } : card
   }
   // At the start of the group's next task: the held change is written, then
   // read by that task. A change that can no longer be written is dropped, so
@@ -473,11 +495,6 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
     const held = pendingBrainOf(cfg.groups?.[chatId]?.pendingBrain)
     if (!held) return null
     try {
-      // Checked before anything is written: a task that started on a card it
-      // cannot run would be lost, so the group keeps the one it has.
-      const card = cfg.providers?.[held.provider]
-      if (!card) throw new Error('Unknown model')
-      if (card.baseUrl && !card.apiKey) throw new Error('The model has no API key')
       let summary = null
       writeConfig(raw => {
         const group = raw.groups?.[chatId]
@@ -487,6 +504,10 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
         if (!pending) throw new Error('The held change is gone')
         const { provider, model, effort, speed } = pending
         if (raw.providers?.[provider]?.hidden) throw new Error('The model is hidden')
+        // Checked in the file this write replaces, before anything is written:
+        // a task that started on a card it cannot run would be refused and its
+        // group held, so the group keeps the one it has.
+        startableCard(raw, provider)
         // Same backend: only the picks change, as an idle /model would write
         // them (a built-in default card has no entry in the file to name).
         const same = provider === (group.provider || cfg.defaultProvider)

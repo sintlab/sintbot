@@ -32,8 +32,8 @@ const PKG = '@anthropic-ai/claude-code'
 const RELEASES = 'https://downloads.claude.ai/claude-code-releases/'
 const CURL = fs.existsSync('/usr/bin/curl') ? '/usr/bin/curl' : 'curl'
 const VERSION_MS = 8_000, LATEST_MS = 20_000, INSTALL_MS = 300_000
-const NOT_FOUND = '这台机器上没找到 Claude Code 程序'
-const MANUAL = '这台机器的 Claude Code 不是用 npm 或官方安装器装的，需要在机器上手动升级'
+const NOT_FOUND = '这台 Mac 上没找到 Claude Code 程序'
+const MANUAL = '这台 Mac 上的 Claude Code 不是用 npm 或官方安装器装的，需要手动升级'
 
 // execFile with an argument array, never a shell. npm is a script that looks
 // its interpreter up on PATH, so the directory it sits in goes first. Nothing

@@ -17,8 +17,8 @@ const { resolveSpawn, IS_WIN } = require('./winexec')
 
 const PKG = '@openai/codex'
 const VERSION_MS = 8_000, LATEST_MS = 20_000, INSTALL_MS = 300_000
-const NOT_NPM = '这台机器的 Codex 不是用 npm 全局安装的，需要在机器上手动升级'
-const OTHER_BIN = '这张模型卡用的是另外指定的 Codex 程序，需要在机器上手动升级'
+const NOT_NPM = '这台 Mac 上的 Codex 不是用 npm 全局安装的，需要手动升级'
+const OTHER_BIN = '这张模型卡用的是另外指定的 Codex 程序，需要手动升级'
 const CARD_BIN_MISSING = '没找到这张模型卡指定的 Codex 程序'
 
 // execFile with an argument array, never a shell. npm is a script that looks
@@ -103,7 +103,7 @@ function createCodexCli({ bin = 'codex', exec = run, find = locate, home = os.ho
       return { version, latest: '', canUpgrade: false, newer: false, why: card.file ? OTHER_BIN : CARD_BIN_MISSING }
     }
     const loc = find(bin)
-    if (!loc.file) return { version: '', latest: '', canUpgrade: false, newer: false, why: '这台机器上没找到 Codex 程序' }
+    if (!loc.file) return { version: '', latest: '', canUpgrade: false, newer: false, why: '这台 Mac 上没找到 Codex 程序' }
     const version = ver((await exec(loc.file, ['--version'], VERSION_MS)).out)
     if (!loc.npm) return { version, latest: '', canUpgrade: false, newer: false, why: NOT_NPM }
     const latest = ver((await exec(loc.npm, ['view', PKG, 'version'], LATEST_MS)).out)

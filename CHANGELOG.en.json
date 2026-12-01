@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.5.9",
+    "date": "2026-12-01",
+    "name": "A readout console with thin-line icons, and three model-switch fixes",
+    "items": [
+      {
+        "t": "Readouts in the console header",
+        "d": "Disk, memory and concurrency in the console header now sit in recessed dot-matrix readouts, and the dark theme has three layers: background, panel and readout. Wording and punctuation across the console are consistent, and the cards are laid out more tightly."
+      },
+      {
+        "t": "One set of thin-line icons",
+        "d": "The console, the browser-takeover page and the first-run setup page use one set of thin-line icons with the same line weight, and the console's text uses five type sizes, apart from the readout digits."
+      },
+      {
+        "t": "Three model-switch fixes",
+        "d": "Cancel in the console withdraws only the pending change you see; if that change has already moved on, you get a notice and nothing changes. Switching models checks the model card and key in the config file, so a key deleted by hand no longer lets a switch go through and leave the group held. A Codex group can switch to Claude Code even when its config has no Claude model card."
+      }
+    ]
+  },
+  {
     "version": "1.5.8",
     "date": "2026-11-30",
     "name": "Subagent usage and a new setup page",

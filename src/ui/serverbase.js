@@ -90,7 +90,7 @@ const isEnvRef = (v) => typeof v === 'string' && v.startsWith('env:')
 // 建在挂载点上是事故不是帮忙,那种情况 doctor 会报 fail。
 function listDirs(target, roots, { createMissing = false } = {}) {
   roots = Array.isArray(roots) ? roots : (roots ? [roots] : [])
-  if (!roots.length) throw new Error('项目根目录不可用:配置里的 projectsRoots 没有一条有效')
+  if (!roots.length) throw new Error('项目根目录不可用：配置里没有一个有效的项目根目录')
   let root = null, cwd = null
   if (target) {
     root = projectsroot.withinRoots(target, roots)
@@ -103,7 +103,7 @@ function listDirs(target, roots, { createMissing = false } = {}) {
   if (createMissing && !fs.existsSync(root)) { try { fs.mkdirSync(root, { recursive: true }) } catch { /* 下面 readdir 把真实错误报出来 */ } }
   let names
   try { names = fs.readdirSync(cwd, { withFileTypes: true }) }
-  catch (e) { throw new Error('无法读取目录: ' + cwd + '(' + (e && e.code) + ')') }
+  catch (e) { throw new Error('无法读取目录：' + cwd + '（' + (e && e.code) + '）') }
   const items = []
   for (const d of names) {
     if (d.name.startsWith('.') || d.name === 'node_modules') continue
@@ -118,11 +118,11 @@ function listDirs(target, roots, { createMissing = false } = {}) {
 // `parent` 不在任何根内就夹回:单根 ⇒ 根;多根 ⇒ 报错让人先进入某个根(不替他猜建在哪)。返回新目录,浏览器直接进入。
 function makeDir(parent, name, roots, { createMissing = false } = {}) {
   roots = Array.isArray(roots) ? roots : (roots ? [roots] : [])
-  if (!roots.length) throw new Error('项目根目录不可用:配置里的 projectsRoots 没有一条有效')
+  if (!roots.length) throw new Error('项目根目录不可用：配置里没有一个有效的项目根目录')
   name = String(name || '').trim()
   if (!name) throw new Error('文件夹名必填')
-  if (/[\\/]/.test(name) || name === '.' || name === '..' || /[:*?"<>|]/.test(name)) throw new Error('文件夹名含非法字符(不能有 / \\ : * ? " < > |)')
-  if (name.startsWith('.')) throw new Error('文件夹名不能以 . 开头(选择器不列这类目录,建了就找不回来)')
+  if (/[\\/]/.test(name) || name === '.' || name === '..' || /[:*?"<>|]/.test(name)) throw new Error('文件夹名含非法字符（不能有 / \\ : * ? " < > |）')
+  if (name.startsWith('.')) throw new Error('文件夹名不能以 . 开头（选择器不显示这类文件夹，建了就找不回来）')
   let base = parent && projectsroot.withinRoots(parent, roots) ? path.resolve(parent) : null
   if (!base) {
     if (roots.length > 1) throw new Error('先进入某个项目根目录再新建')
@@ -285,7 +285,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
   }
   const feishuLoginInfo = () => {
     // 配置读坏要出声(v0.11.36/71 的教训):不能吞成「未填公网地址」那种会误导人的缺项
-    let raw; try { raw = readRaw() } catch { return { ready: false, why: '配置文件损坏,先修好它', publicUrl: '', redirectUri: '', appId: '', appSecret: '', admins: [] } }
+    let raw; try { raw = readRaw() } catch { return { ready: false, why: '配置文件损坏，先修好它', publicUrl: '', redirectUri: '', appId: '', appSecret: '', admins: [] } }
     const fe = raw.feishu || {}; const ui = raw.ui || {}
     const publicUrl = feishulogin.normalizePublicUrl(ui.publicUrl)
     const appId = resolveRef(fe.appId), appSecret = resolveRef(fe.appSecret), admins = adminList(fe)
@@ -325,7 +325,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     // A corrupted config must SURFACE, never be silently replaced — returning {}
     // here would let the next writeRaw wipe the whole file (FR11.1).
     try { return migrateModelSettings(JSON.parse(fs.readFileSync(p, 'utf8'))) }
-    catch (e) { throw new Error(`配置文件损坏(${e.message}),已拒绝读写 — 请先手工修复 ${p}`) }
+    catch (e) { throw new Error(`配置文件损坏（${e.message}），已停止读写，先手动修好 ${p}`) }
   }
   const writeRaw = (obj) => {
     // Durable hosts validate synchronously before changing the configuration;
@@ -574,6 +574,23 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     return { view }
   }
 
+  // 「取消」 a change held for the next task is its own action: it drops only the
+  // held change the page showed (same backend and time). One that already took
+  // effect, was replaced or dropped meanwhile is left alone and the page is
+  // told so; sending the setting in use instead would switch back to it.
+  async function cancelHeldBrain(chatId, seen) {
+    const raw = readRaw()
+    const g = raw.groups && raw.groups[chatId]
+    if (!g) return { status: 404, body: { error: 'no such group' } }
+    const held = pendingBrainOf(g.pendingBrain)
+    const match = !!held && !!seen && typeof seen === 'object' && held.provider === seen.provider &&
+      (held.at || 0) === (Number(seen.at) || 0)
+    if (!match || !(runtimePolicy && runtimePolicy.setPendingBrain)) {
+      return { status: 200, body: { ...(await buildState()), brainChange: { changed: false, stale: true } } }
+    }
+    try { runtimePolicy.setPendingBrain(chatId, null) } catch (e) { return { status: 400, body: { error: (e && e.message) || String(e) } } }
+    return { status: 200, body: { ...(await buildState()), brainChange: { changed: false, cancelled: true } } }
+  }
   async function changeGroupBrain(chatId, change, by = 'console') {
     // The model list may need a CLI handshake: fetch it first, then read,
     // decide and write with no await in between, so a /model change made
@@ -583,15 +600,15 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     const raw = readRaw()
     const { g, defName, home, target, tProv } = brainTarget(raw, chatId, change)
     if (!g) return { status: 404, body: { error: 'no such group' } }
-    if (!tProv) return { status: 400, body: { error: `未知模型 '${target}'` } }
-    if (target !== first.target) return { status: 409, body: { error: '这个群的后端刚被改过,请刷新后再改' } }
+    if (!tProv) return { status: 400, body: { error: `未知模型「${target}」` } }
+    if (target !== first.target) return { status: 409, body: { error: '这个群的后端刚被改过，刷新后再改' } }
     if (change.provider && change.provider !== home && (tProv.hidden || (runtimePolicy && !runtimePolicy.providerSupported(tProv)))) {
-      return { status: 400, body: { error: `「${target}」已隐藏或不受支持,不能选` } }
+      return { status: 400, body: { error: `「${target}」已隐藏或不受支持，不能选` } }
     }
     const switching = target !== home
     const tBrain = brainMod.groupBrain(g, target, tProv, { defaultProvider: defName })
     let model = change.model, effort = change.effort, speed = change.speed
-    if (model !== undefined && model !== '' && tProv.baseUrl && !isKeyRoute(tProv)) return { status: 400, body: { error: '这个模型的型号是连接设置,请在「模型」页修改' } }
+    if (model !== undefined && model !== '' && tProv.baseUrl && !isKeyRoute(tProv)) return { status: 400, body: { error: '这个模型的型号属于连接设置，在「模型 · 库」里改' } }
     if (model !== undefined && model !== '' && !brainMod.isModel(model)) return { status: 400, body: { error: '型号格式不对' } }
     if (effort !== undefined && effort !== '' && !brainMod.isEffort(effort)) return { status: 400, body: { error: '思考深度格式不对' } }
     // Speed: 'fast' = turn Fast on, '' = back to standard, omitted = keep. The
@@ -614,11 +631,11 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       const known = cat && Array.isArray(cat.models) ? cat.models.find((m) => m.id === nextModel) : null
       if (known && Array.isArray(known.efforts) && !known.efforts.length) return { status: 400, body: { error: '这个型号不支持调思考深度' } }
       const effs = cat ? effortsFor(cat, nextModel) : []
-      if (change.effort !== undefined && effs.length && !effs.includes(effort)) return { status: 400, body: { error: `这个型号没有「${effort}」这档深度(可选:${effs.join(' · ')})` } }
+      if (change.effort !== undefined && effs.length && !effs.includes(effort)) return { status: 400, body: { error: `这个型号没有「${effort}」这档深度（可选：${effs.join('、')}）` } }
     }
     if (tProv.runner === 'codex' && tProv.contextWindowTokens > 0 && nextModel) {
       const maximum = codexCatalogWindows().get(nextModel)?.maxTokens
-      if (maximum && tProv.contextWindowTokens > maximum) return { status: 400, body: { error: `「${target}」的自定义上下文窗口超过这个型号的上限 ${maximum} token,先在「模型」页调小` } }
+      if (maximum && tProv.contextWindowTokens > maximum) return { status: 400, body: { error: `「${target}」的自定义上下文窗口超过这个型号的上限 ${maximum} token，先在「模型 · 库」里调小` } }
     }
     const held = runtimePolicy && runtimePolicy.setPendingBrain ? pendingBrainOf(g.pendingBrain) : null
     const r = applyBrainChange(raw, chatId, { provider: switching ? target : undefined, model, effort, ...(speed !== undefined ? { speed } : {}) })
@@ -954,14 +971,14 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       ...(v ? [{ status: v.ok ? 'ok' : 'fail', label: 'Claude CLI', detail: v.ok ? v.version : v.error }] : []),
       ...(cv ? [{ status: cv.ok ? 'ok' : 'fail', label: 'Codex CLI', detail: cv.ok ? `${cv.version} · GPT 订阅` : cv.error }] : []),
       { status: !usableProv ? 'fail' : badProv.length ? 'warn' : 'ok', label: '可用模型',
-        detail: (usableProv ? `${usableProv} 个能用${live.some((p) => p.runner === 'codex' && !badProv.includes(p.name)) ? '(含 Codex)' : ''}` : '无可用模型 — 去「模型 · 库」页添加 / 测试')
-          + (badProv.length ? `;${badProv.join('、')} 没登录或验证失败` : '') },
-      { status: usableGroups ? 'ok' : 'warn', label: '可用群 / 项目', detail: usableGroups ? `${usableGroups} 个已绑定` : '无绑定群/项目 — 去「群·项目」页创建' },
+        detail: (usableProv ? `${usableProv} 个能用${live.some((p) => p.runner === 'codex' && !badProv.includes(p.name)) ? '（含 Codex）' : ''}` : '还没有能用的模型：在「模型 · 库」里添加、测试')
+          + (badProv.length ? `；${badProv.join('、')} 没登录或验证失败` : '') },
+      { status: usableGroups ? 'ok' : 'warn', label: '可用群项目', detail: usableGroups ? `${usableGroups} 个已绑定` : '还没有群项目：在「群 · 项目」里添加' },
       ...connRows,
       // 平台凭据:最近一次预检失败才出一行(通过 / 没预检过不占地方;daemon 在跑时上面的连接行已经说明了连没连上)
       ...[['feishu', '飞书凭据', verify.feishuFp(cfg.feishu)], ['slack', 'Slack 凭据', verify.slackFp(cfg.slack)]].flatMap(([, label, fp]) => {
         const v = fp ? verify.lookup(fp, vopts) : null
-        return v && !v.ok ? [{ status: 'fail', label, detail: `上次预检失败:${v.reason} — 去「设置」页改凭据后再预检` }] : []
+        return v && !v.ok ? [{ status: 'fail', label, detail: `上次预检失败：${v.reason}；在「设置」里改好凭据再预检` }] : []
       }),
     ]
     const health = { rows, fails: rows.filter((r) => r.status === 'fail').length, warns: rows.filter((r) => r.status === 'warn').length }
@@ -1410,7 +1427,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // 「用飞书登录」起跳:三样齐才起跳(否则说清缺哪样),签一次性 state,302 到飞书授权页。
       if (p === feishulogin.START_PATH && req.method === 'GET') {
         const info = feishuLoginInfo()
-        if (!info.ready) { res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(feishulogin.loginResultHtml({ ok: false, message: `飞书登录还没配好:${info.why}` })) }
+        if (!info.ready) { res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(feishulogin.loginResultHtml({ ok: false, message: `飞书登录还没配好：${info.why}` })) }
         const state = oauthStates.issue()
         res.writeHead(302, { Location: feishulogin.buildAuthorizeUrl({ appId: info.appId, redirectUri: info.redirectUri, state }), 'Cache-Control': 'no-store' })
         return res.end()
@@ -1422,9 +1439,9 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const xff = String(req.headers['x-forwarded-for'] || '') // 经隧道后 ip 恒为本机地址,真实来源只在这个头里(只记录)
         const page = (code, o) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(feishulogin.loginResultHtml(o)) }
         const state = url.searchParams.get('state') || ''; const code = url.searchParams.get('code') || ''
-        if (!oauthStates.consume(state)) { audit.append({ kind: 'ui-login', ok: false, via: 'feishu', why: 'bad-state', ip, xff, ts: Date.now() }); return page(400, { ok: false, message: '这次登录已过期,或不是从登录页发起的。请回到登录页重试' }) }
+        if (!oauthStates.consume(state)) { audit.append({ kind: 'ui-login', ok: false, via: 'feishu', why: 'bad-state', ip, xff, ts: Date.now() }); return page(400, { ok: false, message: '这次登录已过期，或不是从登录页发起的。回到登录页重试' }) }
         const info = feishuLoginInfo()
-        if (!info.ready || !code) { audit.append({ kind: 'ui-login', ok: false, via: 'feishu', why: info.ready ? 'no-code' : 'not-ready', ip, xff, ts: Date.now() }); return page(400, { ok: false, message: info.ready ? '飞书没有返回授权码,请重试' : `飞书登录还没配好:${info.why}` }) }
+        if (!info.ready || !code) { audit.append({ kind: 'ui-login', ok: false, via: 'feishu', why: info.ready ? 'no-code' : 'not-ready', ip, xff, ts: Date.now() }); return page(400, { ok: false, message: info.ready ? '飞书没有返回授权码，请重试' : `飞书登录还没配好：${info.why}` }) }
         try {
           const { accessToken } = await feishulogin.exchangeCode({ fetchImpl: doFetch, appId: info.appId, appSecret: info.appSecret, code, redirectUri: info.redirectUri })
           const who = await feishulogin.fetchUserInfo({ fetchImpl: doFetch, accessToken })
@@ -1432,7 +1449,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           if (!admin) {
             audit.append({ kind: 'ui-login', ok: false, via: 'feishu', why: 'not-admin', who: who.name, openId: who.openId, ip, xff, ts: Date.now() })
             log(`ui: 飞书登录被拒 —— ${who.name || who.openId} 不在管理员名单里`)
-            return page(403, { ok: false, message: `${who.name ? who.name + ',' : ''}你的飞书账号不在这台机器的管理员名单里。请管理员在「设置 → 飞书应用」把你加为管理员后再试` })
+            return page(403, { ok: false, message: `${who.name ? who.name + '，' : ''}你的飞书账号不在这台 Mac 的管理员名单里。请管理员在「设置 → 管理员与控制台登录」把你加进名单后再试` })
           }
           const name = admin.name || who.name
           const token = sessions.add({ via: 'feishu', who: name, ip, xff, openId: who.openId })
@@ -1654,7 +1671,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const lang = url.searchParams.get('lang')
         const cfg = loadConfig(configPath)
         const prov = cfg.providers && cfg.providers[name]
-        if (!prov) return sendJSON(res, 400, { error: `未知模型 '${name}'` })
+        if (!prov) return sendJSON(res, 400, { error: `未知模型「${name}」` })
         return sendJSON(res, 200, { name, usage: await refreshUsage(name, prov, { bin: cfg.agent.bin, lang: lang === 'en' ? 'en' : 'zh' }) })
       }
 
@@ -1672,7 +1689,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // upsert a provider (add or edit — the ⚙ config panel + 添加模型 both use this)
       if (p === '/api/providers/add' && req.method === 'POST') {
         let { name, baseUrl, model, apiKey, env, toolQuality, effort, reasoningEffort, autocompactTokens, contextWindowTokens, hidden, vision, modelClear, runner } = await body(req)
-        if (!name || !/^[\w.-]+$/.test(name)) return sendJSON(res, 400, { error: '名称必填,且只用字母/数字/._-' })
+        if (!name || !/^[\w.-]+$/.test(name)) return sendJSON(res, 400, { error: '名称必填，只能用字母、数字和 . _ -' })
         // 持久处理流程只跑 Codex / Claude Code:别的后端名不能被下面的白名单悄悄改写成 Claude 存进去。
         if (runtimePolicy && runner !== undefined && runner !== '' && !runtimePolicy.providerSupported({ runner })) {
           return sendJSON(res, 400, { error: '当前只能添加或修改 Codex 或 Claude Code 模型' })
@@ -1705,7 +1722,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         if (autocompactTokens !== undefined) {
           if (!Number.isInteger(autocompactTokens) || autocompactTokens < 0 ||
               (autocompactTokens > 0 && (autocompactTokens < 100_000 || autocompactTokens > 1_000_000))) {
-            return sendJSON(res, 400, { error: '模型压缩阈值须为 0(执行器默认)或 100000–1000000 之间的整数(token 数)' })
+            return sendJSON(res, 400, { error: '压缩阈值须为 0（执行器默认）或 100000–1000000 之间的整数（token 数）' })
           }
           pr.autocompactTokens = autocompactTokens
         }
@@ -1780,11 +1797,11 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const name = url.searchParams.get('name'); const raw = readRaw()
         // 占用守卫:还有群显式用着它就不许删(否则这些群下一条消息直接报错)
         const users = Object.keys(raw.groups || {}).filter((id) => id !== 'oc_example_chat_id' && raw.groups[id].provider === name).map((id) => raw.groups[id].name || id.slice(-8))
-        if (users.length) return sendJSON(res, 400, { error: `「${name}」正被 ${users.length} 个群使用(${users.slice(0, 3).join('、')}${users.length > 3 ? '…' : ''})— 先在「群·项目」页把它们切到其它模型` })
+        if (users.length) return sendJSON(res, 400, { error: `「${name}」正被 ${users.length} 个群使用（${users.slice(0, 3).join('、')}${users.length > 3 ? '…' : ''}），先在「群 · 项目」里把它们切到别的模型` })
         // ⚠ 内置默认(DEFAULTS.providers)不在配置文件里,删不掉也删不得 —— 不明说的话
         // 界面上就是「点了移除,它还在」,而那看起来和 bug 一模一样。
         if (DEFAULTS.providers[name] && !(raw.providers && raw.providers[name])) {
-          return sendJSON(res, 400, { error: `「${name}」是内置默认模型,移不掉 —— 不想让它出现在列表里就用「隐藏」` })
+          return sendJSON(res, 400, { error: `「${name}」是内置默认模型，不能移除；不想在列表里看到它，就用「隐藏」` })
         }
         if (raw.providers) delete raw.providers[name]
         const defaultChange = settleDefault(raw); writeRaw(raw)
@@ -1860,7 +1877,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       }
       if (p === '/api/local/history' && req.method === 'GET') {
         const chatId = url.searchParams.get('chatId') || ''
-        if (!control || !control.localHistory) return sendJSON(res, 400, { error: '后台服务未运行 — 这个动作需要它在跑' })
+        if (!control || !control.localHistory) return sendJSON(res, 400, { error: '服务没在运行，做不了这个操作' })
         let messages = null
         try {
           messages = control.localHistory(chatId, { limit: Number(url.searchParams.get('limit')) || 200,
@@ -1876,19 +1893,19 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         if (!t.trim()) return sendJSON(res, 400, { error: '内容不能为空' })
         const requestId = typeof (b0 && b0.requestId) === 'string' &&
           /^[0-9a-f]{32}$/.test(b0.requestId) ? b0.requestId : undefined
-        if (!requestId) return sendJSON(res, 400, { error: '这次提交缺少有效的提交编号,请刷新控制台后再试', reason: 'request-id' })
+        if (!requestId) return sendJSON(res, 400, { error: '这次提交缺少有效的提交编号，刷新控制台后再试', reason: 'request-id' })
         const r = (control && control.localSend)
           ? await control.localSend(chatId, t, { requestId })
           : { ok: false, reason: 'no-daemon' }
         audit.append({ kind: 'local-send', chatId, ok: !!r.ok, reason: r.reason || null,
           where: r.where ? r.where.state : null, chars: t.length, ts: Date.now() })
         if (!r.ok) {
-          const why = { 'no-daemon': '后台服务未运行 — 对话需要它在跑', unbound: '没有这段本机对话',
-            paused: '这段对话已暂停,先恢复再发', 'not-serving': '服务正在启动或停止,这句没有处理,请稍后重发',
-            empty: '内容不能为空', 'too-long': '内容过长(上限 20000 字)',
-            'request-id': '这次提交的编号已被另一句话用过,请重新发送',
-            'store-failed': '这句没能写入本机对话记录,未处理;请检查磁盘空间后重发',
-            'inject-failed': '这句已记下,但服务没有受理(详见服务日志);请稍后重发' }[r.reason] || '发送失败'
+          const why = { 'no-daemon': '服务没在运行，现在不能对话', unbound: '没有这段本机对话',
+            paused: '这段对话已暂停，先恢复再发', 'not-serving': '服务正在启动或停止，这句没有处理，稍后重发',
+            empty: '内容不能为空', 'too-long': '内容过长（上限 20000 字）',
+            'request-id': '这次提交的编号已被另一句话用过，重新发送即可',
+            'store-failed': '这句没能写入本机对话记录，未处理；检查磁盘空间后重发',
+            'inject-failed': '这句已记下，但服务没有受理（详见服务日志）；稍后重发' }[r.reason] || '发送失败'
           return sendJSON(res, 409, { error: why, reason: r.reason || null, id: r.id || null })
         }
         return sendJSON(res, 200, { ok: true, id: r.id, where: r.where || null })
@@ -1902,7 +1919,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const wantReply = !(b0 && b0.reply === false)
         const t = String(b0 && b0.text != null ? b0.text : '').trim()
         if (!t) return sendJSON(res, 400, { error: '内容不能为空' })
-        if (t.length > 2000) return sendJSON(res, 400, { error: `内容过长(${t.length} 字,上限 2000)` })
+        if (t.length > 2000) return sendJSON(res, 400, { error: `内容过长（${t.length} 字，上限 2000）` })
         const raw = readRaw()
         const gCfg = raw.groups && raw.groups[chatId]
         if (!gCfg) return sendJSON(res, 404, { error: '没有这个群项目' })
@@ -1933,25 +1950,25 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         // 说不清就别说成功:与 issues 那条 canNotify 同一条纪律 —— 「让人以为已经插进去了」
         // 比直接报错更糟,因为他会等一个永远不来的回应。
         if (!r.ok) {
-          const why = { 'no-daemon': '守护进程没在跑(纯配置模式)—— 插话需要它在线', paused: '这个群项目已暂停,先恢复再插话', unbound: '没有这个群项目', 'inject-failed': '注入失败(守护进程侧报错,看日志)',
+          const why = { 'no-daemon': '服务没在运行，不能插话', paused: '这个群项目已暂停，先恢复再插话。', unbound: '没有这个群项目', 'inject-failed': '插话没能送进去（服务报错，详见日志）',
             // 持久处理流程(第 1 版插话)的拒绝原因。shown-failed 之前的几条在发群消息之前就拒,群里没有任何字;
             // 从 shown-failed 起,群里可能已经有那行「【管理员】…」
-            busy: '该群正在停止、跳过或处理未结记录,请稍后再插话',
-            'queue-full': '该群等待处理的消息已满,请稍后再插话',
-            held: '该群上一个任务结果不明,已暂停处理、等待人工确认;插话未执行',
-            recovering: '该群上一个任务出错,正在收尾;插话未执行,请稍后再试',
-            upgrading: '正在升级,插话未执行,请一分钟后再试',
-            'not-serving': '服务正在启动或停止,或该群当前未开放;插话未执行',
-            'silent-unsupported': '当前版本的插话必须把这句话发进群(勾选「插话」);静默插话暂不支持',
-            'quiet-unsupported': '当前版本的插话必须让回复进群(勾选「回复」);群里无痕的插话暂不支持',
-            command: '插话不执行群命令;停止任务、开新会话请用概览里的按钮',
-            'request-id': '这次提交缺少有效的提交编号,请刷新控制台后再试',
+            busy: '该群正在停止、跳过或处理未结记录，稍后再插话。',
+            'queue-full': '该群排队的消息已满，稍后再插话。',
+            held: '该群上一个任务结果不明，已暂停处理、等待人工确认；插话未执行',
+            recovering: '该群上一个任务出错，正在收尾；插话未执行，稍后再试',
+            upgrading: '正在升级，插话未执行，一分钟后再试',
+            'not-serving': '服务正在启动或停止，或该群暂未开放；插话未执行',
+            'silent-unsupported': '当前版本的插话必须把这句话发进群（勾选「插话」）；暂不支持静默插话',
+            'quiet-unsupported': '当前版本的插话必须让回复进群（勾选「回复」）；暂不支持不回复的插话',
+            command: '插话不执行群命令；停止任务、开新对话用概览里的按钮',
+            'request-id': '这次提交缺少有效的提交编号，刷新控制台后再试',
             empty: '内容不能为空',
-            'shown-failed': '群里那行「【管理员】…」没能确认发出(失败或超时),插话未执行;即使群里随后出现这行,它也不会被处理',
-            'busy-after-post': '这行字发进群时该群正在停止或处理未结记录,这句没有处理;稍后原样再点一次插入,会沿用群里已有的那行',
-            refused: '该群拒收了这句(原因已回复在群里那行下面);插话未执行',
-            quarantined: '这句的来源已被隔离,未执行',
-            unconfirmed: '这行字已发进群,但没在 5 秒内确认登记,结果以群里和「实时活动」为准;原样再点一次插入不会重复处理' }[r.reason] || '插话失败'
+            'shown-failed': '群里那行「【管理员】…」没能确认发出（失败或超时），插话未执行；即使群里随后出现这行，也不会被处理',
+            'busy-after-post': '这行字发进群时该群正在停止或处理未结记录，这句没有处理；稍后原样再点一次插入，会沿用群里已有的那行',
+            refused: '该群拒收了这句（原因回复在群里那行下面）；插话未执行',
+            quarantined: '这句的来源已被隔离，未执行',
+            unconfirmed: '这行字已发进群，但没在 5 秒内确认登记，结果以群里和「实时活动」为准；原样再点一次插入不会重复处理' }[r.reason] || '插话失败'
           // A Slack channel the bot has not joined refuses every line it posts; a direct message
           // can only be one with the bot itself.
           const slackSay = r.reason === 'shown-failed' && chatPlatformOf(raw, chatId) === 'slack'
@@ -1969,7 +1986,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const raw = readRaw()
         const book = createIssues(issuesFile(), { host: raw.instance || undefined, withFileLock })
         const it = book.setStatus(id, op, note)
-        if (!it) return sendJSON(res, 404, { error: `#${id} 不存在,或本来就是${op === 'close' ? '已处理' : '未处理'}状态` })
+        if (!it) return sendJSON(res, 404, { error: `#${id} 不存在，或本来就是${op === 'close' ? '已处理' : '未处理'}状态` })
         // 能不能真的告知到群,要**先算清楚再告诉前端**:纯配置模式(无 daemon)notifyGroup 是
         // 静默 no-op、暂停群按语义跳过 —— 这两种情况下前端若照样弹「已告知群里」就是在说谎,
         // 而「让人以为已经告知了」正是这本账要消灭的那类失信。
@@ -1995,7 +2012,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           // Feishu and WeCom, then whatever was already excepted.
           const plan = connectPlan('proxy', { observed: { proxy: httpUrl, endpointHosts: deriveNoProxy(raw.providers),
             terminalNoProxy: String((raw.proxy && raw.proxy.noProxy) || '') } })
-          if (plan.verdict !== 'ok' || !plan.proxy.url) return sendJSON(res, 400, { error: plan.notice || '代理地址要像 http://127.0.0.1:7890' })
+          if (plan.verdict !== 'ok' || !plan.proxy.url) return sendJSON(res, 400, { error: plan.notice || '代理地址要以 http:// 开头，例如 http://127.0.0.1:7890' })
           raw.proxy = { http: plan.proxy.url, https: plan.proxy.url, noProxy: plan.proxy.noProxy }
         } else delete raw.proxy
         writeRaw(raw); return sendJSON(res, 200, await buildState())
@@ -2003,7 +2020,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // Restart the service from the console (a saved proxy takes effect at the next start): the reply
       // leaves first, then the service stops and launchd starts it again (src/c2consoleseal.js).
       if (p === '/api/service/restart' && req.method === 'POST') {
-        if (!control || !control.restartService) return sendJSON(res, 400, { error: '后台服务未运行 — 这个动作需要它在跑' })
+        if (!control || !control.restartService) return sendJSON(res, 400, { error: '服务没在运行，做不了这个操作' })
         try { return sendJSON(res, 202, await control.restartService()) }
         catch (e) { return sendJSON(res, 409, { error: e.message }) }
       }
@@ -2034,13 +2051,13 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         // 回执等待:非负整数毫秒即可,0 = 不发。不设上限 —— 大于单轮超时只是永不触发,无害。
         if ('ackDelayMs' in patch) {
           const n = Number(patch.ackDelayMs)
-          if (!Number.isInteger(n) || n < 0) return sendJSON(res, 400, { error: '回执等待须为不小于 0 的整数(毫秒;0 = 不发)' })
+          if (!Number.isInteger(n) || n < 0) return sendJSON(res, 400, { error: '回执等待须为不小于 0 的整数（毫秒；0 = 不发）' })
           raw.agent.ackDelayMs = n
         }
         // 时区是顶层配置(不在 agent 块):存前验 IANA 名;清空 = 回默认(Asia/Shanghai)
         if ('timezone' in patch) {
           const tz = String(patch.timezone || '').trim()
-          if (tz && !isValidTz(tz)) return sendJSON(res, 400, { error: `无效时区名「${tz}」— 用 IANA 名,如 Asia/Shanghai、Asia/Tokyo、UTC` })
+          if (tz && !isValidTz(tz)) return sendJSON(res, 400, { error: `无效的时区名「${tz}」：请用 IANA 名，如 Asia/Shanghai、Asia/Tokyo、UTC` })
           if (tz) raw.timezone = tz; else delete raw.timezone
         }
         writeRaw(raw); return sendJSON(res, 200, await buildState())
@@ -2049,7 +2066,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       if (p === '/api/ui/public-url' && req.method === 'POST') {
         const { publicUrl } = await body(req); const raw = readRaw(); raw.ui = raw.ui || {}
         const t = String(publicUrl || '').trim()
-        if (t) { const n = feishulogin.normalizePublicUrl(t); if (!n) return sendJSON(res, 400, { error: '公网地址要写成 https://域名(可带端口),不带路径' }); raw.ui.publicUrl = n } else delete raw.ui.publicUrl
+        if (t) { const n = feishulogin.normalizePublicUrl(t); if (!n) return sendJSON(res, 400, { error: '公网地址要写成 https://域名（可带端口），不带路径' }); raw.ui.publicUrl = n } else delete raw.ui.publicUrl
         writeRaw(raw); publicReach.check() // 改完立刻重测一次,结果随下次刷新出现
         return sendJSON(res, 200, await buildState())
       }
@@ -2158,7 +2175,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const raw = readRaw(); const sl = raw.slack || {}
         const bt = isEnvRef(sl.botToken) ? (process.env[String(sl.botToken).slice(4)] || '') : sl.botToken
         const at = isEnvRef(sl.appToken) ? (process.env[String(sl.appToken).slice(4)] || '') : sl.appToken
-        if (!bt || !at) return sendJSON(res, 400, { error: '先填 xoxb- 与 xapp- 两个 token(env: 引用要求该变量在 daemon 环境里存在)' })
+        if (!bt || !at) return sendJSON(res, 400, { error: '先填 xoxb- 和 xapp- 两个令牌（用环境变量引用时，服务的环境里要有这个变量）' })
         try {
           const r = await slackPrecheck(bt, at)
           verify.recordPrecheck('slack', { botToken: bt, appToken: at }, r.checks, vopts)
@@ -2170,7 +2187,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       if (p === '/api/slack/channels' && req.method === 'GET') {
         const raw = readRaw(); const sl = raw.slack || {}
         const bt = isEnvRef(sl.botToken) ? (process.env[String(sl.botToken).slice(4)] || '') : sl.botToken
-        if (!bt) return sendJSON(res, 400, { error: '先配 Slack 的 xoxb- token' })
+        if (!bt) return sendJSON(res, 400, { error: '先填 Slack 的 xoxb- 令牌' })
         try { return sendJSON(res, 200, { channels: await fetchSlackChannels(bt) }) }
         catch (e) { return sendJSON(res, 502, { error: (e && e.code) === 'missing_scope' ? '缺 channels:read / groups:read —— 改 manifest 后要重新安装' : ((e && e.message) || String(e)) }) }
       }
@@ -2180,7 +2197,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // 同惯例:远端来的展示数据落配置,点「预检 / 刷新」时才更新。
       if (p === '/api/feishu/appinfo' && req.method === 'POST') {
         const raw = readRaw(); const fe = raw.feishu || {}
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 appId/appSecret(明文)' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 App ID 和 App Secret（明文）' })
         try {
           const id = await fetchAppIdentity(feishuClient(fe.appId, fe.appSecret), fe.appId)
           raw.feishu.identity = identityCache(id)
@@ -2191,7 +2208,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       }
       if (p === '/api/feishu/botid' && req.method === 'POST') {
         const raw = readRaw(); const fe = raw.feishu || {}
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 appId/appSecret(明文)' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 App ID 和 App Secret（明文）' })
         try { const oid = await fetchBotOpenId(feishuClient(fe.appId, fe.appSecret)); if (!oid) return sendJSON(res, 502, { error: '未取到 open_id' }); raw.feishu.botOpenId = oid; writeRaw(raw); return sendJSON(res, 200, { botOpenId: oid }) }
         catch (e) { return sendJSON(res, 502, { error: larkErrMsg(e) }) }
       }
@@ -2200,7 +2217,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // Persists the botOpenId it discovers (same as /botid) so the field auto-fills.
       if (p === '/api/feishu/precheck' && req.method === 'POST') {
         const raw = readRaw(); const fe = raw.feishu || {}
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 appId/appSecret(明文)' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 App ID 和 App Secret（明文）' })
         try {
           const r = await feishuPrecheck(feishuClient(fe.appId, fe.appSecret), { appId: fe.appId })
           verify.recordPrecheck('feishu', fe, r.checks, vopts)
@@ -2216,7 +2233,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // at least one chat (the one manual step: 把 bot 拉进任意群).
       if (p === '/api/feishu/admin-candidates' && req.method === 'GET') {
         const raw = readRaw(); const fe = raw.feishu || {}
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 appId/appSecret(明文)' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 App ID 和 App Secret（明文）' })
         try {
           const client = feishuClient(fe.appId, fe.appSecret)
           const botOpenId = fe.botOpenId || (await fetchBotOpenId(client).catch(() => null))
@@ -2229,9 +2246,9 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // base:readonly + a user-read scope; a scope error surfaces via larkErrMsg.
       if (p === '/api/feishu/org-users' && req.method === 'GET') {
         const raw = readRaw(); const fe = raw.feishu || {}
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 appId/appSecret(明文)' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 App ID 和 App Secret（明文）' })
         try { return sendJSON(res, 200, await fetchOrgUsers(feishuClient(fe.appId, fe.appSecret))) }
-        catch (e) { return sendJSON(res, 502, { error: '拉取通讯录失败 — 需在开放平台开通 contact:department.base:readonly + 用户读权限并发版 · ' + larkErrMsg(e) }) }
+        catch (e) { return sendJSON(res, 502, { error: '拉取通讯录失败：要在开放平台开通 contact:department.base:readonly 和用户读取权限，并发布新版本 · ' + larkErrMsg(e) }) }
       }
       // Resolve an admin's open_id from their email OR mobile — the way to
       // add an admin before the bot is in any group (no member candidates yet). Needs
@@ -2240,7 +2257,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const q = (url.searchParams.get('q') || '').trim()
         if (!q) return sendJSON(res, 400, { error: '邮箱或手机号必填' })
         const raw = readRaw(); const fe = raw.feishu || {}
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 appId/appSecret(明文)' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先填 App ID 和 App Secret（明文）' })
         try { return sendJSON(res, 200, await resolveContactToOpenId(feishuClient(fe.appId, fe.appSecret), q)) }
         catch (e) { return sendJSON(res, 502, { error: larkErrMsg(e) }) }
       }
@@ -2264,7 +2281,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         // 点名词:数组或「逗号 / 顿号 / 空白」分隔的字串;空 = 回默认(删字段)。只认 1~20 个、每个 ≤ 20 字
         if (keywords !== undefined) {
           const arr = (Array.isArray(keywords) ? keywords : String(keywords || '').split(/[,,、\s]+/)).map((k) => String(k || '').trim()).filter(Boolean)
-          if (arr.some((k) => k.length > 20) || arr.length > 20) return sendJSON(res, 400, { error: '点名词最多 20 个,每个不超过 20 字' })
+          if (arr.some((k) => k.length > 20) || arr.length > 20) return sendJSON(res, 400, { error: '点名词最多 20 个，每个不超过 20 字' })
           if (arr.length) raw.wecom.keywords = [...new Set(arr)]; else delete raw.wecom.keywords
         }
         // 命令行工具开关:关 = cli:false(不搜姓名 / 不发图 / 「不 @ 也回复」不生效);开 = 删掉 false(可执行名若是自定义字串不动)
@@ -2277,7 +2294,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           const prov = gatekeeper && typeof gatekeeper === 'object' ? String(gatekeeper.provider || '').trim() : String(gatekeeper || '').trim()
           if (!prov) delete raw.wecom.gatekeeper
           else {
-            if (!(raw.providers || {})[prov]) return sendJSON(res, 400, { error: `门控模型「${prov}」不在模型列表里` })
+            if (!(raw.providers || {})[prov]) return sendJSON(res, 400, { error: `预判模型「${prov}」不在模型列表里` })
             const model = gatekeeper && typeof gatekeeper === 'object' ? String(gatekeeper.model || '').trim() : ''
             raw.wecom.gatekeeper = model ? { provider: prov, model } : { provider: prov }
           }
@@ -2308,7 +2325,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       if (p === '/api/wecom/identity' && req.method === 'POST') {
         const raw = readRaw(); const we = raw.wecom || {}
         if (!we.botId || !we.secret) return sendJSON(res, 400, { error: '先填 Bot ID / Secret' })
-        if (we.cli === false) return sendJSON(res, 400, { error: '命令行工具已关闭,取不到群历史;先把「不用命令行工具」取消' })
+        if (we.cli === false) return sendJSON(res, 400, { error: '命令行工具已关闭，取不到群历史；先取消勾选「不用命令行工具」' })
         try {
           const cli = we.cli || 'wecom-cli'
           const wc = createWecomCli({ bin: cli, ...(wecomExec ? { exec: wecomExec } : {}) })
@@ -2334,9 +2351,9 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const raw = readRaw(); const we = raw.wecom || {}
         const checks = []
         const credOk = !!(we.botId && we.secret)
-        checks.push({ status: credOk ? 'ok' : 'fail', label: '凭据', detail: credOk ? ((isEnvRef(we.botId) || isEnvRef(we.secret)) ? 'Bot ID / Secret 已配(环境变量引用,由守护进程解析)' : 'Bot ID / Secret 已配') : (we.botId ? '缺 Secret' : (we.secret ? '缺 Bot ID' : '缺 Bot ID 与 Secret')) })
+        checks.push({ status: credOk ? 'ok' : 'fail', label: '凭据', detail: credOk ? ((isEnvRef(we.botId) || isEnvRef(we.secret)) ? 'Bot ID / Secret 已配（读环境变量，由服务解析）' : 'Bot ID / Secret 已配') : (we.botId ? '缺 Secret' : (we.secret ? '缺 Bot ID' : '缺 Bot ID 与 Secret')) })
         if (we.cli === false) {
-          checks.push({ status: 'skip', label: '命令行工具', detail: '配置里已关闭 — 群里只显示成员账号,助手不能发图发文件' })
+          checks.push({ status: 'skip', label: '命令行工具', detail: '配置里已关闭：群里只显示成员账号，助手不能发图发文件' })
         } else {
           try {
             const chats = await listWecomSessions({ cli: we.cli || 'wecom-cli', ...(wecomExec ? { exec: wecomExec } : {}) })
@@ -2349,26 +2366,26 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
               catch { const a = await wecomAuthShow({ cli: we.cli || 'wecom-cli', ...(wecomExec ? { exec: wecomExec } : {}) }); authorized = a.authorized; botId = a.botId }
               const mine = resolveRef(we.botId)
               const tag = botId ? `${botId.slice(0, 6)}…${botId.slice(-4)}` : ''
-              if (!authorized) checks.push({ status: 'fail', label: '工具授权身份', detail: '未授权 — 用这里填的 Bot ID / Secret 给命令行工具授权一次' })
-              else if (botId && mine && botId !== mine) checks.push({ status: 'warn', label: '工具授权身份', detail: `授权给了另一个机器人(${botName ? botName + ' · ' : ''}${tag})— 成员姓名照常,但助手发的图 / 文件和下面列出的群都属于那个机器人;请用这里的凭据重新授权` })
-              else checks.push({ status: 'ok', label: '工具授权身份', detail: botId ? `同一个机器人(${botName ? botName + ' · ' : ''}${tag})` : '已授权' })
-            } catch (e) { checks.push({ status: 'warn', label: '工具授权身份', detail: '查不到授权状态:' + String((e && e.message) || e).slice(0, 120) }) }
+              if (!authorized) checks.push({ status: 'fail', label: '工具授权身份', detail: '未授权：用这里填的 Bot ID / Secret 给命令行工具授权一次' })
+              else if (botId && mine && botId !== mine) checks.push({ status: 'warn', label: '工具授权身份', detail: `授权给了另一个机器人（${botName ? botName + ' · ' : ''}${tag}）：成员姓名照常显示，但助手发的图片、文件和下面列出的群都属于那个机器人；用这里的凭据重新授权` })
+              else checks.push({ status: 'ok', label: '工具授权身份', detail: botId ? `同一个机器人（${botName ? botName + ' · ' : ''}${tag}）` : '已授权' })
+            } catch (e) { checks.push({ status: 'warn', label: '工具授权身份', detail: '查不到授权状态：' + String((e && e.message) || e).slice(0, 120) }) }
             // 通讯录能力单独探一次:工具对「消息 / 通讯录」各有独立的 7 天授权,auth show 看不出;过期 = 群里查不到姓名
             try {
               await createWecomCli({ bin: we.cli || 'wecom-cli', ...(wecomExec ? { exec: wecomExec } : {}) }).findUser('a')
-              checks.push({ status: 'ok', label: '通讯录授权', detail: '可查成员姓名(授权每 7 天一续,过期会进运维告警群)' })
+              checks.push({ status: 'ok', label: '通讯录授权', detail: '可查成员姓名（授权每 7 天续一次，过期会通知运维告警群）' })
             } catch (e) {
               const expired = e && String(e.code) === '850003'
-              checks.push({ status: expired ? 'fail' : 'warn', label: '通讯录授权', detail: expired ? '已过期 — 请机器人创建者在企业微信里点续期链接;过期期间群里只显示成员账号' : '查不通:' + String((e && e.message) || e).slice(0, 120) })
+              checks.push({ status: expired ? 'fail' : 'warn', label: '通讯录授权', detail: expired ? '已过期：请机器人创建者在企业微信里点续期链接；过期期间群里只显示成员账号' : '查不通：' + String((e && e.message) || e).slice(0, 120) })
             }
-            checks.push({ status: chats.length ? 'ok' : 'warn', label: '可绑定的群', detail: chats.length ? `${chats.length} 个(机器人被 @ 过的群)` : '0 个 — 新群要先把机器人加进群并 @ 一次' })
+            checks.push({ status: chats.length ? 'ok' : 'warn', label: '可绑定的群', detail: chats.length ? `${chats.length} 个（机器人被 @ 过的群）` : '0 个：新群要先把机器人加进群并 @ 一次' })
           } catch (e) {
             const msg = (e && e.message) || String(e)
-            if (/未安装/.test(msg)) checks.push({ status: 'warn', label: '命令行工具', detail: '未安装 — 群里只显示成员账号、助手不能发图发文件、这里列不出群(装好后按机器人凭据授权一次即可)' })
-            else checks.push({ status: 'fail', label: '命令行工具', detail: '已安装但调不通:' + msg.slice(0, 160) + ' — 多半是没用机器人凭据授权,或授权已过期' })
+            if (/未安装/.test(msg)) checks.push({ status: 'warn', label: '命令行工具', detail: '未安装：群里只显示成员账号，助手不能发图发文件，这里也列不出群（装好后用机器人凭据授权一次即可）' })
+            else checks.push({ status: 'fail', label: '命令行工具', detail: '已安装但调不通：' + msg.slice(0, 160) + '。多半是没用机器人凭据授权，或授权已过期' })
           }
         }
-        return sendJSON(res, 200, { checks, note: '长连接只有守护进程连得上(一个机器人只许一条),连接状态看「概览 → 企业微信连接」那一行' })
+        return sendJSON(res, 200, { checks, note: '长连接只能由服务连接（一个机器人只能有一条）；连接状态看「概览 → 企业微信连接」那一行' })
       }
       // 企业微信:候选 = 机器人被 @ 过的群(没有「bot 所在群」接口);群名同样顺手回写(企微群改名后下次打开选择器即同步)。
       // 与飞书那条各管各的 —— 双平台并存时弹窗按所选平台调对应接口。
@@ -2383,12 +2400,12 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
             for (const [cid, g] of Object.entries(raw.groups)) { const nm = byId.get(cid); if (nm && nm !== g.name) { g.name = nm; changed++ } }
             if (changed) writeRaw(raw)
           }
-          return sendJSON(res, 200, { chats, hint: '企业微信只能列出机器人被 @ 过的群:新群要先把机器人加进去并 @ 一次,才会出现在这里' })
+          return sendJSON(res, 200, { chats, hint: '企业微信只能列出机器人被 @ 过的群：新群要先把机器人加进去并 @ 一次，才会出现在这里' })
         } catch (e) { return sendJSON(res, 502, { error: (e && e.message) || String(e) }) }
       }
       if (p === '/api/feishu/chats' && req.method === 'GET') {
         const raw = readRaw(); const fe = raw.feishu || {}
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先在设置里填 appId/appSecret' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '飞书还没接入：先在「设置 → 飞书」接入' })
         try {
           const chats = await fetchChats(feishuClient(fe.appId, fe.appSecret))
           // Self-healing display names: whenever the picker loads the
@@ -2413,10 +2430,10 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // admins to avoid an invisible group. Further members are invited inside Feishu.
       if (p === '/api/feishu/chats/create' && req.method === 'POST') {
         const { name, description, memberIds } = await body(req)
-        if (!name || !name.trim()) return sendJSON(res, 400, { error: '群名称必填' })
+        if (!name || !name.trim()) return sendJSON(res, 400, { error: '填写群名称' })
         const raw = readRaw(); const fe = raw.feishu || {}
         if (!platformsConfigured(raw).feishu && platformsConfigured(raw).wecom) return sendJSON(res, 400, { error: WECOM_NO_API }) // 只配了企微:建群这件事平台上就没有
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先在设置里填 appId/appSecret' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '飞书还没接入：先在「设置 → 飞书」接入' })
         const picked = Array.isArray(memberIds) ? memberIds.filter(Boolean) : []
         const members = [...new Set(picked.length ? picked : adminList(fe).map((a) => a.openId))]
         try { return sendJSON(res, 200, await createChat(feishuClient(fe.appId, fe.appSecret), name.trim(), description, members)) }
@@ -2425,8 +2442,8 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           // 232043 "bot is invisible to user ids" — 成员不在应用「可用范围」内(≠ 通讯录数据授权范围)。
           if (/invisible|232043|unavailable ids/i.test(raw)) {
             const named = adminList(fe).filter((a) => raw.includes(a.openId)).map((a) => a.name || a.openId)
-            const who = named.length ? `(${named.join('、')})` : ''
-            return sendJSON(res, 502, { error: `部分管理员${who}不在应用「可用范围」内,bot 拉不进群 —— 去开放平台「应用发布 → 可用范围」把 TA 加入(或设为全部员工),或建群时取消勾选 TA。\n原始:${raw}` })
+            const who = named.length ? `（${named.join('、')}）` : ''
+            return sendJSON(res, 502, { error: `部分管理员${who}不在应用的「可用范围」内，机器人拉不进群。到开放平台「应用发布 → 可用范围」把他们加进去（或设为全部员工），或建群时不勾选他们。\n原始错误：${raw}` })
           }
           return sendJSON(res, 502, { error: raw })
         }
@@ -2437,7 +2454,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         if (!chatId) return sendJSON(res, 400, { error: 'chatId 必填' })
         const raw = readRaw(); const fe = raw.feishu || {}
         if (chatPlatformOf(raw, chatId) === 'wecom') return sendJSON(res, 400, { error: WECOM_NO_API }) // 企微群:成员列表 / 拉人没有接口
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先在设置里填 appId/appSecret' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '飞书还没接入：先在「设置 → 飞书」接入' })
         try { return sendJSON(res, 200, { members: await fetchChatMembers(feishuClient(fe.appId, fe.appSecret), chatId) }) }
         catch (e) { return sendJSON(res, 502, { error: larkErrMsg(e) }) }
       }
@@ -2447,7 +2464,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         if (!chatId || !Array.isArray(memberIds) || !memberIds.filter(Boolean).length) return sendJSON(res, 400, { error: 'chatId 与 memberIds 必填' })
         const raw = readRaw(); const fe = raw.feishu || {}
         if (chatPlatformOf(raw, chatId) === 'wecom') return sendJSON(res, 400, { error: WECOM_NO_API })
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先在设置里填 appId/appSecret' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '飞书还没接入：先在「设置 → 飞书」接入' })
         try { await addChatMembers(feishuClient(fe.appId, fe.appSecret), chatId, memberIds.filter(Boolean)); return sendJSON(res, 200, { ok: true, added: memberIds.filter(Boolean).length }) }
         catch (e) { return sendJSON(res, 502, { error: larkErrMsg(e) }) }
       }
@@ -2469,7 +2486,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const raw = readRaw(); const fe = raw.feishu || {}
         if (chatPlatformOf(raw, chatId) === 'wecom') return sendJSON(res, 400, { error: WECOM_NO_API }) // 企微群:解散本就没有接口
         const bound = raw.groups && raw.groups[chatId]
-        if (!bound) return sendJSON(res, 400, { error: '仅已绑定的群可从控制台解散 — 未绑定的群不在本产品管辖内' })
+        if (!bound) return sendJSON(res, 400, { error: '只有已绑定的群能从控制台解散' })
         // 解散 = 飞书解散群 + 移除群项目。先按移除的规矩试一遍(不写入),过不了就不去碰飞书,
         // 免得群已经解散了、绑定却移不掉。
         const removalRefused = () => {
@@ -2480,14 +2497,14 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
 
         if (confirmed) { // phase 2 — token/cool-down gate BEFORE any credential use
           const pend = disbandPending.get(chatId)
-          if (!pend || !dtoken || pend.token !== dtoken) return sendJSON(res, 400, { error: '解散确认无效 — 请重新发起解散' })
-          if (Date.now() > pend.expiresAt) { disbandPending.delete(chatId); return sendJSON(res, 400, { error: '解散确认已过期(10 分钟)— 请重新发起' }) }
-          if (Date.now() < pend.readyAt) return sendJSON(res, 400, { error: `冷静期未过 — 还需 ${Math.ceil((pend.readyAt - Date.now()) / 1000)}s(给群成员留出看到预告的时间)` })
+          if (!pend || !dtoken || pend.token !== dtoken) return sendJSON(res, 400, { error: '解散确认无效，请重新发起' })
+          if (Date.now() > pend.expiresAt) { disbandPending.delete(chatId); return sendJSON(res, 400, { error: '解散确认已过期（10 分钟），请重新发起' }) }
+          if (Date.now() < pend.readyAt) return sendJSON(res, 400, { error: `还要等 ${Math.ceil((pend.readyAt - Date.now()) / 1000)} 秒才能解散（给群成员留出看到预告的时间）` })
           const refused = removalRefused()
           if (refused) return sendJSON(res, 409, { error: refused })
-          if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先在设置里填 appId/appSecret' })
+          if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '飞书还没接入：先在「设置 → 飞书」接入' })
           try { await deleteChat(feishuClient(fe.appId, fe.appSecret), chatId) }
-          catch (e) { return sendJSON(res, 502, { error: '解散失败: ' + larkErrMsg(e) }) }
+          catch (e) { return sendJSON(res, 502, { error: '解散失败：' + larkErrMsg(e) }) }
           disbandPending.delete(chatId)
           audit.append({ kind: 'disband-confirmed', chatId, name: bound.name || '', users: pend.users, ts: Date.now() })
           const after = readRaw()
@@ -2505,7 +2522,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         }
         const refused = removalRefused()
         if (refused) return sendJSON(res, 409, { error: refused })
-        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '先在设置里填 appId/appSecret' })
+        if (!fe.appId || !fe.appSecret || isEnvRef(fe.appId) || isEnvRef(fe.appSecret)) return sendJSON(res, 400, { error: '飞书还没接入：先在「设置 → 飞书」接入' })
         const client = feishuClient(fe.appId, fe.appSecret)
         try {
           const members = await fetchChatMembers(client, chatId)
@@ -2517,7 +2534,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           disbandPending.set(chatId, pend)
           audit.append({ kind: 'disband-request', chatId, name: bound.name || '', users: others.length, coolDownSec, ts: Date.now() })
           return sendJSON(res, 200, { needConfirm: true, users: pend.users, names: pend.names, disbandToken: pend.token, coolDownSec, notified: others.length > 0 })
-        } catch (e) { return sendJSON(res, 502, { error: '解散失败: ' + larkErrMsg(e) }) }
+        } catch (e) { return sendJSON(res, 502, { error: '解散失败：' + larkErrMsg(e) }) }
       }
       // ⚠ 项目根目录在控制台**只读**(产品决定):它是围栏的策略,谁登上控制台谁就能改的话,围栏只剩
       //   一次点击的距离。故意**没有**写接口 —— 只藏按钮不够,拿到令牌照样能 POST。修改只走两条路:安装向导,
@@ -2544,11 +2561,11 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const chatId = createdLocal ? newLocalChatId() : chatIdIn
         if (platform === 'local' && !isLocalChatId(chatId)) return sendJSON(res, 400, { error: '本机对话的标识不合法' })
         if (platform !== 'local' && isLocalChatId(chatId) && !(readRaw().groups || {})[chatId]) return sendJSON(res, 400, { error: '这个标识保留给本机对话' })
-        if (!chatId || !workdirIn) return sendJSON(res, 400, { error: 'chatId 与 workdir 必填' })
+        if (!chatId || !workdirIn) return sendJSON(res, 400, { error: '先选群和项目目录' })
         if (platform !== undefined && platform !== '' && !PLATFORMS.includes(platform)) return sendJSON(res, 400, { error: `platform 只认 ${PLATFORMS.join(' / ')}` })
         // 显式平台与 id 形态打架(oc_ 标企微 / wr… 标飞书)一定是弹窗档位没切对,不替人猜、直接拒(对抗审查:改既有群时会把企微群改写成飞书)
         // ⚠ Slack 形态不拿来拒:企微单聊 userid 可能恰好长成 C…/D… 大写串,只有 oc_ / wr 这两种强形态才判冲突
-        if (PLATFORMS.includes(platform) && inferChatPlatform(chatId) && inferChatPlatform(chatId) !== 'slack' && inferChatPlatform(chatId) !== platform) return sendJSON(res, 400, { error: `这个群 id 看着是${inferChatPlatform(chatId) === 'wecom' ? '企业微信' : '飞书'}的,与所选平台不符 — 在弹窗顶部切到对的平台再保存` })
+        if (PLATFORMS.includes(platform) && inferChatPlatform(chatId) && inferChatPlatform(chatId) !== 'slack' && inferChatPlatform(chatId) !== platform) return sendJSON(res, 400, { error: `这个群 ID 看起来是${inferChatPlatform(chatId) === 'wecom' ? '企业微信' : '飞书'}的，与所选平台不符：在弹窗顶部切到对应平台再保存` })
         // 只收规范的绝对路径(认 `~`,存展开后的):相对路径会随 daemon 的 cwd 漂;含 `.`/`..` 段或重复分隔符的写法直接拒,
         // 不替人猜 —— `proj/link/..` 字面在根内、内核在链接指向处,存下这个字符串等于把围栏交给内核去反着解释(对抗审查 🔴)。
         const wd = projectsroot.workdirInput(String(workdirIn))
@@ -2556,7 +2573,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const workdir = wd.path
         // Fail here, not at the first task: a binding to a missing
         // directory would only surface when a turn tries to run in it.
-        if (!fs.existsSync(workdir)) return sendJSON(res, 400, { error: `workdir 不存在: ${workdir}` })
+        if (!fs.existsSync(workdir)) return sendJSON(res, 400, { error: `项目目录不存在：${workdir}` })
         // The model list is fetched before the read below, so no await sits
         // between reading and writing the file (a /model change made meanwhile
         // must not be overwritten).
@@ -2578,7 +2595,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         // 「没改」按内核语义比(realpath 之后),不按字面:字面相等而 realpath 不同的写法上面已经拒了,这里是第二道
         if (!prev.workdir || !projectsroot.samePath(workdir, prev.workdir)) {
           const info = projectsroot.resolveProjectsRoots(raw)
-          if (!projectsroot.withinRoots(workdir, info.roots)) return sendJSON(res, 400, { error: `项目目录须在项目根目录下(${projectsroot.describeRoots(info.roots)}):${workdir}` })
+          if (!projectsroot.withinRoots(workdir, info.roots)) return sendJSON(res, 400, { error: `项目目录须在项目根目录下（${projectsroot.describeRoots(info.roots)}）：${workdir}` })
         }
         const isNewBinding = !prev.workdir
         // ⚠ 从旧对象展开再覆盖,不从头重建:本接口只管目录 / 模型 / 名字,这个群的其它配置(permissionMode /
@@ -2697,7 +2714,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         if (Array.isArray(disallowedTools)) raw.groups[chatId].disallowedTools = disallowedTools
         if (permissionMode !== undefined) {
           if (permissionMode && permissionMode !== 'dontAsk' && permissionMode !== 'bypassPermissions') {
-            return sendJSON(res, 400, { error: '按群执行模式仅支持 dontAsk / bypassPermissions — 其余模式在无头下会挂起等待审批' })
+            return sendJSON(res, 400, { error: '按群执行模式只支持 dontAsk / bypassPermissions：其他模式会卡在等待审批上' })
           }
           if (permissionMode) raw.groups[chatId].permissionMode = permissionMode
           else delete raw.groups[chatId].permissionMode // '' = 清除覆盖 → 默认 dontAsk(只读,fail-closed)
@@ -2816,7 +2833,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const { id } = await body(req)
         const dir = preview.previewDir()
         const hit = preview.listRecords(dir).find((r) => r.id === id && preview.isLive(r))
-        if (!hit) return sendJSON(res, 404, { error: '没有这个运行中的预览(可能刚被回收)' })
+        if (!hit) return sendJSON(res, 404, { error: '没有这个运行中的预览（可能刚被回收）' })
         preview.markStopped(dir, hit, 'console', { notify: false }) // 先落判定再杀;通知这里直接发,不劳 reaper 重试
         preview.killWorker(hit.pid)
         audit.append({ kind: 'preview-stop', id, chatId: hit.chatId, port: hit.port, ts: Date.now() })
@@ -2835,15 +2852,15 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const pids = [...new Set((Array.isArray(b.pids) ? b.pids : []).map(Number).filter((n) => Number.isInteger(n) && n > 1))]
         if (!pids.length) return sendJSON(res, 400, { error: '没有指定要结束的进程' })
         const cur = await leftover.list()
-        if (!cur.supported) return sendJSON(res, 400, { error: '这台机器不支持查看后台进程' })
-        if (cur.error) return sendJSON(res, 500, { error: `查不了后台进程:${cur.error}` })
+        if (!cur.supported) return sendJSON(res, 400, { error: '当前系统不支持查看后台进程' })
+        if (cur.error) return sendJSON(res, 500, { error: `查不了后台进程：${cur.error}` })
         const byPid = new Map(cur.rows.map((r) => [r.pid, r]))
         const stale = pids.filter((pid) => !byPid.has(pid))
-        if (stale.length) return sendJSON(res, 400, { error: `有 ${stale.length} 个进程已经不在后台进程名单里(可能刚自己退出了),为防误杀没有动任何进程 —— 刷新后再试` })
+        if (stale.length) return sendJSON(res, 400, { error: `有 ${stale.length} 个进程已不在后台进程列表里（可能刚自己退出了），为防误杀没有结束任何进程。刷新后再试` })
         const r = await leftover.kill(pids)
         audit.append({ kind: 'leftover-kill', pids, summaries: pids.map((pid) => byPid.get(pid).summary), killed: r.killed, failed: r.failed, ts: Date.now() })
         leftover.clearCache()
-        if (r.failed.length) return sendJSON(res, 500, { error: `有 ${r.failed.length} 个进程没能结束(${r.failed.map((f) => f.error).join('; ')})` })
+        if (r.failed.length) return sendJSON(res, 500, { error: `有 ${r.failed.length} 个进程没能结束（${r.failed.map((f) => f.error).join('；')}）` })
         return sendJSON(res, 200, await buildState())
       }
       // 定时任务(定时任务基础技能): per-group crons at groups[chatId].crons. Same store as the
@@ -2853,7 +2870,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       if (p === '/api/groups/cron/add' && req.method === 'POST') {
         const { chatId, expr, at, kind, text, note } = await body(req); const raw = readRaw()
         if (!chatId || !raw.groups || !raw.groups[chatId]) return sendJSON(res, 404, { error: 'no such group' })
-        if (kind !== 'do' && kind !== 'say' && kind !== 'run') return sendJSON(res, 400, { error: 'kind 须为 do(触发 agent)、say(只发消息)或 run(跑脚本)' })
+        if (kind !== 'do' && kind !== 'say' && kind !== 'run') return sendJSON(res, 400, { error: 'kind 须为 do（交给执行器处理）、say（只发消息）或 run（运行脚本）' })
         if (!text || !String(text).trim()) return sendJSON(res, 400, { error: kind === 'do' ? '指令内容必填' : kind === 'run' ? '命令必填' : '消息文本必填' })
         // at(一次性,YYYY-MM-DD HH:mm) 与 expr(循环 cron) 二选一
         let when
@@ -2966,7 +2983,11 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // real-time per-group model switch: persist to config (+ hot-reload) AND set
       // the live runtime override so it takes effect on the very next turn.
       if (p === '/api/groups/brain' && req.method === 'POST') {
-        const { chatId, provider, model, effort, speed } = await body(req)
+        const { chatId, provider, model, effort, speed, cancelPending } = await body(req)
+        if (cancelPending !== undefined) {
+          const out = await cancelHeldBrain(chatId, cancelPending)
+          return sendJSON(res, out.status, out.body)
+        }
         const pick = (v) => (v === undefined || v === null ? undefined : String(v))
         const out = await changeGroupBrain(chatId, { provider: pick(provider) || undefined, model: pick(model), effort: pick(effort), speed: pick(speed) })
         return sendJSON(res, out.status, out.body)
@@ -2981,7 +3002,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       if (p === '/api/groups/provider' && req.method === 'POST') {
         const { chatId, provider } = await body(req); const raw = readRaw()
         if (!raw.groups || !raw.groups[chatId]) return sendJSON(res, 404, { error: 'no such group' })
-        if (!(raw.providers || {})[provider]) return sendJSON(res, 400, { error: `未知模型 '${provider}'` })
+        if (!(raw.providers || {})[provider]) return sendJSON(res, 400, { error: `未知模型「${provider}」` })
         raw.groups[chatId].provider = provider
         // Durable hosts drop the previous provider's pinned model id; their
         // writer resets the session and applies the change before returning.
@@ -3014,12 +3035,12 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       }
       if (p === '/api/groups/new' && req.method === 'POST') {
         const { chatId } = await body(req)
-        if (!control || !control.clearSession) return sendJSON(res, 400, { error: '后台服务未运行 — 这个动作需要它在跑' })
+        if (!control || !control.clearSession) return sendJSON(res, 400, { error: '服务没在运行，做不了这个操作' })
         control.clearSession(chatId); return sendJSON(res, 200, { ok: true })
       }
       if (p === '/api/groups/stop' && req.method === 'POST') {
         const { chatId } = await body(req)
-        if (!control || !control.stop) return sendJSON(res, 400, { error: '后台服务未运行 — 这个动作需要它在跑' })
+        if (!control || !control.stop) return sendJSON(res, 400, { error: '服务没在运行，做不了这个操作' })
         return sendJSON(res, 200, { ok: control.stop(chatId) })
       }
       // Seal a held group: in place when its turn has closed (the service keeps
@@ -3027,14 +3048,14 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // the service stops and launchd starts it again (src/c2consoleseal.js).
       if (p === '/api/groups/seal' && req.method === 'POST') {
         const { chatId } = await body(req)
-        if (!control || !control.sealHeld) return sendJSON(res, 400, { error: '后台服务未运行 — 这个动作需要它在跑' })
+        if (!control || !control.sealHeld) return sendJSON(res, 400, { error: '服务没在运行，做不了这个操作' })
         try { return sendJSON(res, 202, await control.sealHeld(chatId)) }
         catch (e) { return sendJSON(res, 409, { error: e.message }) }
       }
       // 中断并开新:abort 当前 turn + 清队列 + 清 session,等价 busy 时的 /new
       if (p === '/api/groups/interrupt' && req.method === 'POST') {
         const { chatId } = await body(req)
-        if (!control || !control.interrupt) return sendJSON(res, 400, { error: '后台服务未运行 — 这个动作需要它在跑' })
+        if (!control || !control.interrupt) return sendJSON(res, 400, { error: '服务没在运行，做不了这个操作' })
         const r = control.interrupt(chatId); return sendJSON(res, 200, { ok: true, wasBusy: !!(r && r.wasBusy) })
       }
       if (p === '/api/test' && req.method === 'POST') {
@@ -3122,7 +3143,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const name = url.searchParams.get('provider') || ''
         const raw = readRaw()
         const prov = { ...DEFAULTS.providers, ...(raw.providers || {}) }[name]
-        if (!prov) return sendJSON(res, 404, { error: `未知模型 '${name}'` })
+        if (!prov) return sendJSON(res, 404, { error: `未知模型「${name}」` })
         const cat = withFastNote(await catalogFor(name, prov))
         rememberCatalog(name, cat)
         return sendJSON(res, 200, cat || { ok: false, models: prov.baseUrl ? null : [], efforts: [], recommended: { model: '', effort: '' } })
@@ -3183,9 +3204,9 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
         const send = (event, data) => { try { res.write(`event: ${event}\ndata: ${JSON.stringify(data || {})}\n\n`) } catch { /* client gone */ } }
         const provider = cfg.providers[provName]
-        if (!prompt) { send('error', { error: 'prompt 为空' }); return res.end() }
-        if (!provider) { send('error', { error: `未知 provider '${provName}'` }); return res.end() }
-        if (provider.baseUrl && !provider.apiKey) { send('error', { error: `provider '${provName}' 缺 apiKey` }); return res.end() }
+        if (!prompt) { send('error', { error: '先填要试跑的内容' }); return res.end() }
+        if (!provider) { send('error', { error: `未知模型「${provName}」` }); return res.end() }
+        if (provider.baseUrl && !provider.apiKey) { send('error', { error: `模型「${provName}」缺 API Key` }); return res.end() }
         const ac = new AbortController()
         req.on('close', () => ac.abort()) // browser aborts fetch → stop the turn
         let buf = ''

@@ -42,9 +42,9 @@ const TOKENS_LIGHT = `--sb-ground:#e8e8e8;--sb-face:#f0f0f0;--sb-raised:#f7f7f7;
   --sb-rib-hi:rgba(255,255,255,.9);--sb-rib-lo:rgba(0,0,0,.14);
   --sb-io-off:#e3e3e3;--sb-io-mark:#fafafa;--sb-io-rim:linear-gradient(180deg,#fff,#d1d1d1);--sb-io-face:linear-gradient(180deg,#f2f2f2,#e8e8e8);
   --sb-tint:#1212140a;--sb-tint-on:#12121414;--sb-scrim:#12121438;--sb-rim:#00000042;--sb-plate-top:#f4f4f4;--sb-plate-end:#ececec;--sb-thumb:#1212142e;--sb-thumb-hi:#12121466;
-  --sb-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M.7.7 5 5 9.3.7' fill='none' stroke='%235c5e63' stroke-width='1.4'/%3E%3C/svg%3E");`
+  --sb-chev:/*icon:chevron-down@10x6 crop=5 7.8 14 8.4 color=#5c5e63*/url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 7.8 14 8.4' width='10' height='6' fill='none' stroke='%235c5e63' stroke-width='1.75' stroke-linecap='butt' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");`
 
-const TOKENS_DARK = `--sb-ground:#0c0c0d;--sb-face:#1a1a1c;--sb-raised:#212123;--sb-well:#0e0e0f;--sb-seam:#050506;--sb-window:#070708;
+const TOKENS_DARK = `--sb-ground:#09090a;--sb-face:#1a1a1c;--sb-raised:#212123;--sb-well:#0e0e0f;--sb-seam:#050506;--sb-window:#030304;
   --sb-fg:#f2f2f2;--sb-fg2:#98989d;--sb-fg3:#5a5a5f;--sb-on-pri:#121214;--sb-off-fg:#56565b;
   --sb-line:rgba(255,255,255,.1);--sb-line-hi:rgba(0,0,0,.5);
   --sb-hair:inset 0 .5px 0 rgba(255,255,255,.075),inset 0 -.5px 0 rgba(0,0,0,.45);
@@ -62,14 +62,14 @@ const TOKENS_DARK = `--sb-ground:#0c0c0d;--sb-face:#1a1a1c;--sb-raised:#212123;-
   --sb-plate:var(--sb-grain),linear-gradient(180deg,#1d1d1f,#18181a);--sb-groove:#050506;--sb-part:#00000080;--sb-part-hi:#ffffff0f;
   --sb-edge:inset 0 1px 0 #ffffff14,inset 0 -1px 0 #00000080,0 0 0 .5px #000,0 1px 1px #0000004d,0 3px 6px -3px #00000080;
   --sb-cell:inset 0 1px 0 #ffffff12,inset 1px 0 0 #ffffff0a;
-  --sb-recess:inset 0 1px 2px #000000cc,inset 0 0 0 .5px #000,0 1px 0 #ffffff12;
+  --sb-recess:inset 0 1px 2px #000000e6,inset 0 0 0 .5px #000,0 1px 0 #ffffff14;
   --sb-dish:inset 0 1px 1.5px #000000b3,inset 0 0 0 .5px #00000066,0 1px 0 #ffffff12;--sb-dish-bg:#0e0e0f;
   --sb-drop:0 8px 12px -8px #000000b3;
   --sb-hover:1.1;--sb-lamp:#4c4c51;--sb-lamp-ok:#3ecf72;--sb-lamp-fail:#ff4d4f;--sb-dot:#4a4a4f;--sb-tip-bg:#f2f2f2;--sb-tip-fg:#121214;--sb-grille:#2c2c2f;
   --sb-rib-hi:rgba(255,255,255,.16);--sb-rib-lo:rgba(0,0,0,.6);
   --sb-io-off:#0c0c0d;--sb-io-mark:rgba(255,255,255,.34);--sb-io-rim:linear-gradient(180deg,#5a5a5f,#1c1c1e);--sb-io-face:linear-gradient(180deg,#39393c,#2e2e31);
   --sb-tint:#ffffff0a;--sb-tint-on:#ffffff14;--sb-scrim:#0000009e;--sb-rim:#000;--sb-plate-top:#1d1d1f;--sb-plate-end:#18181a;--sb-thumb:#ffffff24;--sb-thumb-hi:#ffffff4d;
-  --sb-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M.7.7 5 5 9.3.7' fill='none' stroke='%2398989d' stroke-width='1.4'/%3E%3C/svg%3E");`
+  --sb-chev:/*icon:chevron-down@10x6 crop=5 7.8 14 8.4 color=#98989d*/url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 7.8 14 8.4' width='10' height='6' fill='none' stroke='%2398989d' stroke-width='1.75' stroke-linecap='butt' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");`
 
 const MARK = '<svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="49.5"/><path fill="#fff" d="M25.56 30.38Q25.56 28.38 27.35 27.49L35.99 23.16Q37.78 22.27 37.78 24.27L37.78 32.02Q37.78 34.02 39.57 34.91L72.65 51.46Q74.44 52.35 74.44 54.35L74.44 69.62Q74.44 71.62 72.65 72.51L64.01 76.84Q62.22 77.73 60.22 77.73L39.78 77.73Q37.78 77.73 35.99 76.84L27.35 72.51Q25.56 71.62 25.56 69.62L25.56 63.75Q25.56 61.75 27.35 60.86L35.99 56.53Q37.78 55.64 37.78 57.64L37.78 61.16Q37.78 63.16 39.57 64.05L42.57 65.56Q44.36 66.45 46.36 66.45L53.64 66.45Q55.64 66.45 57.43 65.56L60.43 64.05Q62.22 63.16 62.22 61.16L62.22 60.84Q62.22 58.84 60.43 57.94L27.35 41.4Q25.56 40.51 25.56 38.51ZM64.54 22.82Q65.39 21.12 66.24 22.82L67.94 26.22Q68.79 27.92 70.49 28.77L73.89 30.47Q75.59 31.32 73.89 32.17L70.49 33.87Q68.79 34.72 67.94 36.42L66.24 39.82Q65.39 41.52 64.54 39.82L62.84 36.42Q61.99 34.72 60.29 33.87L56.89 32.17Q55.19 31.32 56.89 30.47L60.29 28.77Q61.99 27.92 62.84 26.22Z"/></svg>'
 const MARK_REVERSED = '<svg class="logo rev" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="49.5" fill="#fff"/><path d="M24.89 30.48Q24.89 28.38 26.77 27.44L37.43 22.11Q39.3 21.17 39.3 23.27L39.3 29.76Q39.3 31.86 41.18 32.8L73.23 48.83Q75.11 49.77 75.11 51.87L75.11 69.52Q75.11 71.62 73.23 72.56L62.57 77.89Q60.7 78.83 58.59 78.83L41.41 78.83Q39.3 78.83 37.43 77.89L26.77 72.56Q24.89 71.62 24.89 69.52L24.89 63.96Q24.89 61.86 26.77 60.92L37.43 55.59Q39.3 54.65 39.3 56.75L39.3 60.45Q39.3 62.55 41.18 63.49L43.94 64.87Q45.81 65.81 47.91 65.81L52.09 65.81Q54.19 65.81 56.06 64.87L58.82 63.49Q60.7 62.55 60.7 60.45L60.7 59.35Q60.7 57.25 58.82 56.31L26.77 40.29Q24.89 39.35 24.89 37.25ZM64.81 21.81Q65.75 19.93 66.69 21.81L68.34 25.12Q69.28 27 71.16 27.94L74.47 29.59Q76.35 30.53 74.47 31.47L71.16 33.13Q69.28 34.06 68.34 35.94L66.69 39.25Q65.75 41.13 64.81 39.25L63.15 35.94Q62.22 34.06 60.34 33.13L57.03 31.47Q55.15 30.53 57.03 29.59L60.34 27.94Q62.22 27 63.15 25.12Z"/></svg>'

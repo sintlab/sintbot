@@ -188,9 +188,9 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
   function clearSession(chatId) {
     held()
     const binding = bindings().get(chatId)
-    if (!binding) throw new Error('此群未运行，未开新会话')
-    if (binding.runtime?.closed === true) throw new Error('此群当前未开放，未开新会话')
-    const busy = '该群有任务进行中或记录未结账，先停止或等它结束再开新会话'
+    if (!binding) throw new Error('此群未运行，未开新对话')
+    if (binding.runtime?.closed === true) throw new Error('此群当前未开放，未开新对话')
+    const busy = '该群有任务进行中或记录未结账，先停止或等它结束再开新对话'
     if (groupBusy(chatId, binding)) throw new Error(busy)
     // The configuration writer's settled check as well: an effect not yet
     // acknowledged or a notice of unknown outcome also keeps the session.
@@ -198,7 +198,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
       throw new Error(busy, { cause: error })
     }
     if (binding.engine.stopIdleCompact?.(chatId, '会话已重置')) {
-      throw new Error('正在停止会话整理，请稍后再开新会话')
+      throw new Error('正在停止会话整理，稍后再开新对话')
     }
     binding.engine.store.resetSessionAndStats(chatId)
     return true
@@ -417,7 +417,8 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
             if (!p) return null
             const pick = { ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.speed ? { speed: p.speed } : {}) }
             const b = groupBrain({ provider: p.provider, providerPrefs: { [p.provider]: pick } }, p.provider, cfg.providers?.[p.provider], { defaultProvider: cfg.defaultProvider })
-            return { provider: p.provider, model: b.model || '', effort: b.effort || '', speed: b.speed || '' }
+            // at: which held change this is, so the page's 「取消」 drops only the one it showed.
+            return { provider: p.provider, model: b.model || '', effort: b.effort || '', speed: b.speed || '', ...(p.at ? { at: p.at } : {}) }
           })(),
           contextWindow: provider ? windowForProvider({ ...provider, model: fields.model }, null, codexCatalogWindows()) : null })
       }

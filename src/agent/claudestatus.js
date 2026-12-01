@@ -70,7 +70,7 @@ const cacheGeneration = () => GEN
 // 登录态 → 一行人话(卡片 chip / doctor 详情共用,措辞单一事实源)。
 function describeLogin(s) {
   if (!s || !s.ok) return { level: 'warn', text: '未验证' + (s && s.error ? ' — ' + String(s.error).slice(0, 60) : '') }
-  if (!s.loggedIn) return { level: 'fail', text: '未登录 — 在这台机器上跑 claude auth login' }
+  if (!s.loggedIn) return { level: 'fail', text: '未登录：在这台 Mac 上运行 claude auth login' }
   const bits = ['订阅登录']
   if (s.plan) bits.push(s.plan)          // max / pro
   if (s.email) bits.push(s.email)

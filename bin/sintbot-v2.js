@@ -238,7 +238,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       !['0', '1'].includes(process.env.SBOT_C2_V2_REQUIRE_BLOCK_SOURCE_ID)) {
     throw new Error('C2 source quarantine requirement must be 0 or 1')
   }
-  secureDataDir(stateDir)
+  secureDataDir(stateDir, { windows: { warn: text => process.stderr.write(`SintBot: ${text}\n`) } })
   const lockFile = path.join(stateDir, 'daemon.lock')
   const lock = require('../src/core/instancelock').acquire(lockFile)
   if (!lock.ok) throw new Error('C2 multi-group service cannot hold the single-writer lock')
@@ -920,7 +920,7 @@ const HELP = `SintBot macOS project-group candidate
 Usage:
   sintbot init [--config <absolute path>] [--data-dir <absolute path>]
   sintbot start [--config <absolute path>] [--data-dir <absolute path>] [--preflight] [--ui] [--ui-host <address>] [--ui-port <port>] [--no-open]
-  sintbot service install|status|restart|uninstall [--config <path>] [--data-dir <path>] [--dry-run]  (Windows only)
+  sintbot service install|status|start|stop|restart|uninstall [--config <path>] [--data-dir <path>] [--dry-run]  (Windows only)
   sintbot connect [--config <absolute path>] [--data-dir <absolute path>] [--workdir <absolute path>] [--name <project>] [--provider codex|claude] [--app-id <cli_…>] [--chat <oc_…>] [--basic] [--attach] [--no-open]
   sintbot incident seal --group <oc_…> [--config <absolute path>] [--data-dir <absolute path>] [--reason <text>]
   sintbot config history [--limit <n>] [--data-dir <absolute path>]

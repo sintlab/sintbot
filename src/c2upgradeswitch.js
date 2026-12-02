@@ -169,11 +169,23 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
     return 'failed'
   }
 
+  // The service definition is removed when the service is uninstalled. A
+  // switch still in flight must then leave it removed: found on Windows,
+  // where the rollback registered the service again after an uninstall.
+  const removed = () => !fs.existsSync(job.plist)
+  function abandon() {
+    step('service removed during the switch', false)
+    write({ state: 'failed', finishedAt: now() }, '后台服务在升级过程中被移除，升级已停止，没有重新安装服务')
+    return 'failed'
+  }
+
   // Restore the exact original plist and start the previous version.
   async function rollback(reason) {
+    if (removed()) return abandon()
     step('rollback', true, reason)
     system.bootout(job.label)
     await stopped()
+    if (removed()) return abandon()
     fs.writeFileSync(job.plist, original, { mode: 0o600 })
     const offset = system.logSize(job.logFile)
     const started = system.bootstrap(job.plist)
@@ -200,6 +212,7 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
   if (check.status !== 0) return rollback('新版本预检没有通过')
   const next = { ...spec, ProgramArguments: [...spec.ProgramArguments] }
   next.ProgramArguments[1] = job.newEntry
+  if (removed()) return abandon()
   try {
     system.writePlist(job.plist, next)
     const written = system.readPlist(job.plist)

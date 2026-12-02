@@ -288,6 +288,13 @@ function createC2Updater({ currentVersion, runMode, stateFile, dataDir, configPa
     fail('切换过程中断，现场已保留；请检查后重新发起')
   } else if (data.job?.state === 'installing') {
     fail('安装被中断，可重新发起升级')
+  } else if (data.job?.state === 'queued' && current && stableVersion(data.job.to) &&
+      compareVersion(stableVersion(data.job.to), current) <= 0) {
+    // The version it waited for is already running: the installer was run
+    // again, or the app replaced the service, while the upgrade was queued.
+    // Switching now would only restart the service onto the same version.
+    if (compareVersion(stableVersion(data.job.to), current) === 0) setJob({ state: 'done', finishedAt: now() }, `已是 v${current}`)
+    else fail(`正在运行的 v${current} 比排队的 v${stableVersion(data.job.to)} 新，升级已取消`)
   }
 
   // The switch process writes this file too; always act on its latest bytes.

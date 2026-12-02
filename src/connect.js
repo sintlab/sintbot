@@ -666,7 +666,7 @@ async function connectFlow(argv, d, abort) {
     // A scan can wait for minutes. Recheck immediately before committing, under
     // the same short-lived config lock as other writers; never replace a new
     // installation that appeared while this page was waiting.
-    fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 })
+    { const made = fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 }); privateOnWindows(path.dirname(configPath), made, stateDir, d) }
     withFileLock(configPath, () => {
       assertTarget()
       // Attach: the installation's own file plus the Feishu block and the new
@@ -728,6 +728,15 @@ async function connectFlow(argv, d, abort) {
   if (live) { live.onBound?.({ appId, chatId, name: chatName }); return 0 }
   stdout.write(`${plan.notice}\n${startCommand(d, fs, configPath, stateDir)}\n`)
   return 0
+}
+
+// Windows: the folder about to hold the credentials is made private when it
+// is SintBot's own data folder or was just created here, and lies outside the
+// person's profile (inside it the system's rules are already private).
+function privateOnWindows(dir, made, stateDir, d) {
+  if (d.platform !== 'win32' || !(made || dir === stateDir)) return
+  require('./core/datadir').secureWindowsDir(dir, { home: d.home, env: d.env,
+    warn: text => { try { process.stderr.write(`SintBot: ${text}\n`) } catch {} } })
 }
 
 // Setup without a chat platform: one conversation held in the console. It
@@ -914,7 +923,7 @@ async function runConversationSetup(input = {}, deps = {}, platform = 'local') {
     const readme = path.join(workdir, 'README.md')
     let plan
     try {
-      fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 })
+      { const made = fs.mkdirSync(path.dirname(configPath), { recursive: true, mode: 0o700 }); privateOnWindows(path.dirname(configPath), made, stateDir, d) }
       withFileLock(configPath, () => {
         assertUnclaimed()
         if (!observed.exists) {

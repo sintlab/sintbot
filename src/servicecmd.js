@@ -1,6 +1,6 @@
 'use strict'
 
-// `sintbot service install|status|restart|uninstall` on Windows. The
+// `sintbot service install|status|start|stop|restart|uninstall` on Windows. The
 // background service is this user's scheduled task: it starts at logon,
 // without a window, as the person (their executor logins, proxy and home),
 // and starts the service again whenever it exits. The console upgrade,
@@ -12,7 +12,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { parseArgs } = require('node:util')
 
-const USAGE = 'Usage: sintbot service install|status|restart|uninstall [--config <path>] [--data-dir <path>] [--dry-run]'
+const USAGE = 'Usage: sintbot service install|status|start|stop|restart|uninstall [--config <path>] [--data-dir <path>] [--dry-run]'
 
 // Directories on PATH that hold Claude Code or Codex: kept first in the service PATH.
 function executorDirs(pathEnv, exists = fs.existsSync) {
@@ -22,6 +22,18 @@ function executorDirs(pathEnv, exists = fs.existsSync) {
     if (['claude.exe', 'claude.cmd', 'codex.exe', 'codex.cmd'].some(name => exists(path.win32.join(dir, name)))) out.push(dir)
   }
   return out
+}
+
+// What an already registered service was started with: `service install` with
+// no paths of its own (the installer run again, an upgrade by hand) keeps them,
+// so a service set up with its own config or data folder is not moved to the default.
+function registeredPaths(file, read = fs.readFileSync) {
+  try {
+    const args = JSON.parse(read(file, 'utf8')).ProgramArguments
+    if (!Array.isArray(args)) return {}
+    const after = flag => { const i = args.indexOf(flag); return i > 0 && typeof args[i + 1] === 'string' && path.win32.isAbsolute(args[i + 1]) ? args[i + 1] : null }
+    return { config: after('--config'), dataDir: after('--data-dir') }
+  } catch { return {} }
 }
 
 function consolePort(configPath) {
@@ -41,8 +53,10 @@ async function runServiceCommand(argv, { entry, platform = process.platform, hom
 
   if (action === 'install') {
     if (typeof entry !== 'string' || !path.isAbsolute(entry)) throw new Error('The service entry must be an absolute path')
-    const dataDir = values['data-dir'] ? path.resolve(values['data-dir']) : null
-    const configPath = values.config ? path.resolve(values.config) : (dataDir ? path.join(dataDir, 'config.json') : null)
+    const kept = values.config || values['data-dir'] ? {} : registeredPaths(svc.unitPath('win32', home))
+    const dataDir = values['data-dir'] ? path.resolve(values['data-dir']) : kept.dataDir || null
+    const configPath = values.config ? path.resolve(values.config) : kept.config || (dataDir ? path.join(dataDir, 'config.json') : null)
+    if (kept.config || kept.dataDir) out(`Keeping this service's own folders: ${[kept.config, kept.dataDir].filter(Boolean).join(', ')}\n`)
     const node = svc.stableNodeBin({ execPath })
     const spec = svc.serviceSpec({ nodeBin: node.bin, sbotBin: entry, configPath, home,
       pathEnv: svc.buildPath([path.win32.dirname(node.bin), ...executorDirs(env.PATH)], env.PATH, ';') })
@@ -79,6 +93,19 @@ async function runServiceCommand(argv, { entry, platform = process.platform, hom
     out(r.ok ? 'Background service restarted.\n' : `Restart failed: ${r.err || 'unknown error'}\n`)
     return r.ok ? 0 : 1
   }
+  if (action === 'stop') {
+    const r = svc.stop({ platform, home, ...options })
+    out(r.ok ? (r.wasRunning ? 'Background service stopped. It stays stopped, also after you sign in again, until: sintbot service start\n'
+      : 'The background service was not running. It stays stopped, also after you sign in again, until: sintbot service start\n') : `Stop failed: ${r.err || 'unknown error'}\n`)
+    return r.ok ? 0 : 1
+  }
+  if (action === 'start') {
+    const r = svc.start({ platform, home, ...options })
+    out(r.ok ? (r.already ? 'The background service is already running.\n' : 'Background service started.\n')
+      : r.missing ? 'No background service is installed. Register it with: sintbot service install\n'
+        : `Start failed: ${r.err || 'unknown error'}\n`)
+    return r.ok ? 0 : r.missing ? 4 : 1
+  }
   if (action === 'uninstall') {
     const r = svc.uninstall({ platform, home, ...options })
     const failed = r.steps.filter(step => !step.ok)
@@ -90,4 +117,4 @@ async function runServiceCommand(argv, { entry, platform = process.platform, hom
   throw new Error(USAGE)
 }
 
-module.exports = { runServiceCommand, executorDirs, USAGE }
+module.exports = { runServiceCommand, executorDirs, registeredPaths, USAGE }

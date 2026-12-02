@@ -5291,7 +5291,7 @@ function renderSettings(){
   bindProxyNote($('#botNetCard'));
   $('#netSave').onclick=async()=>{
     const lanEnabled=$('#netLan').checked,publicEnabled=$('#netPublic').checked;
-    const patch={lanEnabled,publicEnabled};
+    const patch={lanEnabled};if(publicEnabled!==!!net.publicEnabled)patch.publicEnabled=publicEnabled; // 没动过的开关不存:存了就不再跟着「填没填公网地址」走
     const pw=$('#netPass');if(pw&&pw.value)patch.password=pw.value;
     if(lanEnabled&&!net.lan&&!net.authOn&&(!patch.password||patch.password.length<6)){toast('开启局域网访问前要设置至少 6 位访问密码','err');return;}
     if(lanEnabled!==!!net.lan&&!await askConfirm(lanEnabled?'开启后，同一局域网里的设备都能打开登录页，只在可信网络里开。继续？':'关闭后，局域网里的其他设备将无法访问控制台。继续？'))return;
@@ -8498,6 +8498,9 @@ const I18N_EN_RX=[
   [/^v([\d.]+) 已安装，等所有群空闲后切换$/,"v$1 is installed; switching when every group is idle"],
   [/^正在切换到 v([\d.]+)；期间的消息会提示稍后重发$/,"Switching to v$1; messages meanwhile are asked to be resent later"],
   [/^已升级到 v([\d.]+)$/,"Upgraded to v$1"],
+  [/^已是 v([\d.]+)$/,"Already on v$1"],
+  [/^正在运行的 v([\d.]+) 比排队的 v([\d.]+) 新，升级已取消$/,"v$1 is running and is newer than the queued v$2; the upgrade was cancelled"],
+  [/^后台服务在升级过程中被移除，升级已停止，没有重新安装服务$/,"The background service was removed during the upgrade. The upgrade stopped and the service was not installed again"],
   [/^升级到 v([\d.]+)$/,"Upgrade to v$1"],
   [/^正在升级到 v([\d.]+)$/,"Upgrading to v$1"],
   [/^换回 v([\d.]+)$/,"Restore v$1"],
@@ -8628,10 +8631,19 @@ function i18nZhOrig(v){
   const m=v.match(/^(\s*)([\s\S]*?)(\s*)$/), z=m[2]&&I18N_BACK.get(m[2]);
   return z?m[1]+z+m[3]:v;
 }
+/* 服务跑在 Windows 上时,界面里说这台机器的「这台 Mac」「整台 Mac」换成「电脑」(英文 this / your / whole Mac 换成 PC)。
+   只认这几种固定说法:群消息、任务摘要这些别人写的字里单独出现的 Mac(比如一台机器的名字)不动;macOS、MacBook 也不动。
+   服务只报自己在什么系统上(S.hostPlatform),换词在这一层做,macOS 上一个字不变。系统不会中途变,记住就行。 */
+let _hostPlatform='';
+function hostWords(s){
+  if(!_hostPlatform&&typeof S!=='undefined'&&S&&S.hostPlatform)_hostPlatform=S.hostPlatform;
+  if(_hostPlatform!=='win32'||typeof s!=='string'||s.indexOf('Mac')<0)return s;
+  return s.replace(/(这台|整台) ?Mac\b ?/g,'$1电脑').replace(/在 ?Mac ?上/g,'在电脑上').replace(/\b(this|your|whole|host) Mac\b/gi,'$1 PC');
+}
 // 每个文本节点 / 每个元素的每个属性各记一份 {zh:中文原值, set:我们上次写进去的值}
 const _i18nT=new WeakMap(), _i18nA=new WeakMap();
 function i18nApplyRec(rec,cur,write){
-  const want=langOf()==='zh'?rec.zh:trText(rec.zh);
+  const want=hostWords(langOf()==='zh'?rec.zh:trText(rec.zh));
   if(cur!==want){rec.set=want;write(want);}else rec.set=cur;
 }
 function i18nText(n){
@@ -8661,27 +8673,31 @@ function applyI18n(root){
   root=root||document.body; if(!root)return;
   if(root.nodeType===3){const p=root.parentElement; if(!p||!p.closest('script,style,textarea,[data-i18n-skip]'))i18nText(root); return;}
   if(root.nodeType!==1&&root.nodeType!==9&&root.nodeType!==11)return;
-  if(root.nodeType===1){if(i18nSkip(root)){if(i18nAttrsOnly(root))i18nElem(root);return;}i18nElem(root);}
+  if(root.nodeType===1){const up=root.parentElement;if(up&&up.closest('script,style,[data-i18n-skip]'))return;
+    if(i18nSkip(root)){if(i18nAttrsOnly(root))i18nElem(root);return;}i18nElem(root);}
   const w=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,{acceptNode(n){
     if(n.nodeType===1&&i18nSkip(n)){if(i18nAttrsOnly(n))i18nElem(n);return NodeFilter.FILTER_REJECT;}return NodeFilter.FILTER_ACCEPT;}});
   for(let n=w.nextNode();n;n=w.nextNode()){if(n.nodeType===1)i18nElem(n);else i18nText(n);}
 }
 /* 页面每次重渲染(SSE 心跳 / 切页 / 弹窗)都走这里补译。自触发防护:我们自己写进去的值记在
    rec.set,观察到的还是那个值就当没变 ⇒ 不会来回打转。 */
+let _hostSwept=false;
 try{new MutationObserver((muts)=>{
+  // 状态第一次到手、知道是 Windows 时,把之前已经画好的字也过一遍
+  if(!_hostSwept&&typeof S!=='undefined'&&S&&S.hostPlatform){_hostSwept=true;if(S.hostPlatform==='win32'){try{applyI18n(document.body);}catch(e){}}}
   for(const m of muts){try{
     if(m.type==='childList'){for(const n of m.addedNodes)applyI18n(n);}
     else if(m.type==='characterData'){const n=m.target,p=n.parentElement;
       if(!p||!p.closest('script,style,textarea,[data-i18n-skip]'))i18nText(n);}
     else if(m.type==='attributes'){const el=m.target;
-      if(el.nodeType===1&&(!i18nSkip(el)||i18nAttrsOnly(el))&&el.hasAttribute(m.attributeName))i18nAttr(el,m.attributeName);}
+      if(el.nodeType===1&&!(el.parentElement&&el.parentElement.closest('[data-i18n-skip]'))&&(!i18nSkip(el)||i18nAttrsOnly(el))&&el.hasAttribute(m.attributeName))i18nAttr(el,m.attributeName);}
   }catch(e){}}
 }).observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:I18N_ATTRS});}catch(e){}
 /* 原生确认框 / 输入框的提示语也是界面文案。包一层原生实现,好过在十几个调用点各插一次
    trText */
 (function(){const c=window.confirm,p=window.prompt;
-  window.confirm=(m)=>c.call(window,trText(m));
-  window.prompt=(m,d)=>p.call(window,trText(m),d);})();
+  window.confirm=(m)=>c.call(window,hostWords(trText(m)));
+  window.prompt=(m,d)=>p.call(window,hostWords(trText(m)),d);})();
 /* 界面语言的选择(设置页「通用设置」卡,1.4.30 从侧栏移来):结构与交互照官网页脚的 language-picker ——
    <details> 的卡头是图标 · 当前语言名 · 箭头,点开两项「English」「简体中文」各用本语言书写、当前项打 ✓。
    语言名不进翻译层(data-i18n-skip)。点一项立即切换并收起;点别处或按 Esc 收起(Esc 把焦点还给卡头)。 */

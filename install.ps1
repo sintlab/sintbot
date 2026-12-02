@@ -12,7 +12,7 @@ param([switch]$DryRun, [switch]$NoService)
 function Install-SintBot {
   param([switch]$DryRun, [switch]$NoService)
   $ErrorActionPreference = 'Stop'
-  $Version = '1.5.10'
+  $Version = '1.5.11'
   $MinBuild = 17763
 
   if ([System.Environment]::OSVersion.Platform -ne 'Win32NT') { throw 'Windows is required.' }
@@ -54,10 +54,34 @@ function Install-SintBot {
   Write-Host "Installing SintBot $Version to $prefix"
   if ($DryRun) { Write-Host 'Preview only. No changes made.'; return }
 
+  # Installing over a running SintBot: stop it first, so a task is not left
+  # half on the old files and half on the new. It gets its usual time to finish.
+  $exe = Join-Path $prefix 'sintbot.cmd'
+  $stopped = $false
+  # Exit code only. Windows PowerShell turns a native program's error output into
+  # a stop when it is redirected under 'Stop', so these calls run under 'Continue'.
+  function Invoke-Quiet([string]$File, [string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
+    & $File @Arguments 2>&1 | Out-Null
+    return $LASTEXITCODE
+  }
+  if (-not $NoService -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
+    if ((Invoke-Quiet $exe @('service', 'status')) -eq 0) {
+      Write-Host 'SintBot is running. Stopping it for the update.'
+      # A version without this command answers with an error: it is then stopped when the service is registered again.
+      $stopped = ((Invoke-Quiet $exe @('service', 'stop')) -eq 0)
+    }
+  }
+
   & $node $npmCli install '--registry=https://registry.npmjs.org' --global --prefix $prefix `
     --omit=dev --ignore-scripts --no-audit --no-fund "sintbot@$Version"
-  if ($LASTEXITCODE -ne 0) { throw 'Package installation failed.' }
+  if ($LASTEXITCODE -ne 0) {
+    if ($stopped) { $null = Invoke-Quiet $exe @('service', 'start') }
+    throw 'Package installation failed.'
+  }
 
+  # From here a failure leaves a SintBot that was running stopped: say so with the error.
+  $left = if ($stopped) { ' SintBot was stopped for this update and has not been started; run the installer again.' } else { '' }
   $root = Join-Path $prefix 'node_modules\sintbot'
   $verify = @'
 const path = require('node:path');
@@ -70,11 +94,10 @@ require(path.join(root, 'src/agent/privatecore.js'));
 require(path.join(root, 'src/platform/feishu.js'));
 '@
   & $node -e $verify $root $Version
-  if ($LASTEXITCODE -ne 0) { throw 'Installed package verification failed.' }
-  $exe = Join-Path $prefix 'sintbot.cmd'
-  if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Executable verification failed.' }
+  if ($LASTEXITCODE -ne 0) { throw "Installed package verification failed.$left" }
+  if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Executable verification failed.$left" }
   $reported = (& $exe --version | Out-String).Trim()
-  if ($LASTEXITCODE -ne 0 -or $reported -ne $Version) { throw 'Executable verification failed.' }
+  if ($LASTEXITCODE -ne 0 -or $reported -ne $Version) { throw "Executable verification failed.$left" }
 
   Write-Host ''
   Write-Host "Installed and verified SintBot $Version."
@@ -92,18 +115,20 @@ require(path.join(root, 'src/platform/feishu.js'));
   if ($LASTEXITCODE -ne 0) { throw "The background service could not be registered. Run it in a window instead: $quoted start --ui" }
   $url = 'http://127.0.0.1:4600/'
   # Only a page SintBot serves counts: another program on the port is not opened.
-  $ready = $false; $other = $false
+  $ready = $false; $other = $false; $setup = $false
   for ($i = 0; $i -lt 40 -and -not $ready; $i++) {
     Start-Sleep -Seconds 1
     try {
       $page = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 2
-      if ($page.Content -match 'SintBot') { $ready = $true } else { $other = $true }
+      if ($page.Content -match 'SintBot') { $ready = $true; $setup = ($page.Content -match '<title>SintBot[^<]*Connect') } else { $other = $true }
     } catch { }
   }
   Write-Host ''
   if ($ready) {
     Start-Process $url
-    Write-Host "SintBot is running. Finish setup in the browser page that just opened: $url"
+    # An installation that is already connected comes back with its console, not setup.
+    if ($setup) { Write-Host "SintBot is running. Finish setup in the browser page that just opened: $url" }
+    else { Write-Host "SintBot $Version is running. Its console is open in your browser: $url" }
   } elseif ($other) {
     Write-Host "Another program answers at $url, so SintBot cannot show setup there. Close it, then run: $quoted service restart"
   } else {

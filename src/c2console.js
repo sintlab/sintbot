@@ -402,6 +402,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     setPendingBrain: typeof setPendingBrain === 'function' ? (chatId, pending) => { held(); return setPendingBrain(chatId, pending) } : null,
     decorateState(state) {
       state.runtimeCapabilities = capabilities
+      state.hostPlatform = process.platform // a fact: the page words "this Mac" for the system it is on
       for (const group of state.groups || []) {
         const cfg = getConfig(), source = cfg.groups?.[group.chatId] || {}
         const provider = cfg.providers?.[group.effectiveProvider || source.provider || cfg.defaultProvider]

@@ -342,6 +342,7 @@ function windowsRestart({ home, runCommand = win().run, request = win().hostRequ
   const r = request(label, { cmd: 'restart', wait: true }, { timeoutMs: 75_000 })
   if (r.ok) return { ok: true, out: '' }
   if (!r.absent) return { ok: false, err: String(r.error || '托管进程没有完成重启') }
+  win().schtasks(['/Change', '/TN', label, '/ENABLE'], { runCommand }) // stop 停用过的任务:重启就是要它跑起来
   const started = win().schtasks(['/Run', '/I', '/TN', label], { runCommand })
   return started.ok ? { ok: true, out: '' } : { ok: false, err: started.err, code: started.code }
 }
@@ -380,6 +381,47 @@ function restartAsync({ platform = process.platform, home = os.homedir(), reques
   }))
 }
 
+// Windows 停止 / 启动:停 = 托管进程停掉服务(请求 → 宽限 → 强停)后结束任务实例,任务留着,
+// 并停用任务,到 start、restart 或重新 install 为止都不再起来(登录也不起);启动 = 启用并运行任务(已在跑就不动)。
+// 安装脚本升级前后、用户手动都用它。
+function stop({ platform = process.platform, home = os.homedir(), runCommand, request } = {}) {
+  if (platform !== 'win32') return { ok: false, err: '这个平台不支持' }
+  const label = windowsLabel(unitPath('win32', home))
+  const commands = runCommand || win().run
+  const stopped = (request || win().hostRequestSync)(label, { cmd: 'stop', reason: 'stop requested' }, { timeoutMs: 75_000 })
+  if (!stopped.ok && !stopped.absent) return { ok: false, err: String(stopped.error || '托管进程没有停下') }
+  if (win().taskExists(label, { runCommand: commands })) {
+    win().schtasks(['/End', '/TN', label], { runCommand: commands })
+    // 任务的登录触发器每 5 分钟重复一次:不停用的话,停下的服务几分钟后又会被拉起来
+    // (安装脚本先停服务再换文件,正好撞上)。停用到 start 或重新 install 为止。
+    const off = win().schtasks(['/Change', '/TN', label, '/DISABLE'], { runCommand: commands })
+    if (!off.ok) return { ok: false, err: off.err || 'the task could not be disabled' }
+  }
+  return { ok: true, wasRunning: !!stopped.ok }
+}
+
+function start({ platform = process.platform, home = os.homedir(), runCommand, request } = {}) {
+  if (platform !== 'win32') return { ok: false, err: '这个平台不支持' }
+  const label = windowsLabel(unitPath('win32', home))
+  const commands = runCommand || win().run
+  const host = (request || win().hostRequestSync)(label, { cmd: 'status' }, { timeoutMs: 5000 })
+  if (host.ok) return { ok: true, already: true }
+  if (!win().taskExists(label, { runCommand: commands })) return { ok: false, err: 'not installed', missing: true }
+  win().schtasks(['/Change', '/TN', label, '/ENABLE'], { runCommand: commands }) // stop 停用过它;本来就启用时没有影响
+  const started = win().schtasks(['/Run', '/I', '/TN', label], { runCommand: commands })
+  return started.ok ? { ok: true } : { ok: false, err: started.err }
+}
+
+// 正在切换的升级记下的切换进程号:数据目录取服务定义里的 --data-dir,没有就是默认的 ~/.sbot
+function switchHelperPid(file, home) {
+  try {
+    let dataDir = path.join(home, '.sbot')
+    try { const args = win().readSpec(file).ProgramArguments || []; const i = args.indexOf('--data-dir'); if (i > 0 && args[i + 1]) dataDir = args[i + 1] } catch {}
+    const job = JSON.parse(fs.readFileSync(path.join(dataDir, 'update.json'), 'utf8')).job
+    return job?.state === 'switching' && Number.isSafeInteger(job.helperPid) && job.helperPid > 0 ? job.helperPid : null
+  } catch { return null }
+}
+
 function uninstall({ platform = process.platform, home = os.homedir(), runCommand, request } = {}) {
   const file = unitPath(platform, home)
   const steps = []
@@ -391,11 +433,18 @@ function uninstall({ platform = process.platform, home = os.homedir(), runComman
     // 停服务、结束并删除任务(连同控制台升级用的一次性任务);日志与数据目录都留着
     const label = windowsLabel(file)
     const commands = runCommand || win().run
-    steps.push(...win().bootout(label, { runCommand: commands, ...(request ? { request } : {}) }).steps)
+    // 升级切换的任务先结束、再删:它还在跑的话会在下面停掉服务之后把服务重新注册回来。
+    // 结束任务只结束到无窗口的宿主,切换进程自己还活着(PC28 实测)⇒ 按它记下的进程号一并结束。
     if (win().taskExists(`${label} upgrade`, { runCommand: commands })) {
+      win().schtasks(['/End', '/TN', `${label} upgrade`], { runCommand: commands })
+      // 记下的进程号可能早已不是切换进程(中断后进程号被别的程序用上):确认它是 node 才结束
+      const helper = switchHelperPid(file, home)
+      const image = helper ? commands(win().systemExe('tasklist.exe'), ['/FI', `PID eq ${helper}`, '/FO', 'CSV', '/NH']) : null
+      if (helper && /^"node\.exe"/i.test(String(image?.out || '').trim())) commands(win().systemExe('taskkill.exe'), ['/PID', String(helper), '/T', '/F'])
       const r = win().schtasks(['/Delete', '/TN', `${label} upgrade`, '/F'], { runCommand: commands })
       steps.push({ cmd: r.cmd, ok: r.ok, err: r.ok ? '' : r.err })
     }
+    steps.push(...win().bootout(label, { runCommand: commands, ...(request ? { request } : {}) }).steps)
     if (file) fs.rmSync(win().taskXmlFile(file), { force: true })
   }
   let removed = false
@@ -404,4 +453,4 @@ function uninstall({ platform = process.platform, home = os.homedir(), runComman
   return { file, removed, steps }
 }
 
-module.exports = { LABEL, UNIT, SUPERVISED_ENV, xmlEsc, sdQuote, buildPath, versionedPath, stableNodeBin, envRefs, serviceSpec, launchdPlist, systemdUnit, windowsDefinition, unitPath, render, windowsHint, status, install, restart, restartAsync, uninstall, launchdServiceMissing, launchdBootstrapRace, waitForLaunchdUnload }
+module.exports = { LABEL, UNIT, SUPERVISED_ENV, xmlEsc, sdQuote, buildPath, versionedPath, stableNodeBin, envRefs, serviceSpec, launchdPlist, systemdUnit, windowsDefinition, unitPath, render, windowsHint, status, install, restart, restartAsync, stop, start, uninstall, launchdServiceMissing, launchdBootstrapRace, waitForLaunchdUnload }

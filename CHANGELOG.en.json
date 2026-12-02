@@ -1,5 +1,28 @@
 [
   {
+    "version": "1.5.11",
+    "date": "2026-12-02",
+    "name": "Upgrades no longer wait on a task that never started; Windows preview refinements",
+    "items": [
+      {
+        "t": "Upgrades no longer wait for ever",
+        "d": "A task that failed before its agent started used to count as unfinished: an upgrade, a restart or a settings change from the console kept waiting for every group to be idle, while the page showed no group it was waiting for. Such a task now counts as finished. macOS and Windows were both affected; on Windows, if an upgrade is already stuck, run the install command again."
+      },
+      {
+        "t": "Windows: stop, start and uninstall",
+        "d": "New commands sintbot service stop and sintbot service start: a stopped service stays stopped, also after you sign in again, until you start it. Uninstalling while an upgrade is in progress no longer brings the service back. Running the install command again stops the running service first and keeps its config and data folders."
+      },
+      {
+        "t": "Windows: data folder and console wording",
+        "d": "A data folder outside your personal folder no longer takes its parent folder's permissions; it is left to you, the system and administrators. On Windows the console says this PC instead of this Mac."
+      },
+      {
+        "t": "Public Feishu sign-in is off by default",
+        "d": "Until a public address is entered, public Feishu sign-in is off, so it no longer makes saving LAN access on the same page fail. Installations that already have a public address keep it on."
+      }
+    ]
+  },
+  {
     "version": "1.5.10",
     "date": "2026-12-02",
     "name": "Windows preview; Slack shows a task the way Feishu does",

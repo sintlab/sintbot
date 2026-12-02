@@ -242,6 +242,18 @@ function resolveInstallation(cfg, configFile, stateDir, { allowAddedGroups = fal
     serviceChatId: first.chatId, provider: first.provider, manifestFile, manifest }
 }
 
+// A dispatch proven never to have started, with that proof committed, is
+// settled: nothing ran and nothing is owed. The ingress and the crash gate
+// read it the same way. Without this a single task whose executor failed to
+// start kept its group "unresolved" for good, and a console upgrade, restart
+// or settings change waited for it for ever.
+function effectSettled(journal, effectId, status) {
+  if (status === 'acked') return true
+  return status === 'notStarted' && journal.runnerNotStartedProofs().some(proof =>
+    proof.dispatchEffectId === effectId && journal.hasEvent(
+      `sbot-c2-runner-not-started-commit-v1:${proof.receiptId}:${proof.turnToken}:${proof.generation}`))
+}
+
 function assertJournalScope(journal, chatId, { requireSettled = false } = {}) {
   if (!GROUP_ID.test(chatId)) throw new Error('Journal group identity invalid')
   const snap = journal.snapshot()
@@ -256,7 +268,7 @@ function assertJournalScope(journal, chatId, { requireSettled = false } = {}) {
     throw new Error('Journal receipts or effects belong to another group')
   }
   if (requireSettled && (snap.receipts.pending.length ||
-      [...snap.effects.values()].some(status => status !== 'acked') ||
+      [...snap.effects].some(([effectId, status]) => !effectSettled(journal, effectId, status)) ||
       [...snap.notices.values()].some(notice => ['attempting', 'unknown'].includes(notice.status)) ||
       Object.values(snap.state.lanes.turn || {}).some(lane => lane.active !== null) ||
       Object.values(snap.state.lanes.handoff || {}).some(lane => lane.phase !== 'idle') ||

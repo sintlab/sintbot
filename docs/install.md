@@ -12,7 +12,7 @@ For Slack, follow the [Slack connection and usage guide](./platforms/slack.md). 
 
 ## Windows (preview)
 
-SintBot also runs on Windows 10 version 1809 or later and Windows 11, on x64, with Node.js 22 or newer. In PowerShell, without administrator rights, run:
+SintBot also runs on Windows 10 version 1809 or later and Windows 11, on x64, with Node.js 22 or newer. Check Node.js first: `node --version` in PowerShell should print v22 or newer. If it does not, install it from [nodejs.org](https://nodejs.org) or with `winget install OpenJS.NodeJS.22`, then open PowerShell again. In PowerShell, without administrator rights, run:
 
 ```powershell
 irm https://sintbot.com/install.ps1 | iex
@@ -20,17 +20,21 @@ irm https://sintbot.com/install.ps1 | iex
 
 The installer installs SintBot into `%USERPROFILE%\.local\share\sintbot` and verifies it. It then registers a background task that starts SintBot now and whenever you sign in, without a window, and opens local setup in the browser at `http://127.0.0.1:4600`. From there it works as on macOS: scan with Feishu, or connect a WeCom bot or a Slack app (see section 2). A missing Codex or Claude Code is installed for you, as on macOS; also install [Git for Windows](https://git-scm.com/download/win) so that Claude Code has its Bash tool.
 
-Manage the background service in PowerShell: `status` shows whether it is running, `restart` restarts it, and `uninstall` stops and removes the background task while keeping settings and history.
+Projects go under `D:\Projects` when the PC has a D: drive, otherwise `%USERPROFILE%\Projects`; setup also lets you choose an existing folder. Settings, history and logs are in `%USERPROFILE%\.sbot`. Keep the PC on and signed in: SintBot starts when you sign in to Windows and stops when you sign out or shut down; locking the screen does not stop it.
+
+Manage the background service in PowerShell: `status` shows whether it is running, `restart` restarts it, and `uninstall` stops and removes the background task while keeping settings and history. From 1.5.11, `stop` stops SintBot and keeps it stopped, also after you sign in again, until you run `start`.
 
 ```powershell
 & "$env:USERPROFILE\.local\share\sintbot\sintbot.cmd" service status
 ```
 
-To upgrade, use Settings → Software updates in the console, or run the install command again. To install without starting SintBot, use the command below; when it finishes it shows how to start SintBot in that window or register the background service later.
+To upgrade, use Settings → Software updates in the console, or run the install command again; it stops the running service first and keeps its config and data folders. In 1.5.10 and earlier, a task that failed before its agent started could keep a console upgrade waiting for ever; running the install command again gets past it. To install without starting SintBot, use the command below; when it finishes it shows how to start SintBot in that window or register the background service later.
 
 ```powershell
 & ([scriptblock]::Create((irm https://sintbot.com/install.ps1))) -NoService
 ```
+
+To uninstall, run the command above with `service uninstall`, then delete the `%USERPROFILE%\.local\share\sintbot` folder; delete `%USERPROFILE%\.sbot` as well once you no longer need the settings and history.
 
 The desktop app is macOS only.
 

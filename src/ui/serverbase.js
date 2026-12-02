@@ -283,6 +283,9 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     const n = sessions.revokeWhere((m) => (m.via === 'feishu' && !feishulogin.adminMatch(admins, m.openId)) || (m.via === 'password' && (!authRef || m.authRef !== authRef)))
     if (n) log(`ui: ${n} 个登录会话因管理员名单或密码变更而失效`)
   }
+  // 公网飞书登录的开关:存过就按存的;没存过时,填了公网地址的旧配置保持开着,没填过地址的不勾
+  // (新装默认勾着却没就绪,连带把「局域网访问」的保存也挡了回去)
+  const publicEnabledOf = (ui = {}) => (typeof ui.publicEnabled === 'boolean' ? ui.publicEnabled : !!feishulogin.normalizePublicUrl(ui.publicUrl))
   const feishuLoginInfo = () => {
     // 配置读坏要出声(v0.11.36/71 的教训):不能吞成「未填公网地址」那种会误导人的缺项
     let raw; try { raw = readRaw() } catch { return { ready: false, why: '配置文件损坏，先修好它', publicUrl: '', redirectUri: '', appId: '', appSecret: '', admins: [] } }
@@ -290,8 +293,8 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     const publicUrl = feishulogin.normalizePublicUrl(ui.publicUrl)
     const appId = resolveRef(fe.appId), appSecret = resolveRef(fe.appSecret), admins = adminList(fe)
     const r = feishulogin.feishuLoginReadiness({ publicUrl, appId, appSecret, admins })
-    const enabled = ui.publicEnabled !== false // 未出现这个字段的旧配置保持原行为
-    return { ready: enabled && r.ready, configured: r.ready, enabled, why: !enabled ? '公网登录已关闭' : r.why,
+    const enabled = publicEnabledOf(ui)
+    return { ready: enabled && r.ready, configured: r.ready, enabled, why: !enabled && typeof ui.publicEnabled === 'boolean' ? '公网登录已关闭' : r.why,
       publicUrl: publicUrl || '', redirectUri: publicUrl ? feishulogin.redirectUri(publicUrl) : '', appId, appSecret, admins }
   }
   // 公网入口检测:每个响应带本进程随机标识,定时从公网地址取一次小页面比对。不通只在控制台提示(net.publicReach),群照常。
@@ -2087,8 +2090,8 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           }
         }
         if (typeof patch.publicEnabled === 'boolean') {
-          const wasEnabled = raw.ui.publicEnabled !== false
-          if (patch.publicEnabled) {
+          const wasEnabled = publicEnabledOf(raw.ui)
+          if (patch.publicEnabled && !wasEnabled) { // 只在打开时要求就绪:原本就开着的,不挡同一张表单里别的设置
             const fe = raw.feishu || {}; const publicUrl = feishulogin.normalizePublicUrl(raw.ui.publicUrl)
             const ready = feishulogin.feishuLoginReadiness({ publicUrl, appId: resolveRef(fe.appId), appSecret: resolveRef(fe.appSecret), admins: adminList(fe) })
             if (!ready.ready) return sendJSON(res, 400, { error: `公网登录尚未就绪：${ready.why}` })
@@ -2100,7 +2103,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           }
         }
         writeRaw(raw)
-        audit.append({ kind: 'ui-network-settings', lan: nextHost !== '127.0.0.1', publicEnabled: raw.ui.publicEnabled !== false,
+        audit.append({ kind: 'ui-network-settings', lan: nextHost !== '127.0.0.1', publicEnabled: publicEnabledOf(raw.ui),
           hostChanged: nextHost !== previousHost, ts: Date.now() })
         if (nextHost !== previousHost) {
           const responseSocket = res.socket

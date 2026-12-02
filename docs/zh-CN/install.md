@@ -12,7 +12,7 @@ Mac 可[下载 SintBot](https://github.com/sint908/sintbot-desktop/releases/late
 
 ## Windows（预览）
 
-SintBot 也能在 Windows 上运行：Windows 10 1809 及以上或 Windows 11，x64，需要 Node.js 22 及以上。在 PowerShell 里运行下面这行，不需要管理员权限：
+SintBot 也能在 Windows 上运行：Windows 10 1809 及以上或 Windows 11，x64，需要 Node.js 22 及以上。先确认 Node.js：在 PowerShell 里运行 `node --version`，显示 v22 或更高即可；没有的话从 [nodejs.org](https://nodejs.org) 下载安装包，或运行 `winget install OpenJS.NodeJS.22`，装完重新打开 PowerShell。然后在 PowerShell 里运行下面这行，不需要管理员权限：
 
 ```powershell
 irm https://sintbot.com/install.ps1 | iex
@@ -20,17 +20,21 @@ irm https://sintbot.com/install.ps1 | iex
 
 安装器把 SintBot 装到 `%USERPROFILE%\.local\share\sintbot` 并验证。然后注册一个后台任务：现在就启动 SintBot，以后每次登录 Windows 也自动启动，不弹窗口；再在浏览器打开本机接入页 `http://127.0.0.1:4600`。之后和 macOS 一样：用飞书扫码，或接入企业微信机器人、Slack 应用（见第 2 节）。缺的 Codex、Claude Code 和 macOS 上一样自动安装；建议再装 [Git for Windows](https://git-scm.com/download/win)，Claude Code 的 Bash 工具要用它。
 
-在 PowerShell 里管理后台服务：`status` 查看是否在运行，`restart` 重启，`uninstall` 停止并移除后台任务，设置和历史保留。
+项目默认建在 `D:\Projects`（有 D 盘时）或 `%USERPROFILE%\Projects`，接入页里也可以选已有的文件夹。设置、历史和日志在 `%USERPROFILE%\.sbot`。保持这台电脑开着并登录：SintBot 随你登录 Windows 启动，注销或关机后停止，锁屏不影响。
+
+在 PowerShell 里管理后台服务：`status` 查看是否在运行，`restart` 重启，`uninstall` 停止并移除后台任务，设置和历史保留。1.5.11 起，`stop` 是停止，重新登录后也不会自己启动，直到你运行 `start`。
 
 ```powershell
 & "$env:USERPROFILE\.local\share\sintbot\sintbot.cmd" service status
 ```
 
-升级：在控制台「设置 → 软件更新」里升级，或者再运行一次安装命令。只安装、先不启动，用下面这条；装完会告诉你怎样在当前窗口启动，或之后再注册后台服务。
+升级：在控制台「设置 → 软件更新」里升级，或者再运行一次安装命令；它会先停下正在运行的服务，并沿用原来的配置和数据目录。1.5.10 及更早的版本里，执行器没启动就失败的任务会让控制台里的升级一直等下去，再运行一次安装命令即可。只安装、先不启动，用下面这条；装完会告诉你怎样在当前窗口启动，或之后再注册后台服务。
 
 ```powershell
 & ([scriptblock]::Create((irm https://sintbot.com/install.ps1))) -NoService
 ```
+
+卸载：把上面的命令换成 `service uninstall` 运行，再删除 `%USERPROFILE%\.local\share\sintbot` 文件夹；确定不再需要设置和历史时，把 `%USERPROFILE%\.sbot` 一并删除。
 
 桌面 App 只有 macOS 版。
 

@@ -15,7 +15,7 @@ param([switch]$DryRun, [switch]$NoService)
 function Install-SintBot {
   param([switch]$DryRun, [switch]$NoService)
   $ErrorActionPreference = 'Stop'
-  $Version = '1.5.12'
+  $Version = '1.5.13'
   $NodeVersion = '22.23.5'
   $NodeSha256 = '4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3'
   $MinBuild = 17763
@@ -231,7 +231,7 @@ require(path.join(root, 'src/platform/feishu.js'));
   }
 
   # The background service: it starts now and whenever you sign in, with local
-  # setup (scan with Feishu, or a WeCom or Slack bot) until one is connected.
+  # setup (scan with Feishu, or a Slack bot) until one is connected.
   & $exe service install
   if ($LASTEXITCODE -ne 0) { throw "The background service could not be registered. Run it in a window instead: $quoted start --ui" }
   $url = 'http://127.0.0.1:4600/'

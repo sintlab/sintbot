@@ -2,13 +2,13 @@
 
 English · [简体中文](./zh-CN/install.md)
 
-You need a Mac, Node.js 22 or newer, and projects stored on that Mac; for Windows, see [Windows (preview)](#windows-preview). The setup page installs Codex and Claude Code when they are missing; sign in to one of them, or add an API key, on the console's Models page. This release connects 1–32 project conversations across Slack, Feishu China groups and WeCom chats or groups, binds each conversation to one local project, and runs in the foreground.
+You need a Mac, Node.js 22 or newer, and projects stored on that Mac; for Windows, see [Windows (preview)](#windows-preview). The setup page installs Codex and Claude Code when they are missing; sign in to one of them, or add an API key, on the console's Models page. This release connects 1–32 project conversations across Slack and Feishu China groups, binds each conversation to one local project, and runs in the foreground.
 
 ## Desktop app
 
-On a Mac, [download SintBot for macOS](https://github.com/sint908/sintbot-desktop/releases/latest), drag it to Applications and open it. Node.js is included. Choose a project, then connect Slack, scan with Feishu, scan with WeCom to create a bot, or start locally. Closing the window keeps the service running. Quitting SintBot stops it until you next log in or open the app. From app 0.2.0 on macOS 13 and later, SintBot opens when you log in, as a menu bar icon only; turn that off under More in its menu or in System Settings > Login Items. Remove Background Service preserves configuration and history.
+On a Mac, [download SintBot for macOS](https://github.com/sint908/sintbot-desktop/releases/latest), drag it to Applications and open it. Node.js is included. Choose a project, then connect Slack, scan with Feishu, or start locally. Closing the window keeps the service running. Quitting SintBot stops it until you next log in or open the app. From app 0.2.0 on macOS 13 and later, SintBot opens when you log in, as a menu bar icon only; turn that off under More in its menu or in System Settings > Login Items. Remove Background Service preserves configuration and history.
 
-For Slack, follow the [Slack connection and usage guide](./platforms/slack.md). For WeCom, follow the separate [connection and usage guide](./platforms/wecom.md).
+For Slack, follow the [Slack connection and usage guide](./platforms/slack.md).
 
 ## Windows (preview)
 
@@ -20,7 +20,7 @@ You can also run the line below in PowerShell. When the PC has no Node.js 22, th
 irm https://sintbot.com/install.ps1 | iex
 ```
 
-The installer installs SintBot into `%USERPROFILE%\.local\share\sintbot` and verifies it. It then registers a background task that starts SintBot now and whenever you sign in, without a window, and opens local setup in the browser at `http://127.0.0.1:4600`. From there it works as on macOS: scan with Feishu, or connect a WeCom bot or a Slack app (see section 2). A missing Codex or Claude Code is installed for you, as on macOS; also install [Git for Windows](https://git-scm.com/download/win) so that Claude Code has its Bash tool.
+The installer installs SintBot into `%USERPROFILE%\.local\share\sintbot` and verifies it. It then registers a background task that starts SintBot now and whenever you sign in, without a window, and opens local setup in the browser at `http://127.0.0.1:4600`. From there it works as on macOS: scan with Feishu, or connect a Slack app (see section 2). A missing Codex or Claude Code is installed for you, as on macOS; also install [Git for Windows](https://git-scm.com/download/win) so that Claude Code has its Bash tool.
 
 Projects go under `D:\Projects` when the PC has a D: drive, otherwise `%USERPROFILE%\Projects`; setup also lets you choose an existing folder. Settings, history and logs are in `%USERPROFILE%\.sbot`. Keep the PC on and signed in: SintBot starts when you sign in to Windows and stops when you sign out or shut down; locking the screen does not stop it.
 
@@ -72,7 +72,7 @@ Click **Connect Slack**, then send the bot any message in Slack: a direct messag
 
 You need permission to install apps in the workspace; a free workspace you create yourself works. Both tokens are stored in clear text in `~/.sbot/config.json` (file 0600, directory 0700). In Slack, commands start with `!` (`!status`, `!stop`, `!new`), because Slack keeps `/` for itself. The [Slack guide](./platforms/slack.md) has every step, everyday use and troubleshooting.
 
-To add Slack to an installation you already use, open **Settings → Slack** in the console; existing connections, projects and history are kept.
+To add Slack to an installation that started with a local conversation, open **Settings → Slack** in the console; projects and history are kept.
 
 ### Feishu
 
@@ -90,7 +90,7 @@ If you have no company or team account, or just want to try it first, the setup 
 
 A conversation here runs through the same flow as a Feishu group: messages are registered, a task whose outcome is unknown is held for confirmation instead of being run again, and the commands listed by `/help` work. Unlike a group, the answer appears once the turn ends (the page shows a timer and Stop while it works), images and files are not supported yet, and there are no group message tools.
 
-To add Slack or WeCom later, use Settings in the console (see [Connect Slack](#connect-slack) and [Connect WeCom](#connect-wecom)). To connect Feishu later, open Settings → Feishu in the console, choose a project folder, or leave it empty and SintBot creates one named after the new group, select "Scan to connect Feishu" and confirm in Feishu on your phone. SintBot keeps running: it creates the app and a project group, first backs up the configuration under `config-backups/` in the data directory, and connects. Your conversations, transcripts and settings are kept, and the new group uses the model your conversation already uses.
+To add Slack later, use Settings in the console (see [Connect Slack](#connect-slack)). To connect Feishu later, open Settings → Feishu in the console, choose a project folder, or leave it empty and SintBot creates one named after the new group, select "Scan to connect Feishu" and confirm in Feishu on your phone. SintBot keeps running: it creates the app and a project group, first backs up the configuration under `config-backups/` in the data directory, and connects. Your conversations, transcripts and settings are kept, and the new group uses the model your conversation already uses.
 
 With the service stopped, the terminal does the same:
 
@@ -123,7 +123,7 @@ After setup, every start uses the same command; with the configuration in its de
 "$HOME/.local/share/sintbot/bin/sintbot" start --ui
 ```
 
-This checks the configuration and runners, connects the configured chat platforms (Slack, Feishu, WeCom) and opens the local console. Keep the terminal open. If you used `--config` or `--data-dir`, pass the same flags on every start. A passing preflight does not prove that a chat platform accepts the credentials or delivers messages.
+This checks the configuration and runners, connects the configured chat platforms (Slack, Feishu) and opens the local console. Keep the terminal open. If you used `--config` or `--data-dir`, pass the same flags on every start. A passing preflight does not prove that a chat platform accepts the credentials or delivers messages.
 
 ## 4. Manual setup (alternative)
 
@@ -221,7 +221,7 @@ In a Feishu group, any text message is a task. Replies arrive in a card that app
 
 Send a command as a message of its own; except for `/issue` and `/model`, do not add other text after it. If the Feishu app also subscribes to the message-recall event (scan setup subscribes to it; add it on the manual path too), recalling your own message cancels it: a queued message is dropped, and the running task stops if that message alone started it; recalling a follow-up handed to either runner cancels the whole task, including accepted input not yet read.
 
-In Slack, commands start with `!` instead of `/`: `!status`, `!stop`, `!skip`, `!new`, `!model` and `!help`; in a channel, @mention the bot with the command. Instead of a card, a running task has a progress message where the answer will go, showing what it is doing, and the answer ends with a grey line giving the time taken, usage and model. See Everyday use in the [Slack guide](./platforms/slack.md). In WeCom, @mention the bot in a group for every task and command; see the [WeCom guide](./platforms/wecom.md).
+In Slack, commands start with `!` instead of `/`: `!status`, `!stop`, `!skip`, `!new`, `!model` and `!help`; in a channel, @mention the bot with the command. Instead of a card, a running task has a progress message where the answer will go, showing what it is doing, and the answer ends with a grey line giving the time taken, usage and model. See Everyday use in the [Slack guide](./platforms/slack.md).
 
 Busy follow-ups default on for both Codex and Claude Code. Set `steer: false` to queue them instead; an explicit `steer` value overrides the legacy Codex setting. Claude Code must advertise the required input capabilities, otherwise messages stay queued. Reading can wait until a long-running tool finishes. The reply card follows confirmed reading, and continuation answers are combined into one final reply. If a turn returns a model error or no result, only that group is asked to resend; there is no automatic retry. If a group's last result cannot be confirmed, such as a reply whose delivery is unknown, only that group is paused and answers new messages with a short notice; other groups keep working. Nothing is replayed or retried. When Claude Code, or Codex in a group with busy follow-ups off, reports an error before it starts on a message, such as a reached usage limit, the group is not paused: the message is closed as not handled and the group is told why. In a Codex group with busy follow-ups on, a Codex program that exits before it starts on a message is closed the same way, and a failure it reports once the turn has begun (a reached usage limit, an expired sign-in, a network failure) ends the turn with one notice, together with any follow-up merged into it. A single task cut off when the service exits on an unexpected error is reported once in its conversation after the restart and is not redone; the group is not paused.
 
@@ -267,7 +267,7 @@ The time is a five-field cron expression, an alias such as `@daily`, a shorthand
 - **Missed runs are not made up for.** If the service was not running at the time, or reaches it more than two minutes late, that run is shown as missed. A run is also skipped, and shown as such, while its conversation is paused or the service is upgrading; a Model task is skipped too while the conversation is held for a person or already has two messages waiting.
 - **Clock changes.** When clocks go back, a time that occurs twice fires once. When they go forward, a time that does not exist that day does not fire.
 - **Where it is kept.** Tasks and the run record are in `schedules/` in the data directory, not in the configuration file. If these files cannot be read, scheduled tasks stay off and everything else keeps working; the service log says why.
-- **Limits.** 20 tasks per conversation; a name up to 60 characters; text up to 4,000 characters. WeCom conversations do not have scheduled tasks yet.
+- **Limits.** 20 tasks per conversation; a name up to 60 characters; text up to 4,000 characters.
 
 ## Stop and restart
 
@@ -304,7 +304,3 @@ To go back to one, stop the service first, then run the command below with a ver
 ## Connect Slack
 
 Choose Slack on the first-launch setup page, or add it from Settings in an existing console. Follow the [Slack connection guide](./platforms/slack.md) to create the app, paste the two tokens, bind a conversation and send the first task.
-
-## Connect WeCom
-
-Choose WeCom on the first-launch setup page and click **Scan to create bot**; an existing installation uses **Settings → Add WeCom** in the console. Then, within 10 minutes, send the bot one message in WeCom: directly in a one-to-one chat, or @mention it in a group. See the [WeCom connection guide](./platforms/wecom.md) for the manual option and everyday use.

@@ -21,7 +21,7 @@
 
 ---
 
-SintBot 是跑在你自己 Mac 上的免费开源个人 AI 助理。在飞书、企业微信或 Slack 里交代一句,它就在你的电脑上把事做完:读代码、改代码、做设计、跑脚本,再把结果回到聊天里。一个人用,它是只有你和它的群里的助理;拉进团队的项目群,它是群里谁都能派活的同事。两种用法都是一个群绑一个项目目录,全程在你自己的机器上。
+SintBot 是跑在你自己 Mac 上的免费开源个人 AI 助理。在飞书或 Slack 里交代一句,它就在你的电脑上把事做完:读代码、改代码、做设计、跑脚本,再把结果回到聊天里。一个人用,它是只有你和它的群里的助理;拉进团队的项目群,它是群里谁都能派活的同事。两种用法都是一个群绑一个项目目录,全程在你自己的机器上。
 
 SintBot 通过 **Claude Code** 或 **Codex** 执行项目任务，接入工具、MCP、skills 和项目说明。执行器与模型按群选择：Claude Code 可使用 Claude，也可接 GLM、MiniMax、DeepSeek 等兼容服务；Codex 对应 GPT 模型。
 
@@ -29,12 +29,12 @@ SintBot 免费开源，按 [PolyForm Shield 1.0.0 许可](./LICENSE) 分发。
 
 ## 怎么跑
 
-<p align="center"><img src="https://raw.githubusercontent.com/sintlab/sintbot/main/docs/assets/how-it-works-zh.svg" alt="群(飞书、Slack 或企业微信)→ 你机器上的 SintBot → 项目目录里的 Claude Code 或 Codex → 这个群选的模型;进度与结果回到群里" width="880"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sintlab/sintbot/main/docs/assets/how-it-works-zh.svg" alt="群(飞书或 Slack)→ 你机器上的 SintBot → 项目目录里的 Claude Code 或 Codex → 这个群选的模型;进度与结果回到群里" width="880"></p>
 
 - **一群一项目。** 每个群各有自己的项目目录、会话、排队、权限和定时任务。
 - **同一套 agent,任意大脑。** 群里发 `/model` 点选后端、型号和思考深度。换型号或调深度接着当前对话；换后端会开新对话，项目文件及 `CLAUDE.md`、`AGENTS.md` 中的共享记录可以延续，重要决定先写进项目。
 - **数据留在本机。** 项目、会话、记忆、日志都在你自己的硬盘上,不经过任何 SintBot 服务器。提示词和模型读到的代码照常发给你选的模型服务商。
-- **不要公网 IP。** 每个平台都是机器主动往外连的长连接(Slack 用 Socket Mode)。一个守护进程可以同时接飞书、Slack、企业微信。
+- **不要公网 IP。** 每个平台都是机器主动往外连的长连接(Slack 用 Socket Mode)。
 
 ## 快速开始
 
@@ -48,7 +48,7 @@ curl -fsSL https://sintbot.com/install.sh | bash
 
 脚本会检查环境、安装 SintBot 并验证结果，不用 `sudo`。也可以先读 [install.sh](./install.sh)。安装本身不登录模型账号、不连接群，也不启动服务。
 
-**2. 接入群和项目。** App 会打开本机接入页（用终端的话运行 `sintbot start --ui`）；填项目名、选聊天平台。飞书：用企业/团队身份扫码，它会创建应用、项目目录和群。企业微信：扫码创建机器人，再给它发一句话。Slack：用已经填好的链接创建应用，粘贴两枚令牌，再给机器人发一句话。接入完成后写好配置并直接启动。终端里也可以用 `sintbot connect`。参数、手动路径和启动步骤见[安装指南](https://sintbot.com/zh/guide/install/)。
+**2. 接入群和项目。** App 会打开本机接入页（用终端的话运行 `sintbot start --ui`）；填项目名、选聊天平台。飞书：用企业/团队身份扫码，它会创建应用、项目目录和群。Slack：用已经填好的链接创建应用，粘贴两枚令牌，再给机器人发一句话。接入完成后写好配置并直接启动。终端里也可以用 `sintbot connect`。参数、手动路径和启动步骤见[安装指南](https://sintbot.com/zh/guide/install/)。
 
 想让本机 AI 助手帮忙安装并完成首次使用？先看 [AI 安装与首次使用说明](./docs/zh-CN/AI-ASSISTED-INSTALL.md)。
 
@@ -60,7 +60,7 @@ curl -fsSL https://sintbot.com/install.sh | bash
 
 飞书只允许企业或团队身份创建应用，个人身份的飞书账号要先建一个团队，免费。
 
-企业微信和 Slack 上用法相同：直接和机器人私聊，或者在群、频道里 @它；Slack 工作区可以自己免费建一个。当前安装包能接入哪些平台，见[安装指南](./docs/zh-CN/install.md)；Slack 的步骤见 [Slack 接入指南](./docs/zh-CN/platforms/slack.md)。
+Slack 上用法相同：直接和机器人私聊，或者在群、频道里 @它；Slack 工作区可以自己免费建一个。当前安装包能接入哪些平台，见[安装指南](./docs/zh-CN/install.md)；Slack 的步骤见 [Slack 接入指南](./docs/zh-CN/platforms/slack.md)。
 
 ### 选模型：不绑定单一服务商
 
@@ -83,7 +83,7 @@ curl -fsSL https://sintbot.com/install.sh | bash
 
 | 方面 | 说明 |
 |---|---|
-| **群里** | 在飞书、Slack 或企业微信里发任务、参考图和文件，查看进度，在同一个项目群里接收结果。 |
+| **群里** | 在飞书或 Slack 里发任务、参考图和文件，查看进度，在同一个项目群里接收结果。 |
 | **命令** | 在群里查看状态、切换模型、停止任务或开启新对话，使用方式见[使用说明](https://sintbot.com/zh/guide/usage/)。 |
 | **权限** | 按群选择只读、开发或全信任权限，配置允许的工具。消息发出前遮盖密钥，个人信息的处理方式按群设置。 |
 | **定时任务** | cron、`daily` 这类别名，或直接写“每天 09:00”。到点可以叫醒 agent、只发提醒，或只跑一个脚本，支持一次性和周期任务。 |
@@ -134,7 +134,7 @@ curl -fsSL https://sintbot.com/install.sh | bash
 <details>
 <summary><b>需要服务器或公网 IP 吗?</b></summary>
 
-不需要。它跑在一台你一直开着的电脑上(Mac 是验证过的环境),只向外连接:飞书用 WebSocket 长连接,Slack 用 Socket Mode,企业微信用长连接。控制台默认只在本机,除非你自己选择开放。
+不需要。它跑在一台你一直开着的电脑上(Mac 是验证过的环境),只向外连接:飞书用 WebSocket 长连接,Slack 用 Socket Mode。控制台默认只在本机,除非你自己选择开放。
 </details>
 
 <details>

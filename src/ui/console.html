@@ -2036,7 +2036,7 @@ async function restartServiceNow(ask){
 async function useSystemProxy(){
   const v=S&&S.proxyView;if(!v||!v.apply)return;
   const manual=v.restart==='manual';
-  if(!await askConfirm('把网络代理设为 '+v.shown+(manual?' ？\n\n保存后要在启动它的终端里停止并重新启动才生效。':' 并重启服务？\n\n飞书、企业微信、国产模型和本机地址仍然直连。各群会离线几秒；有任务在进行时只保存，等任务结束后再重启。'),{ok:'使用'}))return;
+  if(!await askConfirm('把网络代理设为 '+v.shown+(manual?' ？\n\n保存后要在启动它的终端里停止并重新启动才生效。':' 并重启服务？\n\n飞书、国产模型和本机地址仍然直连。各群会离线几秒；有任务在进行时只保存，等任务结束后再重启。'),{ok:'使用'}))return;
   try{S=await api('/api/proxy','POST',{enabled:true,http:v.url});}catch(e){toast(e.message,'err');return;}
   const now=S.proxyView;
   if(now&&now.pending&&now.restart==='ready'&&await restartServiceNow(false))return;
@@ -2117,7 +2117,7 @@ function startCardHtml(){
   }
   return `<div class="card" id="ovStart"><div class="lbl">开始使用</div>
     ${step(anyModel,'配好模型',anyModel?'换模型、加模型在「模型 · 库」':'还没有能用的模型：在「模型 · 库」里添加、测试','providers','去「模型 · 库」')}
-    ${step(anyPlat,'接聊天平台','飞书、Slack、企业微信：「设置」里每个平台都有分步指南','settings','去「设置」')}
+    ${step(anyPlat,'接聊天平台','飞书、Slack：「设置」里每个平台都有分步指南','settings','去「设置」')}
     ${step(anyGroup,'绑一个群','把群绑到项目目录，一个群一个项目','groups','去「群 · 项目」')}
     ${step(false,'在群里 @ 机器人说一句话','不接平台也能先在「试跑」里跑一轮',null,'')}
     ${sm&&!anyPlat?`<div class="hint" style="margin-top:8px">${sm.supervised?'服务现在只开着控制台：接好平台并保存后，它会自动重启并连上（约 15 秒）。':'服务现在只开着控制台：接好平台后，在终端里按 Ctrl-C，再运行 sintbot start --ui 连上。'}</div>`:''}
@@ -5277,7 +5277,7 @@ function renderSettings(){
   const platCards={feishu:()=>fxFeishuCard(fe),wecom:()=>fxWecomAttachCard(),slack:()=>fxSlackAttachCard()};
   $('#settings').innerHTML=`<div class="stoc" id="setToc" role="navigation" aria-label="本页内容"></div><div class="grid cols2 stagger">
     ${S.runtimeCapabilities?pfOrder(langOf()).map(p=>platCards[p]()).join('\n    '):fxFeishuCard(fe)}
-    ${fxFeishuAccessCard(fe)}
+    ${!S.runtimeCapabilities||pfShown().includes('feishu')?fxFeishuAccessCard(fe):''}
     ${generalCard}
     ${!S.runtimeCapabilities?fxSlackCard(S.slack||null)+fxWecomCard(S.wecom||null):''}
     ${aboutCard}
@@ -5360,7 +5360,7 @@ function renderSettings(){
   drawAdmins();
   const ps=$('#fPubSave');if(ps)ps.onclick=async()=>{try{S=await api('/api/ui/public-url','POST',{publicUrl:$('#fPublicUrl').value});toast('公网地址已保存','ok');renderAll();}catch(e){toast(e.message,'err');}};
   const pc=$('#fPubCopy');if(pc)pc.onclick=async()=>{try{await navigator.clipboard.writeText(pc.dataset.uri);toast('已复制重定向 URL','ok');}catch{toast('复制失败，手动选中后复制','err');}};
-  $('#fAdminOrg').onclick=async()=>{const btn=$('#fAdminOrg'),pick=$('#fAdminPick');
+  const fo=$('#fAdminOrg');if(fo)fo.onclick=async()=>{const btn=$('#fAdminOrg'),pick=$('#fAdminPick');
     if(pick.dataset.open==='1'){pick.innerHTML='';pick.dataset.open='';btn.innerHTML=IC.plus;btn.title='从通讯录添加';btn.setAttribute('aria-label','从通讯录添加');btn.setAttribute('aria-expanded','false');return;} // 再点=收起
     btn.disabled=true;btn.innerHTML='<span class="spin"></span>';
     try{const r=await api('/api/feishu/org-users');const users=r.users||[];
@@ -5431,8 +5431,13 @@ function pfOn(p){
   return !!(S.platforms&&S.platforms[p]);
 }
 // 三张平台卡的先后(1.4.39):接上了的排前;同一档里英文界面 Slack 打头(Slack、飞书、企业微信),中文界面飞书打头(飞书、企业微信、Slack)
+// 设置页出哪些平台卡:接上了的都出,别的不出;一个都没接时出飞书和 Slack。服务放开(S.offerAllPlatforms)时三张都出
+function pfShown(){
+  const all=['feishu','wecom','slack'];if(S.offerAllPlatforms)return all;
+  const on=all.filter(p=>pfOn(p));return on.length?on:['feishu','slack'];
+}
 function pfOrder(lang){
-  const base=lang==='en'?['slack','feishu','wecom']:['feishu','wecom','slack'];
+  const shown=pfShown(),base=(lang==='en'?['slack','feishu','wecom']:['feishu','wecom','slack']).filter(p=>shown.includes(p));
   return base.filter(p=>pfOn(p)).concat(base.filter(p=>!pfOn(p)));
 }
 function pfFacts(p){
@@ -5571,7 +5576,7 @@ function saNetHint(){return SA.proxy&&SA.proxy.service?'连不上 Slack。服务
 // proxy wins over the saved one); `saved` is the configuration's. When the service got its proxy from
 // the terminal it was started in and nothing is saved, offer to save it (a later start by the system or
 // the desktop app would go without it), and say plainly that it is the whole service's proxy.
-const SA_PROXY_SCOPE='它会成为 SintBot 服务的网络代理，不只给 Slack 用：其他聊天平台和执行器也经它上网（飞书、企业微信和本机地址直连），以后由系统或桌面 App 启动服务时也用它。';
+const SA_PROXY_SCOPE='它会成为 SintBot 服务的网络代理，不只给 Slack 用：其他聊天平台和执行器也经它上网（飞书和本机地址直连），以后由系统或桌面 App 启动服务时也用它。';
 function saNetPaint(){const box=$('#saNet');if(!box)return;const px=SA.proxy;const mono=v=>`<span class="mono" data-i18n-skip>${esc(v)}</span>`;
  if(!px||(!px.service&&!px.saved)){box.innerHTML='';return;}
  if(px.offer){box.innerHTML=`<label class="sa-check"><input type="checkbox" id="saSaveProxy"${SA.saveProxy===false?'':' checked'}><span><span>把服务正在用的代理一起保存：</span>${mono(px.service)}<span class="hint">${SA_PROXY_SCOPE}</span></span></label>`;
@@ -6411,7 +6416,7 @@ const I18N_EN=[
   ["配置里保存的代理", "The proxy saved in the configuration"],
   ["服务现在用不上（只支持 http:// 代理），连接 Slack 时直连。", "cannot be used by the service (only http:// proxies work), so it reaches Slack directly."],
   ["把服务正在用的代理一起保存：", "Also save the proxy the service is using now:"],
-  ["它会成为 SintBot 服务的网络代理，不只给 Slack 用：其他聊天平台和执行器也经它上网（飞书、企业微信和本机地址直连），以后由系统或桌面 App 启动服务时也用它。","It becomes the SintBot service’s network proxy, not only for Slack: other chat platforms and the executors also go through it (Feishu, WeCom and local addresses go direct), including when the system or the desktop app starts the service later."],
+  ["它会成为 SintBot 服务的网络代理，不只给 Slack 用：其他聊天平台和执行器也经它上网（飞书和本机地址直连），以后由系统或桌面 App 启动服务时也用它。","It becomes the SintBot service’s network proxy, not only for Slack: other chat platforms and the executors also go through it (Feishu and local addresses go direct), including when the system or the desktop app starts the service later."],
   ["连不上 Slack。服务在经代理连接，检查代理软件是否在运行、地址和端口有没有变。","Could not reach Slack. The service connects through a proxy: check that the proxy app is running and its address and port haven't changed."],
   ["连不上 Slack。这台 Mac 要经代理才能访问 Slack 时，服务也得用代理启动：在「通用设置 → 机器人与网络」填好网络代理，重启服务后再添加。","Could not reach Slack. If this Mac needs a proxy to reach Slack, the service must start with one: set Network proxy under General → Bot & network, restart the service, then add Slack again."],
   ["已创建群项目，但机器人看不到这个私聊，使用指引发不出去。只能绑定和机器人本身的私聊：在 Slack 里打开机器人、给它发一句话，再绑定那个私聊。", "Group project created, but the bot cannot see this direct message, so the usage guide could not be posted. Only a direct message with the bot itself can be bound: open the bot in Slack, send it a message, then bind that conversation."],
@@ -6707,7 +6712,7 @@ const I18N_EN=[
   ["登录 Claude 或 ChatGPT 账号，或填一个 API Key（国产模型官方 Key 或兼容 Anthropic 接口的服务），添加后群里就能开始干活","Sign in with a Claude or ChatGPT account, or enter an API key (a model provider's own key or an Anthropic-compatible service). Once added, the bot can start working in your chat."],
   ["去「模型 · 库」","Open Models"],
   ["接聊天平台","Connect a chat platform"],
-  ["飞书、Slack、企业微信：「设置」里每个平台都有分步指南","Slack, Feishu or WeCom: each has a step-by-step guide under Settings"],
+  ["飞书、Slack：「设置」里每个平台都有分步指南","Slack or Feishu: each has a step-by-step guide under Settings"],
   ["去「设置」","Open Settings"],
   ["绑一个群","Bind a group"],
   ["把群绑到项目目录，一个群一个项目","Bind a group to a project folder, one project per group"],
@@ -8177,7 +8182,7 @@ const I18N_EN=[
 ];
 const I18N_EN_RX=[
   [/^服务 v(\S+) → v(\S+)$/,"Service v$1 → v$2"],
-  [/^把网络代理设为 (.+) 并重启服务？\n\n飞书、企业微信、国产模型和本机地址仍然直连。各群会离线几秒；有任务在进行时只保存，等任务结束后再重启。$/,'Set the network proxy to $1 and restart the service?\n\nFeishu, WeCom, model endpoints in China and local addresses still go direct. Every conversation goes offline for a few seconds; while a task is running the proxy is only saved, restart once it ends.'],
+  [/^把网络代理设为 (.+) 并重启服务？\n\n飞书、国产模型和本机地址仍然直连。各群会离线几秒；有任务在进行时只保存，等任务结束后再重启。$/,'Set the network proxy to $1 and restart the service?\n\nFeishu, model endpoints in China and local addresses still go direct. Every conversation goes offline for a few seconds; while a task is running the proxy is only saved, restart once it ends.'],
   [/^把网络代理设为 (.+) ？\n\n保存后要在启动它的终端里停止并重新启动才生效。$/,'Set the network proxy to $1?\n\nIt takes effect after you stop the service in the terminal that started it and start it again.'],
   [/^移除群项目「(.+)」？\nSintBot 不再处理这个群的消息；群本身和项目目录里的文件都保留，之后可以重新添加。(\n这个群上一个任务结果不明，它的记录会归档保留，不会重发。)?$/,(m,n,h)=>'Remove the group project "'+n+'"?\nSintBot stops handling this group\'s messages; the group itself and the files in its project folder stay, and you can add it again later.'+(h?"\nThe outcome of this group's last task is unknown; its records are archived and never resent.":'')],
   [/^已移除群项目「(.+)」$/,'Removed the group project "$1"'],

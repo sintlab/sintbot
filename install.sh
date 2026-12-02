@@ -2,7 +2,7 @@
 # The function is parsed in full before installation starts, including when piped.
 sintbot_install() (
   set -eu
-  version=1.5.12
+  version=1.5.13
   prefix="${SINTBOT_INSTALL_DIR:-$HOME/.local/share/sintbot}"
   fail() { printf 'SintBot: %s\n' "$*" >&2; exit 1; }
   case "${1:-}" in
@@ -33,6 +33,6 @@ NODE
   [ "$("$prefix/bin/sintbot" --version)" = "$version" ] || fail 'Executable verification failed.'
   printf '\nInstalled and verified SintBot %s.\n' "$version"
   printf 'Connect your project in Slack: https://sintbot.com/guide/install/#slack\n'
-  printf 'Feishu and WeCom are also supported: https://sintbot.com/guide/install/#feishu and https://sintbot.com/guide/install/#wecom\n'
+  printf 'Feishu is also supported: https://sintbot.com/guide/install/#feishu\n'
 )
 sintbot_install "$@"

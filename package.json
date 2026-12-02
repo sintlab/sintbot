@@ -1,8 +1,8 @@
 {
   "name": "sintbot",
-  "version": "1.5.12",
+  "version": "1.5.13",
   "private": false,
-  "description": "A free, open-source personal AI agent on your Mac: local conversations, Slack, Feishu groups and WeCom chats with Codex or Claude Code.",
+  "description": "A free, open-source personal AI agent on your Mac: local conversations, Slack and Feishu groups with Codex or Claude Code.",
   "bin": {
     "sbot": "bin/sintbot-v2.js",
     "sintbot": "bin/sintbot-v2.js"
@@ -26,12 +26,10 @@
     "docs/AI-ASSISTED-INSTALL.md",
     "docs/install.md",
     "docs/platforms/slack.md",
-    "docs/platforms/wecom.md",
     "docs/slack-app-manifest.yaml",
     "docs/zh-CN/AI-ASSISTED-INSTALL.md",
     "docs/zh-CN/install.md",
     "docs/zh-CN/platforms/slack.md",
-    "docs/zh-CN/platforms/wecom.md",
     "install.sh",
     "install.ps1",
     "src/agent/claudeagents.js",
@@ -217,7 +215,6 @@
     "agent",
     "open-source",
     "slack",
-    "wecom",
     "macos",
     "ai-agent"
   ],

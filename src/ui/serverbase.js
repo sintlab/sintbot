@@ -1058,6 +1058,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
 
       feishu,
       wecom,
+      offerAllPlatforms: process.env.SINTBOT_PLATFORMS === 'all', // Settings shows the connected platforms' cards; this shows all three
       slack,
       platforms: platformsConfigured(raw), // 双平台并存:哪些平台配齐了凭据(env: 引用按已配算)—— 弹窗要不要显示平台切换 · 概览连接行 · 群卡徽标都看它
       agent: {

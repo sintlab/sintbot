@@ -40,7 +40,7 @@ async function startService(rest) {
   const setupConfig = path.resolve(values.config || process.env.SBOT_CONFIG || path.join(installationStateDir(values['data-dir']), 'config.json'))
   if (!fs.existsSync(setupConfig)) {
     if (preflightOnly || values.ui !== true) {
-      throw new Error('No configuration yet. Run `sintbot start --ui` and connect Feishu, WeCom or Slack in the browser (or `sintbot connect` in the terminal)')
+      throw new Error('No configuration yet. Run `sintbot start --ui` and connect Feishu or Slack in the browser (or `sintbot connect` in the terminal)')
     }
     const chosen = await runSetupMode({ configFile: setupConfig, dataDir: values['data-dir'],
       host: values['ui-host'] || '127.0.0.1', port: Number(values['ui-port'] || 4600),
@@ -92,7 +92,7 @@ async function runSetupMode({ configFile, dataDir, host, port, open }) {
   await setup.listen()
   if (process.env.SINTBOT_SETUP_NO_INSTALL !== '1') installer.ensure()
   const url = `http://${host === '::1' ? '[::1]' : host}:${port}/`
-  process.stderr.write(`SintBot is not set up yet. Open ${url} to connect Feishu, WeCom or Slack, or to start with a conversation on this Mac.\n`)
+  process.stderr.write(`SintBot is not set up yet. Open ${url} to connect Feishu or Slack, or to start with a conversation on this Mac.\n`)
   if (open && (process.platform === 'darwin' || process.platform === 'win32')) require('../src/openurl').openInBrowser(url)
   // Ctrl-C: cancel the run (runConnect stops at its next step boundary, writing
   // nothing), wait for it to end, then exit.
@@ -932,14 +932,13 @@ Usage:
   sintbot incident seal --group <oc_…> [--config <absolute path>] [--data-dir <absolute path>] [--reason <text>]
   sintbot config history [--limit <n>] [--data-dir <absolute path>]
   sintbot config restore <version> [--config <absolute path>] [--data-dir <absolute path>]
-  sintbot wecom send-msg|send-file|send-image <text-or-relative-path>
   sintbot slack send-file|send-image <relative-path> | history|thread [count]
   sintbot feishu <action> [arguments…] [--chat <oc_…>] [--config <path>]
   sintbot version
   sintbot help
 
-Supports Feishu, WeCom and Slack conversations using Codex or Claude Code. Start runs in the foreground.
-start --ui with no configuration opens local setup: scan with Feishu, enter WeCom bot credentials or paste a Slack app's two tokens; the service starts once setup has written and
+Supports Feishu and Slack conversations using Codex or Claude Code. Start runs in the foreground.
+start --ui with no configuration opens local setup: scan with Feishu or paste a Slack app's two tokens; the service starts once setup has written and
 initialized the configuration.
 connect scans a Feishu QR code to create the app, then creates a group (or binds --chat), the project
 folder under ~/Projects, the configuration and the journals, in that order; a failed check stops before
@@ -953,8 +952,6 @@ history · reply · edit · recall · download · react); sintbot feishu --help 
 A conversation in the console needs no Feishu: the setup page offers it, and the console's Chat page adds more.
 connect --attach adds Feishu to such an installation later: stop the service, run it, start again; the
 conversations, their journals and the configuration stay, and a backup of the configuration is kept.
-WeCom can also be added from console Settings without replacing existing Feishu groups.
-wecom sends messages and project files through the running service, from its own group task context.
 slack shares project files and reads recent messages of a Slack channel, thread or direct message through the
 running service, from that conversation's own task context.
 Scheduled tasks are managed in the console; they are kept in the data directory, fire at most once and are

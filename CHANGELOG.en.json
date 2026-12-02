@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.5.13",
+    "date": "2026-12-02",
+    "name": "A tidier setup page and Settings",
+    "items": [
+      {
+        "t": "A tidier setup page",
+        "d": "First-time setup offers Slack, Feishu and a local conversation."
+      },
+      {
+        "t": "Settings shows the platform you connected",
+        "d": "Console Settings lists a card only for each chat platform that is connected; with none connected it lists Slack and Feishu. Administrators and console sign-in appears only together with the Feishu card."
+      }
+    ]
+  },
+  {
     "version": "1.5.12",
     "date": "2026-12-02",
     "name": "Windows installs without Node.js first; a missing agent is installed again",
@@ -44,7 +59,7 @@
     "items": [
       {
         "t": "Windows (preview)",
-        "d": "Runs on Windows 10 version 1809 or later and Windows 11 (x64) with Node.js 22. One PowerShell command installs it without administrator rights, keeps it running in the background, starts it when you sign in and opens setup in the browser: scan with Feishu, or connect WeCom or Slack, as on macOS. SintBot installs Codex and Claude Code itself. The desktop app is still macOS only."
+        "d": "Runs on Windows 10 version 1809 or later and Windows 11 (x64) with Node.js 22. One PowerShell command installs it without administrator rights, keeps it running in the background, starts it when you sign in and opens setup in the browser: scan with Feishu, or connect Slack, as on macOS. SintBot installs Codex and Claude Code itself. The desktop app is still macOS only."
       },
       {
         "t": "Slack shows a task the way Feishu does",
@@ -244,7 +259,7 @@
     "items": [
       {
         "t": "A network proxy at setup",
-        "d": "On a Mac set to Chinese, the setup pages for Feishu, WeCom, Slack and local chat have a Network proxy line, prefilled with the proxy your terminal or the system is using. You can change it or clear it. Without a proxy, each Codex turn could wait a minute or two before it started."
+        "d": "On a Mac set to Chinese, the setup pages for Feishu, Slack and local chat have a Network proxy line, prefilled with the proxy your terminal or the system is using. You can change it or clear it. Without a proxy, each Codex turn could wait a minute or two before it started."
       },
       {
         "t": "Add the proxy to an existing installation",
@@ -563,7 +578,7 @@
       },
       {
         "t": "A tidier console",
-        "d": "On the settings page, the Feishu, WeCom and Slack cards fold to one row by default (icon, name, status dot and a short summary); open one for the details, and its dot turns red when the connection fails. The interface language moves from the sidebar to a new Interface card at the top of the settings page. Version history is no longer kept in the console: Release notes → at the bottom of the Software updates card, the version badge next to the brand and the upgrade announcement in groups all link to that version's section of the release notes on the website. Chinese text left on the English interface is now in English."
+        "d": "On the settings page, the platform cards fold to one row by default (icon, name, status dot and a short summary); open one for the details, and its dot turns red when the connection fails. The interface language moves from the sidebar to a new Interface card at the top of the settings page. Version history is no longer kept in the console: Release notes → at the bottom of the Software updates card, the version badge next to the brand and the upgrade announcement in groups all link to that version's section of the release notes on the website. Chinese text left on the English interface is now in English."
       },
       {
         "t": "Models chosen per group; adding a model starts with the key",
@@ -579,7 +594,7 @@
       },
       {
         "t": "The installer points to Slack first",
-        "d": "After the one-line install, the closing message links to connecting your project in Slack first, then notes that Feishu and WeCom are supported too, with their links."
+        "d": "After the one-line install, the closing message links to connecting your project in Slack first, then notes that Feishu is supported too, with its link."
       }
     ]
   },
@@ -590,7 +605,7 @@
     "items": [
       {
         "t": "Scheduled tasks",
-        "d": "Create, edit, pause and delete them on a conversation's console card under More settings → Scheduled tasks. There are three kinds: Model (at the time, a line marked [Scheduled] is posted and then handled like an ordinary message), Message (posts the text only) and Script (runs a command in the project folder without the model, and posts one line if it fails or times out). The time can be a cron expression, an alias such as @daily, a shorthand such as 每天 09:00, or one date and time; each task can have its own time zone. Each due time fires at most once; runs missed while the service was down, or reached more than two minutes late, are not made up; failed runs and runs with an unknown result are not retried. In this release tasks are created and changed only in the console, and WeCom conversations do not have them yet."
+        "d": "Create, edit, pause and delete them on a conversation's console card under More settings → Scheduled tasks. There are three kinds: Model (at the time, a line marked [Scheduled] is posted and then handled like an ordinary message), Message (posts the text only) and Script (runs a command in the project folder without the model, and posts one line if it fails or times out). The time can be a cron expression, an alias such as @daily, a shorthand such as 每天 09:00, or one date and time; each task can have its own time zone. Each due time fires at most once; runs missed while the service was down, or reached more than two minutes late, are not made up; failed runs and runs with an unknown result are not retried. In this release tasks are created and changed only in the console."
       },
       {
         "t": "A clean exit on crashes",
@@ -613,11 +628,11 @@
     "items": [
       {
         "t": "A full queue asks you to resend instead of holding the group",
-        "d": "When two messages are already waiting, a new one is not handled: the bot asks you to send it again after the current task, and the running task is not affected. Before, in Feishu, WeCom and direct messages this interrupted the current task and held the whole group. A message that arrives while the current task is wrapping up is also answered with a request to resend."
+        "d": "When two messages are already waiting, a new one is not handled: the bot asks you to send it again after the current task, and the running task is not affected. Before, in Feishu and direct messages this interrupted the current task and held the whole group. A message that arrives while the current task is wrapping up is also answered with a request to resend."
       },
       {
         "t": "Slack speaks English by default",
-        "d": "In Slack, the bot's notices, command replies, status and errors are in English, and the model is asked to answer in English (it still follows a member who writes in another language). Slack conversations that are already connected switch to English after the upgrade; for Chinese, change it on the conversation's console card under More settings → Notice language. Feishu, WeCom and local conversations are unchanged."
+        "d": "In Slack, the bot's notices, command replies, status and errors are in English, and the model is asked to answer in English (it still follows a member who writes in another language). Slack conversations that are already connected switch to English after the upgrade; for Chinese, change it on the conversation's console card under More settings → Notice language. Feishu and local conversations are unchanged."
       },
       {
         "t": "Threads in a Slack channel are handled separately",
@@ -633,7 +648,7 @@
       },
       {
         "t": "Wording for direct messages and one-to-one chats",
-        "d": "Help, status and notices name the kind of conversation: \"this direct message\" or \"this channel\" in Slack. In WeCom a one-to-one chat is no longer called a group, and its project note no longer tells you to mention the bot in a group."
+        "d": "Help, status and notices name the kind of conversation: \"this direct message\" or \"this channel\" in Slack."
       },
       {
         "t": "Console fixes",
@@ -724,38 +739,22 @@
   {
     "version": "1.4.23",
     "date": "2026-11-14",
-    "name": "Smoother WeCom settings",
+    "name": "Tidier settings",
     "items": [
       {
-        "t": "WeCom card in Settings",
-        "d": "The WeCom card now sits below Feishu and matches its layout: connection status, bot name and bound projects up front, with the Bot ID, connection refresh and manual entry under Advanced."
-      },
-      {
-        "t": "Choose the project folder",
-        "d": "When adding WeCom you can browse, pick or create the project folder. A missing folder or credential is flagged at once, and the form is locked while a scan runs."
-      },
-      {
-        "t": "Consistent setup wording",
-        "d": "With WeCom selected, the setup steps, finished message and local-chat note describe scanning to create the bot and sending one message to bind the project."
+        "t": "Settings and setup tidied",
+        "d": "Platform cards match the Feishu card's layout. When adding a platform you can browse, pick or create the project folder. Setup steps and the finished message use consistent wording."
       }
     ]
   },
   {
     "version": "1.4.22",
     "date": "2026-11-14",
-    "name": "Connect WeCom by scanning",
+    "name": "Setup improvements",
     "items": [
       {
-        "t": "Scan to create the WeCom bot",
-        "d": "Choose WeCom during setup, or add it from console Settings, and scan with WeCom on your phone. The bot is created and its credentials are saved on this Mac. You can still enter an existing Bot ID and Secret."
-      },
-      {
-        "t": "Start from any message",
-        "d": "Message the bot directly, or @mention it in a group, to bind the project. A personal organization with only you in it works through direct chat. Existing Feishu projects are kept."
-      },
-      {
-        "t": "Tasks and files in WeCom",
-        "d": "Use Codex or Claude Code, stop tasks, and have the assistant send project files and images back. The reply arrives when a task finishes; unknown send results are not retried automatically."
+        "t": "Setup improvements",
+        "d": "Improved first-time setup and adding a connection from the console. Existing Feishu projects are kept."
       }
     ]
   },

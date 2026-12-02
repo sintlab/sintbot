@@ -12,7 +12,9 @@ Mac 可[下载 SintBot](https://github.com/sint908/sintbot-desktop/releases/late
 
 ## Windows（预览）
 
-SintBot 也能在 Windows 上运行：Windows 10 1809 及以上或 Windows 11，x64，需要 Node.js 22 及以上。先确认 Node.js：在 PowerShell 里运行 `node --version`，显示 v22 或更高即可；没有的话从 [nodejs.org](https://nodejs.org) 下载安装包，或运行 `winget install OpenJS.NodeJS.22`，装完重新打开 PowerShell。然后在 PowerShell 里运行下面这行，不需要管理员权限：
+SintBot 也能在 Windows 上运行：Windows 10 1809 及以上或 Windows 11，x64，不用先装任何东西。[下载安装程序](https://github.com/sintlab/sintbot/releases/download/setup-win-1/SintBot-Setup-x64.exe)（约 24 MB）并双击；Windows 提示「已保护你的电脑」时，点「更多信息」→「仍要运行」。
+
+也可以在 PowerShell 里运行下面这行。电脑上没有 Node.js 22 时，安装器会自己取一份放进 SintBot 的安装目录，不动系统里的 Node.js。一般不需要管理员权限；提示后台服务注册失败时，以管理员身份再运行一次：
 
 ```powershell
 irm https://sintbot.com/install.ps1 | iex

@@ -12,7 +12,9 @@ For Slack, follow the [Slack connection and usage guide](./platforms/slack.md). 
 
 ## Windows (preview)
 
-SintBot also runs on Windows 10 version 1809 or later and Windows 11, on x64, with Node.js 22 or newer. Check Node.js first: `node --version` in PowerShell should print v22 or newer. If it does not, install it from [nodejs.org](https://nodejs.org) or with `winget install OpenJS.NodeJS.22`, then open PowerShell again. In PowerShell, without administrator rights, run:
+SintBot also runs on Windows 10 version 1809 or later and Windows 11, on x64, with nothing to install first. [Download the installer](https://github.com/sintlab/sintbot/releases/download/setup-win-1/SintBot-Setup-x64.exe) (about 24 MB) and double-click it; when Windows shows "Windows protected your PC", choose More info, then Run anyway.
+
+You can also run the line below in PowerShell. When the PC has no Node.js 22, the installer fetches its own copy into the SintBot install folder and leaves the system Node.js alone. Administrator rights are normally not needed; if it reports that the background service could not be registered, run it once more as administrator:
 
 ```powershell
 irm https://sintbot.com/install.ps1 | iex

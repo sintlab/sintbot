@@ -212,15 +212,22 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
   // A conversation still waiting for a model (src/modelpending.js) does not
   // need its executable yet: on a new Mac it may still be installing.
   const waitingForModel = require('../src/modelpending').createModelPending({ configFile: cfg._path }).deferred
+  // An executor SintBot installed itself that is no longer there is installed again before a conversation is refused.
+  const runnerInstall = require('../src/runnerinstall')
+  const healLog = message => process.stderr.write(`C2 multi-group · ${message}\n`)
+  // A preflight only checks: it installs nothing, and passes an executor the start would install again.
+  const ensureRunnable = runnerInstall.createRunnerHeal({ assert: assertRunnerExecutable,
+    present: name => require('../src/setupserver').probeRunners()[name] === true,
+    installer: () => runnerInstall.createRunnerInstaller({ log: healLog }), log: healLog, checkOnly: preflightOnly })
   for (const route of routes) {
     if (adding.has(route.chatId)) {
-      if (!route.paused && !waitingForModel(route.chatId)) assertRunnerExecutable(route.provider, cfg)
+      if (!route.paused && !waitingForModel(route.chatId)) await ensureRunnable(route.provider, cfg)
       continue
     }
     const stat = fs.lstatSync(route.file)
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('C2 group journal is not a real initialized file')
     if (route.paused || waitingForModel(route.chatId)) continue
-    assertRunnerExecutable(route.provider, cfg)
+    await ensureRunnable(route.provider, cfg)
   }
   const capacity = new C2MultiGroupCapacity({ maxConcurrent: cfg.agent.maxConcurrent })
   // Notices the core wrote for receipts the next recovery settles (ABI 40):

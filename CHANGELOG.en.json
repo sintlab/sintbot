@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.5.12",
+    "date": "2026-12-02",
+    "name": "Windows installs without Node.js first; a missing agent is installed again",
+    "items": [
+      {
+        "t": "Windows: no need to install Node.js first",
+        "d": "When the PC has no Node.js 22, the one-line install command fetches its own copy into the SintBot install folder and leaves the system Node.js alone. You can also download the installer from the website and double-click it."
+      },
+      {
+        "t": "A missing agent is installed again",
+        "d": "When the service starts and the Claude Code or Codex it installed is gone, it installs it again and carries on. Before, reinstalling after an uninstall with the old settings left the service exiting again and again. An agent you pointed to yourself is left alone."
+      }
+    ]
+  },
+  {
     "version": "1.5.11",
     "date": "2026-12-02",
     "name": "Upgrades no longer wait on a task that never started; Windows preview refinements",

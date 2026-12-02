@@ -2,8 +2,9 @@
 // Presence for Slack conversations, driven by the service's live activity.
 // The engine already reports each turn's life to the activity recorder for the
 // console (received, started, finished). This wraps that recorder and passes
-// the same three moments to the Slack adapter, which shows ⏳ / ✅ on the
-// person's message and the native "Working…" status in a channel thread.
+// the same three moments to the Slack adapter, which opens and closes the
+// native "Working…" status of a channel thread. No one's message gets a
+// reaction.
 //
 // It is display only: no durable effect, no retry, no influence on admission,
 // delivery or settlement. Every call into the adapter is guarded; a failure
@@ -54,8 +55,9 @@ function withSlackPresence(activity, { getAdapter, log = () => {} } = {}) {
     return activity.finish(value)
   }
   // A follow-up merged into the running turn: once the model has read it
-  // ('landed'), its message gets ⏳ and later the turn's ✅, like the first one.
-  // An only-accepted follow-up shows nothing yet: it may still run on its own.
+  // ('landed'), it belongs to the turn like the first message (its thread's
+  // status, closed with the turn). An only-accepted follow-up counts for
+  // nothing yet: it may still run on its own.
   wrapped.merge = (chatId, parentReceiptId, receiptIds, state) => {
     try {
       if (state === 'landed' && isSlackChatId(chatId) && Array.isArray(receiptIds)) {
@@ -68,8 +70,9 @@ function withSlackPresence(activity, { getAdapter, log = () => {} } = {}) {
     } catch {}
     return activity.merge(chatId, parentReceiptId, receiptIds, state)
   }
-  // A turn whose outcome became unknown: its ⏳ becomes ⚠️, never ✅. The
-  // conversation is closed or held; nothing here says whether to resend.
+  // A turn whose outcome became unknown: its status is closed, as an
+  // unfinished one. The conversation is closed or held; nothing here says
+  // whether to resend.
   wrapped.unknown = value => {
     try {
       if (isSlackChatId(value?.chatId)) {

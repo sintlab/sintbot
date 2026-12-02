@@ -19,6 +19,7 @@ const { createHash } = require('node:crypto')
 const { taskId: receiptIdOf } = require('./core/enginecheckpoint')
 const { runScriptTask, outputTail, DEFAULT_TIMEOUT_MS } = require('./schedulescript')
 const { redact } = require('./core/redact')
+const { killChildTree } = require('./agent/winexec')
 const { chatLang, pick } = require('./chatlang')
 
 const SEND_TIMEOUT_MS = 5000
@@ -251,7 +252,9 @@ function createScheduleFire({ getGroup, getPlatform, route, receiptState, script
       for (const [id, child] of running) {
         if (!child?.pid) continue
         killed++
-        try { process.kill(-child.pid, 'SIGKILL') } catch { try { child.kill('SIGKILL') } catch {} }
+        // POSIX: the script leads its own process group. Windows: its whole tree.
+        if (process.platform === 'win32') killChildTree(child, 'SIGKILL')
+        else try { process.kill(-child.pid, 'SIGKILL') } catch { try { child.kill('SIGKILL') } catch {} }
         log(`scheduled script ${id} stopped with the service`)
       }
       return killed

@@ -4,12 +4,13 @@
 // A force-kill or a seal ends a round without an answer. The durable contract
 // stays as it is: an unknown outcome is never resent, the group is held, and
 // a seal keeps its unsettled source messages out of every later start
-// (incidents/*/incident.json). On Slack, though, the ⏳ on those messages and
-// the 「已排队」 in a queued message's thread would stay forever. At service
-// start, for Slack conversations only, a message a seal left unsettled gets
-// ⚠️ instead of ⏳ (its thread stops showing "Working…") and, once, a short
-// reply that it did not finish; a message of a group still held gets the ⚠️
-// only. The built-in core decides which messages are marked, which get a note
+// (incidents/*/incident.json). On Slack, though, the "Working…" status of
+// those messages' threads and the 「已排队」 in a queued message's thread
+// would stay forever. At service start, for Slack conversations only, a
+// message a seal left unsettled is marked unfinished (its thread stops
+// showing "Working…"; no reaction is added) and gets, once, a short reply
+// that it did not finish; a message of a group still held is only marked.
+// The built-in core decides which messages are marked, which get a note
 // and in which wording, what the record says before and after each attempt
 // and which record entries are kept. This module gathers the facts, reads and
 // writes the record, marks the messages and posts the notes.
@@ -30,9 +31,9 @@ const { leftoverStep } = require('./agent/privatecore')
 
 const FILE = 'slack-leftover.json'
 const NOTE = '这条没有完成，需要的话请重发。'
-const DIRECT_NOTE = '标了 ⚠️ 的消息没有完成，需要的话请重发。'
+const DIRECT_NOTE = '上面有消息没有完成，需要的话请重发。'
 const NOTE_EN = 'This one did not finish. Please send it again if you still need it.'
-const DIRECT_NOTE_EN = 'The messages marked ⚠️ did not finish. Please send them again if you still need them.'
+const DIRECT_NOTE_EN = 'Some messages above did not finish. Please send them again if you still need them.'
 
 // {} when there is no record yet; null when one exists but cannot be read.
 function readNotes(file) {
@@ -114,7 +115,7 @@ async function markSlackLeftovers({ stateDir, cfg, adapter, incidents = [], held
       return null
     }
   }
-  // Held conversations first, in a call of their own: their ⚠️ does not
+  // Held conversations first, in a call of their own: their marks do not
   // depend on anything about the seals.
   if (heldFacts.length) {
     const heldScan = decide({ type: 'scan', now: facts.now, record: notes, held: heldFacts, sealed: [] })

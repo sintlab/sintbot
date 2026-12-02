@@ -242,8 +242,9 @@ function createSlackRecoverySender({ cfg, platform, notes = null } = {}) {
       const response = await adapter.replyOnce({ chatId: receipt.chatId, messageId: receipt.sourceId }, noticeFor(cfg, receipt.chatId, 'slack', receipt.id, notes), { notice: true })
       id = response?.code === 0 ? response.data?.message_id : null
     } catch {}
-    // Display only: a ⏳ left by the interrupted turn becomes ⚠️ beside the
-    // notice. Best effort, never awaited, never part of the receipt outcome.
+    // Display only: a "Working…" status left by the interrupted turn is
+    // closed beside the notice. Best effort, never awaited, never part of the
+    // receipt outcome.
     try { adapter.presence?.unfinished?.(receipt.chatId, [receipt.sourceId]) } catch {}
     return isSlackMessageId(id) ? id : null
   }

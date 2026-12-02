@@ -26,6 +26,8 @@ const { isC2InputRejection, answerC2InputRejection } = require('../src/core/c2in
 const streamFrames = cfg => cfg.feishu?.card?.streaming !== false
 
 async function startService(rest) {
+  // Windows: the service host asks for a graceful stop over its own channel.
+  require('../src/winservicehost').acceptHostStop()
   const { values } = parseArgs({ args: rest, allowPositionals: false,
     options: { config: { type: 'string' }, 'data-dir': { type: 'string' }, ui: { type: 'boolean' },
       'no-open': { type: 'boolean' }, 'ui-port': { type: 'string' },
@@ -91,9 +93,7 @@ async function runSetupMode({ configFile, dataDir, host, port, open }) {
   if (process.env.SINTBOT_SETUP_NO_INSTALL !== '1') installer.ensure()
   const url = `http://${host === '::1' ? '[::1]' : host}:${port}/`
   process.stderr.write(`SintBot is not set up yet. Open ${url} to connect Feishu, WeCom or Slack, or to start with a conversation on this Mac.\n`)
-  if (open && process.platform === 'darwin') {
-    try { require('node:child_process').spawn('open', [url], { stdio: 'ignore', detached: true }).unref() } catch {}
-  }
+  if (open && (process.platform === 'darwin' || process.platform === 'win32')) require('../src/openurl').openInBrowser(url)
   // Ctrl-C: cancel the run (runConnect stops at its next step boundary, writing
   // nothing), wait for it to end, then exit.
   const onSignal = () => {
@@ -325,7 +325,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       } catch (error) { process.stderr.write(`Console · first-use record unavailable: ${error?.message || error}\n`) }
     }
     // The engines report each turn's life to this recorder; for a Slack
-    // conversation the same moments also drive ⏳ / ✅ and the native status.
+    // conversation the same moments also open and close the native status.
     const engineActivity = require('../src/slackpresence').withSlackPresence(activity, {
       getAdapter: () => liveTransport?.platform.get('slack') || null,
       log: message => process.stderr.write(`Slack · ${message}\n`) })
@@ -848,9 +848,9 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
         heldGroups: (started.held || []).map(item => item.chatId),
         log: message => process.stderr.write(`SintBot · ${message}\n`) })
     }
-    // Slack: a round a force-kill or a seal ended without an answer leaves ⏳
-    // (and a queued thread's 「已排队」) on people's messages. Show them it did
-    // not finish, once; display only, nothing runs again.
+    // Slack: a round a force-kill or a seal ended without an answer leaves a
+    // thread's "Working…" status (and a queued thread's 「已排队」) behind.
+    // Close the status and say it did not finish, once; display only, nothing runs again.
     void require('../src/slackleftover').markSlackLeftovers({ stateDir, cfg,
       adapter: liveTransport?.platform.get('slack') || null,
       incidents: incidentQuarantine.incidents || [],
@@ -920,6 +920,7 @@ const HELP = `SintBot macOS project-group candidate
 Usage:
   sintbot init [--config <absolute path>] [--data-dir <absolute path>]
   sintbot start [--config <absolute path>] [--data-dir <absolute path>] [--preflight] [--ui] [--ui-host <address>] [--ui-port <port>] [--no-open]
+  sintbot service install|status|restart|uninstall [--config <path>] [--data-dir <path>] [--dry-run]  (Windows only)
   sintbot connect [--config <absolute path>] [--data-dir <absolute path>] [--workdir <absolute path>] [--name <project>] [--provider codex|claude] [--app-id <cli_…>] [--chat <oc_…>] [--basic] [--attach] [--no-open]
   sintbot incident seal --group <oc_…> [--config <absolute path>] [--data-dir <absolute path>] [--reason <text>]
   sintbot config history [--limit <n>] [--data-dir <absolute path>]
@@ -980,10 +981,14 @@ async function main(argv = process.argv.slice(2)) {
     process.exitCode = outcome === 'done' ? 0 : 1
     return
   }
+  if (sub === 'service' && process.platform === 'win32') {
+    process.exitCode = await require('../src/servicecmd').runServiceCommand(rest, { entry: __filename })
+    return
+  }
   if (!['init', 'start', 'connect', 'incident', 'config', 'feishu', 'wecom', 'slack'].includes(sub)) {
     throw new Error(`${sub} is unavailable in this release; use sintbot help`)
   }
-  if (process.platform !== 'darwin') throw new Error('this release supports macOS only')
+  if (process.platform !== 'darwin' && process.platform !== 'win32') throw new Error('this release supports macOS and Windows only')
   if (sub === 'connect') {
     // Operator-only onboarding; deliberately not an action of the feishu skill,
     // which the agent may run from a group.

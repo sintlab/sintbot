@@ -13,7 +13,7 @@ const { StringDecoder } = require('node:string_decoder')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { IS_WIN, resolveSpawn } = require('./winexec')
+const { resolveSpawn, killChildTree } = require('./winexec')
 const { classifyError } = require('./privatecore') // 服务端拒绝原话 → 账号档(与出错轮同一张判据表,判据由内置核心统一提供)
 
 // `codex login status` output → { loggedIn, mode }. The line typically reads
@@ -66,8 +66,7 @@ function mapRateLimits(result) {
 
 function killTree(child) {
   if (!child || !child.pid) return
-  if (IS_WIN) { try { spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }) } catch {} }
-  else { try { child.kill('SIGKILL') } catch {} }
+  killChildTree(child, 'SIGKILL')
 }
 
 // Generic short-lived `codex app-server` JSON-RPC call: initialize → initialized →

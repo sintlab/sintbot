@@ -17,7 +17,7 @@
 // the output like any other (usually the last line). The agent already has it,
 // and leaving it in keeps the order exactly as Slack shows it without needing
 // the trigger's id here. What is left out: join/leave notices and the bot's own
-// progress message (a plan block), which says nothing about the conversation.
+// progress message, which says nothing about the conversation.
 const { getProxyFetch } = require('./core/proxy')
 const { fmtStamp } = require('./core/time')
 const { parseText } = require('./platform/slack')
@@ -140,8 +140,8 @@ function blockUsers(blocks, ids) {
   }
   walk(blocks)
 }
-// The bot's own progress messages: plan blocks, or the plain-line fallback
-// that keeps the same block id prefix.
+// The bot's own progress messages: recognised by their block id prefix, or
+// by the plan block an earlier version drew.
 const { isProgressMessage } = require('./slackprogress')
 const hasPlan = blocks => Array.isArray(blocks) && blocks.some(block => block && block.type === 'plan')
 const isProgress = m => hasPlan(m.blocks) || isProgressMessage(m)

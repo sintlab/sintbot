@@ -18,7 +18,8 @@ const SIGNED_IN_TTL_MS = 30_000
 
 function claudeSignedIn(callback, { exec = execFile, env = process.env } = {}) {
   try {
-    exec('claude', ['auth', 'status', '--json'], { timeout: 10_000, maxBuffer: 64 * 1024, env }, (error, stdout) => {
+    const { file, spawnArgs } = require('./agent/winexec').runnableCommand('claude', ['auth', 'status', '--json'])
+    exec(file, spawnArgs, { timeout: 10_000, maxBuffer: 64 * 1024, env, windowsHide: true }, (error, stdout) => {
       if (error) return callback(false)
       try { callback(JSON.parse(String(stdout || '{}')).loggedIn === true) } catch { callback(false) }
     })

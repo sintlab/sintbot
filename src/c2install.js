@@ -57,8 +57,10 @@ function assertRunnerExecutable(provider, cfg, { spawnSync = require('node:child
   const bin = isCodex ? (provider.bin || 'codex') : (cfg?.agent?.bin || 'claude')
   const key = `${provider.runner}\0${bin}`
   if (probedExecutables.has(key)) return true
-  const probe = spawnSync(bin, ['--version'], {
-    encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024,
+  // Resolved the way the runner will start it (an npm .cmd shim on Windows).
+  const { file, spawnArgs } = require('./agent/winexec').runnableCommand(bin, ['--version'])
+  const probe = spawnSync(file, spawnArgs, {
+    encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024, windowsHide: true,
     env: { ...process.env, ...(provider.env || {}) } })
   if (probe.error || probe.status !== 0 || !(isCodex ? /codex/i : /claude/i).test(probe.stdout || '')) {
     throw new Error(isCodex

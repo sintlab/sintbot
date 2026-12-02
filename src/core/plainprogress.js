@@ -6,24 +6,29 @@
 // the answer. Every call is best effort: an error is logged once per turn and
 // never reaches the turn, and the turn never waits for any of it.
 //
-//   platform.openProgress(chatId, replyCtx, { lang, title, steps, elapsedMs }) -> handle | null (or a Promise of one)
-//   handle.update({ title, steps, elapsedMs }) -> Promise
-//   handle.close({ outcome, title, steps, elapsedMs }) -> Promise
-//   steps: [{ id, text, status: 'in_progress' | 'complete' | 'error' }]
+//   platform.openProgress(chatId, replyCtx, { lang, ...frame }) -> handle | null (or a Promise of one)
+//   handle.update(frame) -> Promise
+//   handle.close({ outcome, ...closing frame }) -> Promise
+//   frame: { steps, joined, pulse, agents, elapsedMs }: the finished steps
+//     (texts, oldest first), the line naming follow-ups that joined, the
+//     pulse line (how long, what it is doing) and who is working (rows)
+//   closing frame: { steps, joined, ending, elapsedMs }: `ending` says how the
+//     turn ended, empty when nothing more needs saying
 //   outcome: 'done' | 'stopped' | 'failed' | 'silent'
 //
 // The adapter needs only `lang` to open; the first frame rides along so it can
 // show it at once. Calls to one handle never overlap: an update waits for the
 // one in flight, frames asked for meanwhile collapse into the latest, and two
-// updates start at least `minGapMs` apart. close() supersedes anything not yet
-// sent and waits for an open or update in flight; it is sent once.
+// updates start at least `minGapMs` apart. A frame counts as changed when
+// anything but its pulse line and elapsed time changed. close() supersedes
+// anything not yet sent and waits for an open or update in flight; it is sent once.
 
 const OUTCOMES = Object.freeze(['done', 'stopped', 'failed', 'silent'])
 const MIN_GAP_MS = 3_000
 
-// frame(): the running frame { title, steps, elapsedMs }; finalFrame(outcome):
-// the closing one. Both are read when a call is made, so a frame is always the
-// latest; finalFrame is read once, when close() is called.
+// frame(): the running frame; finalFrame(outcome): the closing one. Both are
+// read when a call is made, so a frame is always the latest; finalFrame is
+// read once, when close() is called.
 function createPlainProgress({ platform, chatId, replyCtx, lang = 'zh', frame, finalFrame, log = () => {},
   minGapMs = MIN_GAP_MS, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   if (!platform || typeof platform.openProgress !== 'function' ||
@@ -49,7 +54,11 @@ function createPlainProgress({ platform, chatId, replyCtx, lang = 'zh', frame, f
     try { log(`group ${chatId}: progress message ${what} failed (${error?.message || String(error)}); the turn goes on`) } catch {}
   }
   const call = (what, fn) => Promise.resolve().then(fn).then(() => true, error => { fail(what, error); return false })
-  const stepsKey = value => { try { return JSON.stringify(value?.steps || []) } catch { return '' } }
+  // What a frame shows apart from the time: the pulse line and the elapsed
+  // time move on every frame and are sent on a forced request only.
+  const frameKey = value => {
+    try { const { pulse, elapsedMs, ...rest } = value || {}; return JSON.stringify(rest) } catch { return '' }
+  }
   const read = (what, fn, arg) => {
     try { return fn(arg) } catch (error) { fail(what, error); return null }
   }
@@ -68,7 +77,7 @@ function createPlainProgress({ platform, chatId, replyCtx, lang = 'zh', frame, f
     if (!want || busy) return
     const next = read('frame', frame)
     if (!next) { want = null; return }
-    const key = stepsKey(next)
+    const key = frameKey(next)
     if (want !== 'force' && key === lastKey) { want = null; return }
     want = null
     lastKey = key
@@ -98,7 +107,7 @@ function createPlainProgress({ platform, chatId, replyCtx, lang = 'zh', frame, f
       phase = 'opening'
       lastAt = now()
       const first = read('frame', frame)
-      if (first) lastKey = stepsKey(first)
+      if (first) lastKey = frameKey(first)
       let opening
       try {
         opening = Promise.resolve(platform.openProgress(chatId, replyCtx, { lang, ...(first || {}) }))
@@ -122,8 +131,8 @@ function createPlainProgress({ platform, chatId, replyCtx, lang = 'zh', frame, f
         if (closing) finish()
       })
     },
-    // A newer frame. `force`: send it even when only the title changed (the
-    // elapsed time); otherwise only when the steps changed.
+    // A newer frame. `force`: send it even when only the pulse line changed
+    // (the elapsed time); otherwise only when something else changed.
     request({ force = false } = {}) {
       if (closing || paused) return
       want = force ? 'force' : want || 'changed'

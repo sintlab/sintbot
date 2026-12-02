@@ -96,7 +96,7 @@ function loadC2IncidentQuarantine(stateDir, { fs = require('node:fs'), path = re
     if (!done || typeof message.msgId !== 'string' || !message.msgId) return false
     return done.has(taskId({ source: 'message', chatId: message.chatId, sourceId: message.msgId }))
   }
-  // Each seal's unsettled source messages, for display only (a Slack ⚠️).
+  // Each seal's unsettled source messages, for display only (a Slack note that they did not finish).
   return Object.freeze({ sourceIds, incidents: Object.freeze(incidents),
     rejects: message => !!byChat.get(message?.chatId)?.has(message?.msgId) || settledBefore(message) })
 }

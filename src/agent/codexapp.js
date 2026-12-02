@@ -9,7 +9,7 @@ const isClosedRunnerResult = result => !!result && typeof result === 'object' &&
 const closedRunnerErrors = new WeakSet()
 const isClosedRunnerError = error => !!error && typeof error === 'object' && closedRunnerErrors.has(error)
 const closedError = error => { closedRunnerErrors.add(error); return error }
-const { IS_WIN, resolveSpawn } = require('./winexec')
+const { resolveSpawn, killChildTree } = require('./winexec')
 const { normalizeEvent, isEffortRejection, parseCodexError } = require('./codexcode')
 const prestart = require('./prestart')
 const { coreFailedResult, isCoreFailure } = require('./errtag')
@@ -214,12 +214,9 @@ function runTurn(opts = {}) {
       resolve(result)
     }
     const killChild = () => {
-      if (IS_WIN && child.pid) {
-        try { spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }) } catch {}
-      }
-      try { child.kill('SIGTERM') } catch {}
+      killChildTree(child, 'SIGTERM')
       // 和 exec runner 一样有硬杀兜底，避免子进程忽略 TERM 后拖住关闭。
-      const hardKill = setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, softStopGraceMs)
+      const hardKill = setTimeout(() => killChildTree(child, 'SIGKILL'), softStopGraceMs)
       hardKill.unref?.()
     }
     const failDurableEvent = (error) => {

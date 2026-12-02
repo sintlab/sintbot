@@ -9,6 +9,16 @@ const { prepareTerminalEffectBridge, terminalReplyText } = require('./c2terminal
 const { stripMilestones } = require('./turnprogress')
 const { engineTerminalStep } = require('../agent/privatecore')
 
+// The answer as a card shows it (display only; the durable reply text stays
+// exact): milestone lines leave the answer for the card's "process" fold; an
+// answer that was only milestones shows them as its body.
+function shownAnswer(text, milestones) {
+  if (!milestones.length) return { text, folded: false }
+  const stripped = stripMilestones(text)
+  if (stripped.trim()) return { text: stripped, folded: true }
+  return { text: milestones.map(item => '▶ ' + item).join('\n'), folded: false }
+}
+
 function prepareCardTerminalPath({ runtime, payloadHandles, platform, replyCtx,
   cardAnchor = null, preferPlain = false, initialStatus = null,
   receiptId, chatId, turnToken, generation, verifyGeneration,
@@ -261,20 +271,22 @@ function prepareCardTerminalPath({ runtime, payloadHandles, platform, replyCtx,
                 // The caller supplies a strict single-call sender. The normal
                 // platform.reply has a hidden reply-to-direct-send retry and
                 // is therefore not suitable for a durable final effect.
-                return sendPlainReply(target, visibleText)
+                // The sender may show the answer as a card would (its text,
+                // footer and model line) where its platform draws that; a
+                // notice that skipped the card goes as it is, as on a card
+                // platform. The durable reply text stays exact.
+                // Its steps go with it (the card keeps them in its fold;
+                // here the progress message holding them is removed).
+                const shownPlain = preferPlain ? null : shownAnswer(visibleText, milestones)
+                return sendPlainReply(target, visibleText, shownPlain && Object.freeze({ text: shownPlain.text,
+                  steps: shownPlain.folded ? [...milestones] : [], footer, footerDetail }))
               }
               // Display only: milestone lines leave the answer and go into the
-              // card's "process" fold; an answer that was only milestones shows
-              // them as its body. The durable reply text stays exact.
-              let shownText = visibleText
+              // card's "process" fold.
+              const shown = shownAnswer(visibleText, milestones)
+              const shownText = shown.text
               const finishOpts = { footer, footerDetail }
-              if (milestones.length) {
-                const stripped = stripMilestones(visibleText)
-                if (stripped.trim()) {
-                  shownText = stripped
-                  finishOpts.milestones = [...milestones]
-                } else shownText = milestones.map(item => '▶ ' + item).join('\n')
-              }
+              if (shown.folded) finishOpts.milestones = [...milestones]
               let calls = 0
               const finished = await card.finish(shownText, { ...finishOpts,
                 terminalOperationBoundary: async operation => {

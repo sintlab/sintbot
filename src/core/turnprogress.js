@@ -2,7 +2,7 @@
 
 // 卡片进度:里程碑 · 「最近在做」· 脉搏文案(纯函数)。
 // 发行宿主(v2engine)与卡片收尾共用一份;纯文字平台(Slack)的进度消息(core/plainprogress.js)
-// 也用这里的步骤与标题。只做展示,不参与任何收据或效果判定。
+// 照卡片的样子画,用的也是这里的里程碑与脉搏行。只做展示,不参与任何收据或效果判定。
 // 卡片文案与旧引擎逐字一致,便于逐字对照。
 
 // 长任务的「活着」信号与「做到哪了」。⚠ 只在卡里滚动,不另发消息 —— 群里多一条就是一次刷屏。
@@ -16,33 +16,14 @@ const T = {
   // 由工具调用**确定性**推出(describeTool),模型一个字不说也有东西看。
   // 只给文件名不给路径、不给命令内容 —— 群面零机器路径。
   pulseDoing: (list) => list.join(' · '),
-  // 纯文字平台(Slack)的进度消息标题:跑的时候写已跑多久(到秒),停滞时补「多久没动静」;
-  // 结束时改成怎么收的尾。步数是工具调用次数,与 /status 的「已执行 N 步」同一个数。
-  plainWorking: (ran, stale) => `处理中 · ${ran}` + (stale ? ` · ${stale}没动静` : ''),
-  plainDone: (steps, ran) => `完成${steps > 0 ? ` · ${steps} 步` : ''} · ${ran}`,
-  plainStopped: '已停止',
-  plainFailed: '未完成',
 }
 // 英文会话(`groups[chatId].lang = 'en'`)的同一组卡片文案;键与上面一一对应。
 const T_EN = {
   ackWorking: '◐ Working…',
   pulse: (ran, doing, stale) => `◐ ${ran}` + (doing && doing.length ? ` · ${T_EN.pulseDoing(doing)}` : '') + (stale ? ` · quiet for ${stale}` : ''),
   pulseDoing: (list) => list.join(' · '),
-  plainWorking: (ran, stale) => `Working on it · ${ran}` + (stale ? ` · quiet for ${stale}` : ''),
-  plainDone: (steps, ran) => `Done${steps > 0 ? ` · ${steps} ${steps === 1 ? 'step' : 'steps'}` : ''} · ${ran}`,
-  plainStopped: 'Stopped',
-  plainFailed: "Didn't finish",
 }
 const textsFor = (lang) => (lang === 'en' ? T_EN : T)
-
-// 进度消息标题里的耗时:到秒(每次脉搏都在走),一小时以上到分。
-function elapsed(ms, lang = 'zh') {
-  const s = Math.max(0, Math.round(ms / 1000))
-  const m = Math.floor(s / 60)
-  const h = Math.floor(m / 60)
-  if (lang === 'en') return s < 60 ? `${s}s` : m < 60 ? `${m}m ${s % 60}s` : `${h}h ${m % 60}m`
-  return s < 60 ? `${s} 秒` : m < 60 ? `${m} 分 ${s % 60} 秒` : `${h} 小时 ${m % 60} 分`
-}
 
 // 脉搏「已跑多久」:分钟粒度够用(卡片底部那行的耗时另算到秒)。
 function humanDur(ms, lang = 'zh') {
@@ -212,5 +193,5 @@ function pushDoing(list, d) {
   return list
 }
 
-module.exports = { T, T_EN, textsFor, humanDur, elapsed, MILESTONE_MAX, milestonesOf, renderMilestones,
+module.exports = { T, T_EN, textsFor, humanDur, MILESTONE_MAX, milestonesOf, renderMilestones,
   stripMilestones, describeTool, autoMilestone, pushDoing, agentRowText }

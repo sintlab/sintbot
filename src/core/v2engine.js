@@ -29,7 +29,7 @@ const { DEFAULT_VALUE: MODEL_CARD_DEFAULT } = require('../platform/modelcard')
 const { pendingBrainOf, sameBrain } = require('../groupbrain')
 // A /model card answers taps for ten minutes; older cards turn read-only.
 const MODEL_CARD_TTL_MS = 10 * 60 * 1000
-const { GROUP_COMMANDS, RUNTIME_ENTRY, runtimeCommand } = require('../runtimefacts')
+const { GROUP_COMMANDS, RUNTIME_ENTRY, runtimeCommand, agentShell } = require('../runtimefacts')
 // Platforms whose routes this engine serves: Feishu groups, the console's own
 // conversations (src/platform/local.js) and WeCom groups and direct chats
 // (src/platform/wecom.js), which share every durable rule. Local and WeCom are
@@ -637,7 +637,7 @@ function v2QueueSelection(queue, threads = null) {
 // (scheduled tasks are managed from the console), so the cron section the
 // core renders after the skills is cut off. `slackTools`: the Slack session
 // tools (`sbot slack`, served by the release entry's local socket) are on.
-function releaseSkillLines(platform, named = {}, { slackTools = false } = {}) {
+function releaseSkillLines(platform, named = {}, { slackTools = false, command = runtimeCommand() } = {}) {
   const features = manifestFeatures({ ...(platform?.features || {}),
     boards: false, imagen: false, takeoverCard: false })
   const lines = manifestSkills({ features: { ...features, localAnswers: true, wecomTools: platform?.skillCmd === 'sbot wecom',
@@ -645,8 +645,8 @@ function releaseSkillLines(platform, named = {}, { slackTools = false } = {}) {
     platformName: String(platform?.chatLabel || '飞书群').replace(/群$/, ''), ...named })
   const cron = lines.findIndex(line => line.startsWith('【定时任务】'))
   return (cron < 0 ? lines : lines.slice(0, cron))
-    .map(line => line.replace(/sbot feishu/g, `${runtimeCommand()} feishu`).replace(/sbot wecom/g, `${runtimeCommand()} wecom`)
-      .replace(/sbot slack/g, `${runtimeCommand()} slack`))
+    .map(line => line.replace(/sbot feishu/g, () => `${command} feishu`).replace(/sbot wecom/g, () => `${command} wecom`)
+      .replace(/sbot slack/g, () => `${command} slack`))
 }
 
 // The group skills call `sbot feishu`. A machine can carry another `sbot` on
@@ -2353,6 +2353,35 @@ _closePlainProgress(rt, outcome) {
     try { return plain.close(outcome) } catch { return null }
   }
 
+// The one send of a turn's plain answer. A platform that draws the card's
+// footer under its answer (features.replyFooter) gets the answer as the card
+// shows it, its milestone lines left out, and under it the line naming
+// follow-ups that joined and the card's footer, as display options apart
+// from the text. Every other platform gets the text, as before. The durable
+// answer, its effect and its receipt are the same either way; this is one
+// attempt like any other.
+_sendPlainAnswer(chatId, platform, target, text, display) {
+    if (platform?.features?.replyFooter !== true || !display || typeof display.text !== 'string' || !display.text) {
+      return platform.replyOnce(target.replyCtx, text)
+    }
+    // Display only: a footer that cannot be worded is left out, never the answer.
+    let footer = ''
+    try {
+      const pii = this.cfg.groups?.[chatId]?.redactPii !== false
+      const names = this.rts.get(chatId)?.v2CardJoinedNames
+      const joined = Array.isArray(names) && names.length
+        ? redact(this._texts(chatId).cardJoined(names).trim(), { pii }) : ''
+      // The answer's own steps, which the card keeps in its fold: here they
+      // stay, small and grey, above the footer (the progress message is gone).
+      const steps = (Array.isArray(display.steps) ? display.steps : [])
+        .filter(step => typeof step === 'string' && step.trim()).map(step => '▸ ' + redact(step.trim(), { pii }))
+      footer = [...steps, joined, [display.footer, display.footerDetail].filter(Boolean).join(' · ')]
+        .filter(line => typeof line === 'string' && line.trim()).join('\n')
+    } catch { footer = '' }
+    // An answer made only of steps shows them as its text: ▸, as Slack stores ▶ as an emoji.
+    return platform.replyOnce(target.replyCtx, display.text.replace(/^▶ /gm, '▸ '), footer ? { footer } : undefined)
+  }
+
 async _drainDurableV2Turns(initial) {
     const authority = this.durableV2Runtime
     const firstReceiptId = initial.receiptId
@@ -2793,6 +2822,9 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
     // A progress message an earlier turn left open (a path that missed its
     // own close) ends before this turn can open one.
     this._closePlainProgress(rt, 'failed')
+    // Whether this turn's answer was a failure notice (its progress message
+    // then needs no notice of its own).
+    rt.v2PlainNoticeSent = false
     rt.v2AutoMilestones = []
     rt.v2CardQuotaFailure = false
     rt.v2CardFailureNotice = false
@@ -2989,9 +3021,8 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       const autoBlock = () => (autoMs.length ? autoMs.map(m => '▶ ' + m).join('\n') + '\n\n' : '')
       // The finished steps a plain-reply platform's progress message lists, in
       // the order they were seen (tool milestones and the model's `>> `
-      // lines), and the call it is on now.
+      // lines). What it is doing now is in its pulse line, as on a card.
       const plainSteps = []
-      let plainDoing = null
       let plainSettled = 0 // how much of the streamed text is whole lines
       const addPlainStep = m => {
         if (m && !plainSteps.includes(m) && plainSteps.length < 2 * progress.MILESTONE_MAX) plainSteps.push(m)
@@ -3068,7 +3099,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
                 ? T.quotaFailure : value, { pii: job.group?.redactPii !== false }), rt.v2CardFailureNotice === true,
                 rt.v2CardAccountFailure === true),
               sendPlainReply: typeof job.platform.replyOnce === 'function'
-                ? (target, value) => job.platform.replyOnce(target.replyCtx, value)
+                ? (target, value, display) => this._sendPlainAnswer(chatId, job.platform, target, value, display)
                 : null })
             const opened = await path.open()
             rt.v2CardBinding = { path, receiptId, turnToken,
@@ -3087,10 +3118,20 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
         if (entry.movePromise) return entry.movePromise
         const move = streamChain.then(async () => {
           await this._durableV2CardAtRest(rt)
-          if (progressClosed() || job.platform.features?.cardPinned !== true) return false
+          if (progressClosed()) return false
+          const who = entry.job.msg.senderName || entry.job.msg.userId || 'user'
+          if (job.platform.features?.cardPinned !== true) {
+            // No card to move. A platform that draws the card's footer under
+            // its plain answer (Slack) names who joined there and on its
+            // progress message.
+            if (job.platform.features?.replyFooter === true && !rt.v2CardJoinedNames.includes(who)) {
+              rt.v2CardJoinedNames.push(who)
+              plain?.request()
+            }
+            return false
+          }
           const anchor = { receiptId: entry.identity.receiptId,
             replyCtx: entry.job.msg.replyCtx }
-          const who = entry.job.msg.senderName || entry.job.msg.userId || 'user'
           if (!rt.v2CardJoinedNames.includes(who)) rt.v2CardJoinedNames.push(who)
           if (!rt.v2CardBinding) {
             rt.v2CardAnchor = anchor
@@ -3117,7 +3158,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
         // generation must not write progress into this turn.
         if (rt.v2RunnerGeneration === generation) {
           rt.v2AliveAt = Date.now()
-          const plainBefore = plain ? `${plainSteps.length}\n${plainDoing}` : ''
+          const plainBefore = plainSteps.length
           // The model's own `>> ` lines come before the tools it then calls.
           // The last line of the stream may still grow: a line counts once a
           // newline or a tool call follows it.
@@ -3138,13 +3179,11 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
               progress.pushDoing(rt.v2Doing, doing)
               const auto = progress.autoMilestone(tool.name, tool.input, this._chatLang(chatId))
               pushAuto(auto)
-              // The latest call is shown in progress, unless it is already a
-              // finished step of its own.
-              if (plain) { addPlainStep(auto); if (event.sub !== true) plainDoing = auto ? null : doing }
+              if (plain) addPlainStep(auto)
             }
           }
-          // Sent only when a step changed; the pulse keeps the time.
-          if (plain && `${plainSteps.length}\n${plainDoing}` !== plainBefore && !progressClosed()) plain.request()
+          // Sent only when a step changed; the pulse keeps the time and what it is doing.
+          if (plain && plainSteps.length !== plainBefore && !progressClosed()) plain.request()
         }
         if (!this.durableV2StreamFrames) return
         if (!event.text || controller.signal.aborted || rt.v2CancelControl ||
@@ -3189,6 +3228,14 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       const PULSE_STALE_MS = agentCfg.cardPulseStaleMs == null ? 2 * 60 * 1000 : Number(agentCfg.cardPulseStaleMs)
       const pulseEvery = () => (Date.now() - pulseFrom >= PULSE_SLOW_AFTER_MS
         ? Math.max(PULSE_MS, PULSE_SLOW_MS) : PULSE_MS)
+      // The pulse line: how long the turn has run, what the main agent did
+      // last, and how long it has been quiet once that passes PULSE_STALE_MS.
+      // A card and a plain-reply platform's progress message say the same.
+      const pulseText = lang => {
+        const sinceAlive = Date.now() - (rt.v2AliveAt || pulseFrom)
+        const stale = sinceAlive >= PULSE_STALE_MS ? progress.humanDur(sinceAlive, lang) : ''
+        return progress.textsFor(lang).pulse(progress.humanDur(Date.now() - pulseFrom, lang), rt.v2Doing, stale)
+      }
       // With the pulse turned off (cardPulseMs: 0) a card that shows its running
       // state apart from the answer still follows the subagents: the same
       // frame, without the time line nothing would keep current.
@@ -3201,17 +3248,14 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
           if (!binding) { statusPending = true; return }
           if (!binding.opened || binding.generation !== generation) return
           cardTouchedAt = statusTouchedAt = Date.now()
-          const sinceAlive = Date.now() - (rt.v2AliveAt || pulseFrom)
           const lang = this._chatLang(chatId)
-          const stale = sinceAlive >= PULSE_STALE_MS ? progress.humanDur(sinceAlive, lang) : ''
           // Same gate as the stream frame: text that may still become NO_REPLY
           // never reaches the card.
           const buffer = projection.streamSnapshot().bufferText
           const sofar = buffer.trim()
           const shown = sofar && !NO_REPLY.startsWith(sofar)
           const body = autoBlock() + (shown ? progress.renderMilestones(buffer) + '\n\n' : '')
-          const pulse = progress.textsFor(lang).pulse(
-            progress.humanDur(Date.now() - pulseFrom, lang), rt.v2Doing, stale)
+          const pulse = pulseText(lang)
           if (splitStatus) {
             // The answer block holds the text and milestones only, written
             // exactly as a text frame writes it (so a pulse changes the status
@@ -3244,8 +3288,9 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       // A platform whose answer is a plain message of its own (Slack) and that
       // can show progress: one progress message where the answer will appear,
       // opened like the card above (runner accepted, still running after
-      // ackDelayMs; 0 turns it off), its steps sent as they change and its
-      // elapsed time on the pulse, closed once the turn has ended. Display
+      // ackDelayMs; 0 turns it off), its steps and subagents sent as they
+      // change and its pulse line on the pulse, closed once the turn has
+      // ended (removed once the answer is out). Display
       // only and best effort (src/core/plainprogress.js): the turn and its
       // answer never wait for it. Feishu and WeCom never get here.
       if (!receipt.quiet && job.platform?.features?.plainReplies === true &&
@@ -3262,44 +3307,37 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
           const steps = []
           for (const text of texts) {
             const value = shown(text)
-            if (typeof value === 'string' && value.trim() && !steps.some(step => step.text === value)) {
-              steps.push({ id: `step-${steps.length + 1}`, text: value, status: 'complete' })
-            }
-          }
-          if (!final && plainDoing) {
-            const value = shown(this._chatLang(chatId) === 'en' ? upperFirst(plainDoing) : plainDoing)
-            if (typeof value === 'string' && value.trim()) steps.push({ id: 'doing', text: value, status: 'in_progress' })
-          }
-          // Each running subagent is a step in progress (a list has no
-          // branch lines, so the row goes without its lead).
-          if (!final && rt.v2Agents && !agentRowsFailed) {
-            try {
-              agentRows(rt.v2Agents, null, this._chatLang(chatId)).lines.forEach((line, index) => {
-                const value = shown(line.replace(/^[\u2500-\u257F\u3000\s]+/, ''))
-                if (typeof value === 'string' && value.trim()) steps.push({ id: `agent-${index + 1}`, text: value, status: 'in_progress' })
-              })
-            } catch { agentRowsFailed = true }
+            if (typeof value === 'string' && value.trim() && !steps.includes(value)) steps.push(value)
           }
           return steps
+        }
+        const joinedShown = () => {
+          const value = shown(joinedLine().trim())
+          return typeof value === 'string' ? value : ''
         }
         const ranMs = () => Math.max(0, Date.now() - pulseFrom)
         // Two updates start at least this far apart (3 s; tests shorten it).
         const gapMs = agentCfg.progressUpdateGapMs == null ? undefined : Number(agentCfg.progressUpdateGapMs)
+        // Drawn like the card: the steps as its milestone lines, the line
+        // naming follow-ups that joined, and under them the card's status:
+        // the pulse line and who is working. With the pulse turned off the
+        // card's "received" line stands in for it.
         plain = createPlainProgress({ platform: job.platform, chatId, replyCtx: job.msg.replyCtx,
           lang: this._chatLang(chatId), log: this.log, ...(Number.isFinite(gapMs) && gapMs >= 0 ? { minGapMs: gapMs } : {}),
           frame: () => {
             const lang = this._chatLang(chatId)
-            const ms = ranMs()
-            const sinceAlive = Date.now() - (rt.v2AliveAt || pulseFrom)
-            return { title: progress.textsFor(lang).plainWorking(progress.elapsed(ms, lang),
-              sinceAlive >= PULSE_STALE_MS ? progress.humanDur(sinceAlive, lang) : ''), steps: stepsOf(false), elapsedMs: ms }
+            return { steps: stepsOf(false), joined: joinedShown(),
+              pulse: PULSE_MS > 0 ? redactStatus(pulseText(lang)) : progress.textsFor(lang).ackWorking,
+              agents: whoLines(), elapsedMs: ranMs() }
           },
+          // Stopped: the card's words for it. Failed: the failure notice,
+          // unless the answer already said why (a notice delivered as the
+          // answer). Done and silent: the adapter removes the message.
           finalFrame: outcome => {
             const lang = this._chatLang(chatId)
-            const said = progress.textsFor(lang)
-            const ms = ranMs()
-            return { title: outcome === 'stopped' ? said.plainStopped : outcome === 'failed' ? said.plainFailed
-              : said.plainDone(rt.v2Steps || 0, progress.elapsed(ms, lang)), steps: stepsOf(true), elapsedMs: ms }
+            const ending = outcome === 'stopped' ? this._texts(chatId).stopped
+              : outcome === 'failed' && rt.v2PlainNoticeSent !== true ? TERMINAL_NOTICES[lang === 'en' ? 'en' : 'zh'].failure : ''
+            return { steps: stepsOf(true), joined: joinedShown(), ending, elapsedMs: ranMs() }
           } })
         rt.v2PlainProgress = plain
         armAck(ackMs)
@@ -3659,7 +3697,7 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
           ? T.quotaFailure
           : text, { pii: job.group?.redactPii !== false }), !!(quotaFailure || closedFailure), accountFailure),
         sendPlainReply: typeof job.platform.replyOnce === 'function'
-          ? (target, text) => job.platform.replyOnce(target.replyCtx, text)
+          ? (target, text, display) => this._sendPlainAnswer(chatId, job.platform, target, text, display)
           : null })
       const suppressCard = (payload.quiet || projected.display.silent) &&
         projected.display.assistantEvents === 0 && updates.length === 0
@@ -3674,7 +3712,9 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
       // The first task after a held change names the switch next to its model.
       const switched = rt.v2BrainSwitch, modelDetail = cardModelDetail(rt.v2CardModelInfo, rt.v2RunnerResult)
       const lang = this._chatLang(chatId)
-      const footerDetail = job.platform.features?.cardQuota === true
+      // A card platform shows it next to the footer; so does a platform that
+      // draws a footer under its plain answer (Slack, features.replyFooter).
+      const footerDetail = job.platform.features?.cardQuota === true || job.platform.features?.replyFooter === true
         ? [switched?.ok && modelDetail ? pick(lang, '已换成 ', 'Switched to ') + modelDetail
           : switched?.kept ? modelDetail + pick(lang, `（${switched.to} 留到下个任务）`, ` (${switched.to} waits for the next task)`)
           : switched && !switched.ok ? modelDetail + pick(lang, `（没换成 ${switched.to}）`, ` (not switched to ${switched.to})`) : modelDetail,
@@ -3697,6 +3737,8 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
       const finishStatus = quotaFailure || closedFailure ? 'error' : payload.quiet || projected.display.silent ? 'silent' : 'answered'
       // The terminal effect is delivered: the progress message says how the
       // turn ended (not awaited; the successor does not wait for it either).
+      // A failure delivered as the answer already says why.
+      if (finishStatus === 'error') rt.v2PlainNoticeSent = true
       this._closePlainProgress(rt, finishStatus === 'answered' ? 'done' : finishStatus === 'silent' ? 'silent' : 'failed')
       // The group-visible text of a delivered answer, in memory only: a
       // successful idle compaction hands it to the next turn.
@@ -3842,6 +3884,8 @@ classifyDurableV2UnresolvedTurn({ chatId, receiptId, turnToken, effectId,
     const slackTools = group.platform === 'slack' && !!this.slackSocket
     const groupTools = wecomTools || slackTools || group.platform === 'feishu' && manifestFeatures(platform.features || {}).skills
     const info = group.repo && this.repoInfo ? this.repoInfo(group.workdir, group.repo) : null
+    // The release entry as this executor's shell runs it (PowerShell needs `& '…'`).
+    const command = runtimeCommand(undefined, undefined, { shell: agentShell(provider.runner) })
     // The conversation as its adapter names it (a Slack direct message is not a group).
     const conversation = platform.conversationOf?.(msg.chatId) || null
     const named = conversation ? { chatNoun: conversation.noun, chatHere: conversation.here } : {}
@@ -3853,7 +3897,7 @@ classifyDurableV2UnresolvedTurn({ chatId, receiptId, turnToken, effectId,
         workdir: group.workdir, repo: group.repo || '', repoState: info?.state || '',
         repoOrigin: info?.origin || '未知', pushDenied: policy.pushDenied,
         providerName, model: this._brain(group, providerName, provider).model,
-        runtimeVersion: this.durableV2Version || '', runtimeCommand: runtimeCommand(),
+        runtimeVersion: this.durableV2Version || '', runtimeCommand: command,
         noVision: provider.vision === false, platformName: platform.chatLabel || '项目群',
         permissionTier: policy.tier, tz: this.tz, publicUrl: '', uiUrl: '', lanUrl: '' }),
       // An English conversation also asks the model to answer members in
@@ -3868,7 +3912,7 @@ classifyDurableV2UnresolvedTurn({ chatId, receiptId, turnToken, effectId,
           { full: policy.full, isCodex: provider.runner === 'codex' }) : null,
         unredactedPii: group.redactPii === false,
         cardPinned: platform.features?.cardPinned === true, plainSend: false }),
-      ...(groupTools ? releaseSkillLines(platform, named, { slackTools }) : []),
+      ...(groupTools ? releaseSkillLines(platform, named, { slackTools, command }) : []),
     ].join('\n')
     // The brief is current supported context only: no legacy feature menu,
     // external-message commands or v1 manifest refresh scheduler. Whether

@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.5.10",
+    "date": "2026-12-02",
+    "name": "Windows preview; Slack shows a task the way Feishu does",
+    "items": [
+      {
+        "t": "Windows (preview)",
+        "d": "Runs on Windows 10 version 1809 or later and Windows 11 (x64) with Node.js 22. One PowerShell command installs it without administrator rights, keeps it running in the background, starts it when you sign in and opens setup in the browser: scan with Feishu, or connect WeCom or Slack, as on macOS. SintBot installs Codex and Claude Code itself. The desktop app is still macOS only."
+      },
+      {
+        "t": "Slack shows a task the way Feishu does",
+        "d": "No more reactions on your message. While a task runs, one progress message where the answer will appear lists the finished steps, with a grey line below saying how long it has run and what it is doing; it is removed when the answer arrives or the task is stopped, and the answer ends with a grey line with time, usage and model. A follow-up that joins a running task is noted under the answer. The Slack app no longer needs the reactions:write scope."
+      }
+    ]
+  },
+  {
     "version": "1.5.9",
     "date": "2026-12-01",
     "name": "A readout console with thin-line icons, and three model-switch fixes",

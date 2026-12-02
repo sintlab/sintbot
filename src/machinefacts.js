@@ -42,10 +42,20 @@ function readSysctl(names, { exec = execFile } = {}) {
 
 const wholeNumber = text => /^\d+$/.test(String(text ?? '')) ? Number(text) : null
 
-async function memoryFacts({ platform = process.platform, totalmem = os.totalmem, exec = execFile } = {}) {
+// Windows: the available physical memory the system reports (os.freemem
+// reads it there); it has no pressure level.
+function windowsAvailablePercent(freemem, totalBytes) {
+  let free
+  try { free = Number(freemem()) } catch { return null }
+  if (!Number.isFinite(free) || free < 0 || free > totalBytes) return null
+  return Math.round(free / totalBytes * 100)
+}
+
+async function memoryFacts({ platform = process.platform, totalmem = os.totalmem, freemem = os.freemem, exec = execFile } = {}) {
   let totalBytes = 0
   try { totalBytes = Number(totalmem()) } catch { return null }
   if (!Number.isFinite(totalBytes) || totalBytes <= 0) return null
+  if (platform === 'win32') return { totalBytes, availablePercent: windowsAvailablePercent(freemem, totalBytes), pressure: null }
   if (platform !== 'darwin') return { totalBytes, availablePercent: null, pressure: null }
   const values = await readSysctl([MEMORY_LEVEL, MEMORY_PRESSURE], { exec })
   const level = wholeNumber(values[MEMORY_LEVEL])
@@ -57,10 +67,10 @@ async function memoryFacts({ platform = process.platform, totalmem = os.totalmem
 
 // `dir` is the data directory: its volume is the one whose space matters to
 // the service (journals, releases, the tools it installs).
-async function readMachineFacts({ dir, statfs, platform, totalmem, exec } = {}) {
+async function readMachineFacts({ dir, statfs, platform, totalmem, freemem, exec } = {}) {
   const [disk, memory] = await Promise.all([
     dir ? diskFacts(dir, { statfs }) : null,
-    memoryFacts({ platform, totalmem, exec }),
+    memoryFacts({ platform, totalmem, freemem, exec }),
   ])
   return { disk, memory }
 }

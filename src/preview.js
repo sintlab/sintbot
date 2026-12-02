@@ -345,7 +345,8 @@ function displayRoot(rec, { realpathSync = fs.realpathSync } = {}) {
     if (!base) continue
     if (abs === base) return '.'
     const withSep = base.endsWith(path.sep) ? base : base + path.sep
-    if (abs.startsWith(withSep)) return abs.slice(withSep.length) || '.'
+    // 相对部分统一用 /(Windows 上 path.sep 是 \,给人看的路径不混两种分隔符)
+    if (abs.startsWith(withSep)) return abs.slice(withSep.length).split(path.sep).join('/') || '.'
   }
   return abs
 }

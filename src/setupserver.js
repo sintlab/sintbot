@@ -57,7 +57,8 @@ function createSetupSession({ configFile, dataDir, home, version, runners, conne
     slackOpen: null,          // links that open the conversation with the bot
     slackNetwork: false,      // the last Slack run did not reach Slack at all (the page points at its proxy field)
     runners,                  // which executors answered --version
-    defaults: { name: 'sintbot', projectsRoot: path.join(home, 'Projects') },
+    // The root the run itself defaults to (Windows: D:\Projects when there is a D: drive).
+    defaults: { name: 'sintbot', projectsRoot: require('./projectsroot').defaultProjectsRoot({ home }) },
     startedAt: null, endedAt: null,
   }
   let signalHandlers = new Map()

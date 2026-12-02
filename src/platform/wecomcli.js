@@ -9,6 +9,7 @@
 const { execFile } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
+const { runnableCommand } = require('../agent/winexec')
 
 // 群历史只能查近 7 天,而 begin_time 恰好 7 天前会被拒(850016,真机踩到:主机钟与服务端钟差几秒就越界)⇒ 一律取 6 天
 const HISTORY_DAYS = 6
@@ -25,7 +26,8 @@ function createWecomCli({ bin = 'wecom-cli', exec = execFile, timeoutMs = 60_000
   // opts.cwd:工具只许把下载的文件写进**它自己的 cwd**(或 /private/tmp)—— 真机 10-12:`--output-dir ~/.sbot/wecom-inbox` 被拒
   //   「目标路径超出可访问范围(允许范围: <cwd>, /private/tmp)」。所以取媒体时把 cwd 设成目标目录、`--output-dir .`
   const run = (args, opts = {}) => new Promise((resolve, reject) => {
-    exec(bin, args, { timeout: timeoutMs, maxBuffer: 8 << 20, ...(opts.cwd ? { cwd: opts.cwd } : {}) }, (err, stdout, stderr) => {
+    const { file, spawnArgs } = runnableCommand(bin, args) // an npm .cmd shim on Windows
+    exec(file, spawnArgs, { timeout: timeoutMs, maxBuffer: 8 << 20, windowsHide: true, ...(opts.cwd ? { cwd: opts.cwd } : {}) }, (err, stdout, stderr) => {
       if (err && err.code === 'ENOENT') return reject(Object.assign(new Error('企业微信命令行工具未安装(doctor 的 wecom.cli 行)'), { code: 'ENOENT' }))
       let j = null
       try { j = JSON.parse(String(stdout || '').trim() || '{}') } catch { /* 非 JSON 输出按下面处理 */ }

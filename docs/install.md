@@ -2,13 +2,37 @@
 
 English · [简体中文](./zh-CN/install.md)
 
-You need a Mac, Node.js 22 or newer, and projects stored on that Mac. The setup page installs Codex and Claude Code when they are missing; sign in to one of them, or add an API key, on the console's Models page. This release connects 1–32 project conversations across Slack, Feishu China groups and WeCom chats or groups, binds each conversation to one local project, and runs in the foreground.
+You need a Mac, Node.js 22 or newer, and projects stored on that Mac; for Windows, see [Windows (preview)](#windows-preview). The setup page installs Codex and Claude Code when they are missing; sign in to one of them, or add an API key, on the console's Models page. This release connects 1–32 project conversations across Slack, Feishu China groups and WeCom chats or groups, binds each conversation to one local project, and runs in the foreground.
 
 ## Desktop app
 
 On a Mac, [download SintBot for macOS](https://github.com/sint908/sintbot-desktop/releases/latest), drag it to Applications and open it. Node.js is included. Choose a project, then connect Slack, scan with Feishu, scan with WeCom to create a bot, or start locally. Closing the window keeps the service running. Quitting SintBot stops it until you next log in or open the app. From app 0.2.0 on macOS 13 and later, SintBot opens when you log in, as a menu bar icon only; turn that off under More in its menu or in System Settings > Login Items. Remove Background Service preserves configuration and history.
 
 For Slack, follow the [Slack connection and usage guide](./platforms/slack.md). For WeCom, follow the separate [connection and usage guide](./platforms/wecom.md).
+
+## Windows (preview)
+
+SintBot also runs on Windows 10 version 1809 or later and Windows 11, on x64, with Node.js 22 or newer. In PowerShell, without administrator rights, run:
+
+```powershell
+irm https://sintbot.com/install.ps1 | iex
+```
+
+The installer installs SintBot into `%USERPROFILE%\.local\share\sintbot` and verifies it. It then registers a background task that starts SintBot now and whenever you sign in, without a window, and opens local setup in the browser at `http://127.0.0.1:4600`. From there it works as on macOS: scan with Feishu, or connect a WeCom bot or a Slack app (see section 2). A missing Codex or Claude Code is installed for you, as on macOS; also install [Git for Windows](https://git-scm.com/download/win) so that Claude Code has its Bash tool.
+
+Manage the background service in PowerShell: `status` shows whether it is running, `restart` restarts it, and `uninstall` stops and removes the background task while keeping settings and history.
+
+```powershell
+& "$env:USERPROFILE\.local\share\sintbot\sintbot.cmd" service status
+```
+
+To upgrade, use Settings → Software updates in the console, or run the install command again. To install without starting SintBot, use the command below; when it finishes it shows how to start SintBot in that window or register the background service later.
+
+```powershell
+& ([scriptblock]::Create((irm https://sintbot.com/install.ps1))) -NoService
+```
+
+The desktop app is macOS only.
 
 ## 1. Install with one command
 
@@ -191,7 +215,7 @@ In a Feishu group, any text message is a task. Replies arrive in a card that app
 
 Send a command as a message of its own; except for `/issue` and `/model`, do not add other text after it. If the Feishu app also subscribes to the message-recall event (scan setup subscribes to it; add it on the manual path too), recalling your own message cancels it: a queued message is dropped, and the running task stops if that message alone started it; recalling a follow-up handed to either runner cancels the whole task, including accepted input not yet read.
 
-In Slack, commands start with `!` instead of `/`: `!status`, `!stop`, `!skip`, `!new`, `!model` and `!help`; in a channel, @mention the bot with the command. A running task shows ⏳ on your message instead of a card, and ✅ once the answer arrives; one that runs longer than a few seconds also gets a progress message where the answer will go. See Everyday use in the [Slack guide](./platforms/slack.md). In WeCom, @mention the bot in a group for every task and command; see the [WeCom guide](./platforms/wecom.md).
+In Slack, commands start with `!` instead of `/`: `!status`, `!stop`, `!skip`, `!new`, `!model` and `!help`; in a channel, @mention the bot with the command. Instead of a card, a running task has a progress message where the answer will go, showing what it is doing, and the answer ends with a grey line giving the time taken, usage and model. See Everyday use in the [Slack guide](./platforms/slack.md). In WeCom, @mention the bot in a group for every task and command; see the [WeCom guide](./platforms/wecom.md).
 
 Busy follow-ups default on for both Codex and Claude Code. Set `steer: false` to queue them instead; an explicit `steer` value overrides the legacy Codex setting. Claude Code must advertise the required input capabilities, otherwise messages stay queued. Reading can wait until a long-running tool finishes. The reply card follows confirmed reading, and continuation answers are combined into one final reply. If a turn returns a model error or no result, only that group is asked to resend; there is no automatic retry. If a group's last result cannot be confirmed, such as a reply whose delivery is unknown, only that group is paused and answers new messages with a short notice; other groups keep working. Nothing is replayed or retried. When Claude Code, or Codex in a group with busy follow-ups off, reports an error before it starts on a message, such as a reached usage limit, the group is not paused: the message is closed as not handled and the group is told why. In a Codex group with busy follow-ups on, a Codex program that exits before it starts on a message is closed the same way, and a failure it reports once the turn has begun (a reached usage limit, an expired sign-in, a network failure) ends the turn with one notice, together with any follow-up merged into it. A single task cut off when the service exits on an unexpected error is reported once in its conversation after the restart and is not redone; the group is not paused.
 
@@ -255,7 +279,7 @@ If a group stays paused, first restart: a group whose records can recover reopen
 "$HOME/.local/share/sintbot/bin/sintbot" incident seal --config "$HOME/.sbot/config.json" --group oc_PAUSED_GROUP_ID
 ```
 
-Sealing keeps the old journal unchanged under `incidents/` in the data directory and gives the group a new journal; messages left unfinished before the seal are never processed again. Start the service again to reopen the group. When the service runs in the background (for example under the desktop app), **Seal and continue** on the console overview's "Needs attention" card performs the same seal. Once the paused task has fully stopped, it seals in place and the service keeps running; otherwise the service restarts by itself after the seal and waits until other groups have no task. The service still starts when every group is paused, so the console stays available. A preflight fails while any group would stay paused. Never delete journals or resend to get around a paused group. Run only one connected process per Feishu or Slack app. This release does not register a background service.
+Sealing keeps the old journal unchanged under `incidents/` in the data directory and gives the group a new journal; messages left unfinished before the seal are never processed again. Start the service again to reopen the group. When the service runs in the background (for example under the desktop app), **Seal and continue** on the console overview's "Needs attention" card performs the same seal. Once the paused task has fully stopped, it seals in place and the service keeps running; otherwise the service restarts by itself after the seal and waits until other groups have no task. The service still starts when every group is paused, so the console stays available. A preflight fails while any group would stay paused. Never delete journals or resend to get around a paused group. Run only one connected process per Feishu or Slack app. On macOS, this terminal installation does not register a background service.
 
 Every time the service starts, and after every setting changed while it runs, the configuration in use is stored unchanged under `config-history/` in the data directory. The latest 50 are kept and only you can read the files. To list the stored versions and which settings changed in each (setting names only, never values):
 

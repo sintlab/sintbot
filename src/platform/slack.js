@@ -334,6 +334,18 @@ function messagePayload(channel, content, { threadTs = null, ts = null, actions 
   return body
 }
 
+// Small grey lines under an answer (the card's footer, who joined): a context
+// block, display only. `verbatim` keeps Slack from turning names in it into
+// links or mentions; `&`, `<` and `>` are escaped as mrkdwn needs.
+const FOOTER_MAX = 3000
+function footerBlock(text) {
+  let body = String(text == null ? '' : text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  if (body.length > FOOTER_MAX) body = body.slice(0, FOOTER_MAX - 1) + '…'
+  return { type: 'context', elements: [{ type: 'mrkdwn', text: body, verbatim: true }] }
+}
+// Refusals of the blocks themselves: Slack posts nothing, so the answer can go without the footer.
+const FOOTER_REFUSED = new Set(['invalid_blocks', 'invalid_blocks_format'])
+
 // ── 入站正文(SLACK.md「收消息」)──────────────────────────────────────────────────────────────────
 // ⚠ 绝不抄 cc-bot 的 sanitize():它把换行压成空格(`.replace(/[\r\n]/g,' ')`)——
 //   sbot 要把多行 prompt 原样喂给 agent,压掉换行就是**毁掉代码块**(SLACK.md「收消息」)。
@@ -650,7 +662,6 @@ const RECOMMENDED_SCOPES = {
   'im:history': '单人 DM 收不到消息',
   'mpim:history': '群组 DM 收不到消息',
   'groups:read': '私有频道不出现在绑群列表里',
-  'reactions:write': '收到消息时的 👀 回执发不出',
   'files:read': '群成员发的图片/文件下载不了',
   'chat:write.public': '没被 /invite 的公开频道发不了消息',
 }
@@ -867,7 +878,7 @@ function slackHomeLanguage(groups) {
 // ── 平台本体 ──────────────────────────────────────────────────────────────────────
 /**
  * @param {object} o
- *   botToken   xoxb-… (chat:write, channels:history, reactions:write, files:read, users:read)
+ *   botToken   xoxb-… (chat:write, channels:history, files:read, users:read)
  *   appToken   xapp-… (connections:write) —— 只用于 apps.connections.open
  *   botUserId  可选;不传则 start() 时用 auth.test 自取(顺带验证凭据)
  *   onlyWhenMentioned  公开频道里只在被 @ 时响应(DM 永远响应)
@@ -893,7 +904,7 @@ function createSlackPlatform({
   // card. The default (false) keeps the earlier engine's shapes.
   durable = false, inboxDir = '', maxFileBytes = 30 * 1024 * 1024,
   WebSocketImpl = null, // tests script the socket; production uses `ws`
-  presence = true,      // durable route: ⏳/✅ on the person's message and the native "Working…" status in channel threads
+  presence = true,      // durable route: the native "Working…" status in channel threads (no reactions on anyone's message)
   // The socket's agent when the caller chose the route itself (onboarding checks through the proxy
   // on its page, or directly when that field is empty); otherwise the process's own proxy, if any.
   socketAgent = undefined,
@@ -990,23 +1001,6 @@ function createSlackPlatform({
 
   // 进度消息的初值。引擎马上就会用真正的进度覆盖它;它只是"这一轮已经开始了"的占位。
   const T_PROGRESS_INIT = '◐ 处理中…'
-  /** 👀/⏳/✅ 这类回执。already_reacted 视为成功(重启后补发同一个不该报错)。 */
-  async function addReactionTo(channel, ts, name) {
-    if (!channel || !ts || !name) return false
-    try { await call('reactions.add', { channel, timestamp: ts, name }, { retries: 1 }); return true } catch (e) {
-      if (e && e.code === 'already_reacted') return true
-      log(`slack reactions.add(${name}) 失败: ${(e && e.code) || e}`)
-      return false
-    }
-  }
-  async function removeReactionFrom(channel, ts, name) {
-    if (!channel || !ts || !name) return false
-    try { await call('reactions.remove', { channel, timestamp: ts, name }, { retries: 0 }); return true } catch (e) {
-      if (e && (e.code === 'no_reaction' || e.code === 'message_not_found')) return true
-      log(`slack reactions.remove(${name}) 失败: ${(e && e.code) || e}`)
-      return false
-    }
-  }
   /** 删自己发的消息。⚠ 先记下 ts —— 否则删除事件打回来会被当成"用户撤回即停"(SLACK.md「收消息」)。 */
   async function deleteOwnMessage(channel, ts) {
     if (!channel || !ts) return false
@@ -1617,10 +1611,6 @@ function createSlackPlatform({
       const beat = setInterval(() => { setStatus('processing') }, 5 * 60 * 1000)
       if (beat.unref) beat.unref()
 
-      // ⏳ 打在**用户那条消息**上:线程折叠着的时候,频道里也看得出在跑。
-      const react = (name) => { if (replyCtx.ts) addReactionTo(channel, replyCtx.ts, name).catch(() => {}) }
-      react('hourglass_flowing_sand')
-
       const throttle = createProgressThrottle({
         intervalMs: Number(card.throttleMs) > 0 ? Number(card.throttleMs) : 20_000,
         log,
@@ -1663,8 +1653,6 @@ function createSlackPlatform({
               else log('slack 收尾写入未确认')
             } catch (e) { log('slack 收尾写入也失败: ' + ((e && e.code) || e)) }
           }
-          react('white_check_mark')
-          if (replyCtx.ts) removeReactionFrom(channel, replyCtx.ts, 'hourglass_flowing_sand').catch(() => {})
           await setStatus('active') // ⚠ 无条件 —— 不转就转圈到一小时超时
           return deliveredTs
         },
@@ -1676,7 +1664,6 @@ function createSlackPlatform({
           try { await throttle.settle() } catch {}
           let ok = false
           try { ok = await deleteOwnMessage(channel, ts) } catch { ok = false }
-          if (replyCtx.ts) removeReactionFrom(channel, replyCtx.ts, 'hourglass_flowing_sand').catch(() => {})
           await setStatus('active')
           return ok
         },
@@ -1702,10 +1689,6 @@ function createSlackPlatform({
         return { ts, degraded: false, failed: true }
       }
     },
-
-    /** 👀 回执(实现见闭包里的 addReactionTo —— 卡片收尾那条 ✅ 走的是同一处)。 */
-    addReaction(channel, ts, name = 'eyes') { return addReactionTo(channel, ts, name) },
-    removeReaction(channel, ts, name) { return removeReactionFrom(channel, ts, name) },
 
     /** 删除自己发的消息(同上,与进度消息的收尾共用一处实现)。 */
     deleteMessage(channel, ts) { return deleteOwnMessage(channel, ts) },
@@ -1763,14 +1746,29 @@ function createSlackPlatform({
   // 5xx is reported as unconfirmed and never sent again; only a 429, which
   // refuses the request before it is processed, is waited out once.
   const channelOfChat = (chatId) => slackChannelOf(chatId)
-  async function deliverOnce(channel, parts, threadTs) {
+  // `footer`: small grey lines under the last part (a context block), display
+  // only. Slack refuses a payload whose blocks it cannot read before it posts
+  // anything, so such a refusal is sent once more without them.
+  async function deliverOnce(channel, parts, threadTs, { footer = '' } = {}) {
     const lang = langOf(channel)
     let first = null
     for (let i = 0; i < parts.length; i++) {
       let response = null
       let code = 'unconfirmed'
+      const below = i === parts.length - 1 && footer ? footerBlock(footer) : null
+      const payload = (withFooter) => {
+        const body = messagePayload(channel, parts[i], { threadTs, lang })
+        if (withFooter) body.blocks.push(below)
+        return body
+      }
       try {
-        response = await call('chat.postMessage', messagePayload(channel, parts[i], { threadTs, lang }), { retries: 0, retry429: 1 })
+        try {
+          response = await call('chat.postMessage', payload(!!below), { retries: 0, retry429: 1 })
+        } catch (e) {
+          if (!below || !e || !FOOTER_REFUSED.has(e.code)) throw e
+          log(`slack answer footer refused (${e.code}); the answer goes without it`)
+          response = await call('chat.postMessage', payload(false), { retries: 0, retry429: 1 })
+        }
       } catch (e) {
         code = (e && e.code) || 'unconfirmed'
         onApiError('chat.postMessage', e, channel)
@@ -1797,7 +1795,9 @@ function createSlackPlatform({
   const worded = (content, opts) => opts && opts.notice === true
     ? localizeCommands(content, { commands, alias: commandAlias }) : content
 
-  adapter.features = { ...adapter.features, plainReplies: true, ...(inboxDir ? { mediaMarker: 'path' } : {}) }
+  // replyFooter: an answer can carry the card's footer (and who joined) as
+  // small grey lines under it (replyOnce's `footer`).
+  adapter.features = { ...adapter.features, plainReplies: true, replyFooter: true, ...(inboxDir ? { mediaMarker: 'path' } : {}) }
   adapter.commandPrefix = commandAlias && commandAlias !== '/' ? commandAlias : ''
   delete adapter.createStreamingCard
   delete adapter.updateMessage
@@ -1818,6 +1818,8 @@ function createSlackPlatform({
   // caller has already recorded one attempt; the answer is sent once and the
   // result is reported in the shape the durable path reads:
   // { code: 0, data: { message_id } } only when every part was accepted.
+  // `opts.footer`: lines shown small and grey under the answer's last part
+  // (display only; the answer's text and how it is sent are unchanged).
   adapter.replyOnce = async (replyCtx, content, opts) => {
     const channel = replyCtx ? channelOfChat(replyCtx.chatId) : null
     const ref = replyCtx ? slackMessageRef(replyCtx.messageId) : null
@@ -1832,7 +1834,8 @@ function createSlackPlatform({
     const thread = Object.prototype.hasOwnProperty.call(replyCtx, 'threadTs')
       ? (typeof replyCtx.threadTs === 'string' && SLACK_TS.test(replyCtx.threadTs) ? replyCtx.threadTs : null)
       : (channel.charAt(0) === 'D' ? null : ref.ts)
-    return deliverOnce(channel, parts, replyInThread ? thread : null)
+    const footer = opts && typeof opts.footer === 'string' && opts.footer.trim() ? opts.footer : ''
+    return deliverOnce(channel, parts, replyInThread ? thread : null, { footer })
   }
   // One message to a conversation, for a startup recovery notice. Returns its
   // id, or null when not confirmed (recorded as unknown, never resent).
@@ -1847,13 +1850,14 @@ function createSlackPlatform({
     return response.code === 0 ? response.data.message_id : null
   }
   // ── Presence (best effort) ───────────────────────────────────────────────────
-  // While a turn runs, the person's message carries ⏳ and, in a channel, its
-  // thread shows Slack's native "Working…" status with a Stop button; when the
-  // turn ends the ⏳ becomes ✅ for an answered turn. None of this is a durable
-  // effect: nothing here is awaited by the service, a failure is logged once
-  // and the signals switch themselves off, and the answer never depends on it.
-  // A direct message gets the reactions only: the native status belongs to a
-  // thread, and a direct message is answered in the conversation itself.
+  // While a turn runs, its channel thread shows Slack's native "Working…"
+  // status with a Stop button (only for an app declared as a Slack agent);
+  // it is closed when the turn ends. No one's message gets a reaction: the
+  // progress message and the answer say how it went. None of this is a
+  // durable effect: nothing here is awaited by the service, a failure is
+  // logged once and the status switches itself off, and the answer never
+  // depends on it. A direct message gets nothing here: the native status
+  // belongs to a thread, and a direct message is answered in the conversation itself.
   let statusOff = false
   const sessions = new Map() // channel:thread -> { count, beat }
   async function sessionStatus(channel, thread, status, userId) {
@@ -1900,24 +1904,19 @@ function createSlackPlatform({
   adapter.presence = presence === false ? null : {
     working(chatId, messageIds) {
       for (const source of sourcesOf(chatId, messageIds)) {
-        addReactionTo(source.channel, source.ts, 'hourglass_flowing_sand').catch(() => {})
         if (source.channel.charAt(0) !== 'D') openSession(source.channel, source.thread, source.userId, source.id)
       }
     },
-    done(chatId, messageIds, answered) {
+    done(chatId, messageIds) {
       for (const source of sourcesOf(chatId, messageIds)) {
-        removeReactionFrom(source.channel, source.ts, 'hourglass_flowing_sand').catch(() => {})
-        if (answered) addReactionTo(source.channel, source.ts, 'white_check_mark').catch(() => {})
         if (source.channel.charAt(0) !== 'D') closeSession(source.channel, source.thread)
       }
     },
     // A message whose round ended without an answer (outcome unknown, or
-    // interrupted): ⏳ becomes ⚠️ and its thread stops showing "Working…",
-    // also when the status was left by a process that is gone. Idempotent.
+    // interrupted): its thread stops showing "Working…", also when the
+    // status was left by a process that is gone. Idempotent.
     unfinished(chatId, messageIds) {
       for (const source of sourcesOf(chatId, messageIds)) {
-        removeReactionFrom(source.channel, source.ts, 'hourglass_flowing_sand').catch(() => {})
-        addReactionTo(source.channel, source.ts, 'warning').catch(() => {})
         if (source.channel.charAt(0) === 'D') continue
         if (sessions.has(`${source.channel}:${source.thread}`)) closeSession(source.channel, source.thread)
         else void sessionStatus(source.channel, source.thread, 'active')
@@ -1925,15 +1924,14 @@ function createSlackPlatform({
     },
   }
   // ── Progress (contract I1, best effort) ──────────────────────────────────────
-  // A plan-block message where the answer will appear: in a channel the
+  // A message drawn like the reply card where the answer will appear: in a channel the
   // answer's thread, in a direct message the conversation (or its thread,
   // when the app is an agent and Slack threads every direct message). A
   // replyCtx without `threadTs` (one recovered after a restart) is placed the
   // way replyOnce places its answer. The message is the bot's own: its echo,
   // edits and deletion never come back as input (bot_id, message_changed,
-  // ownTs), and it holds no person's message, so ⏳/✅ and the leftover
-  // marks never touch it. See src/slackprogress.js.
-  adapter.openProgress = (chatId, replyCtx, { lang, title, steps, elapsedMs } = {}) => {
+  // ownTs). See src/slackprogress.js.
+  adapter.openProgress = (chatId, replyCtx, { lang, ...first } = {}) => {
     const channel = channelOfChat(chatId)
     if (!channel || stopped || fatal) return null
     let thread = null
@@ -1945,7 +1943,7 @@ function createSlackPlatform({
     }
     return openSlackProgress({ call, channel, threadTs: replyInThread ? thread : null,
       lang: lang === 'zh' || lang === 'en' ? lang : langOf(channel), log, remember, deleteMessage: deleteOwnMessage,
-      initial: title || (Array.isArray(steps) && steps.length) ? { title, steps, elapsedMs } : null })
+      initial: Object.keys(first).length ? first : null })
   }
   // The channels the bot is in, as bindable conversations (the console's
   // "bind another project" list). Direct messages are bound by their first
@@ -2016,6 +2014,7 @@ module.exports = {
   shouldHandle,
   isStale,
   messagePayload,
+  footerBlock,
   controlActions,
   actionsBlock,
   actionMessage,

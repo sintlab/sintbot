@@ -8,7 +8,9 @@
 // start it again. Nothing else changes: the tool keeps the journal unchanged
 // under incidents/, settles nothing and replays nothing, and the next start
 // refuses the sealed sources. Only a launchd job that restarts after a clean
-// exit offers this; every other run keeps the terminal steps.
+// exit offers this (on Windows the service task's definition says KeepAlive
+// too: its host starts the service again after any exit); every other run
+// keeps the terminal steps.
 const fs = require('node:fs')
 const path = require('node:path')
 const { atomicWriteJSON } = require('./core/store')

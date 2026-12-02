@@ -1,5 +1,6 @@
 'use strict'
 const net = require('node:net')
+const { ipcPath } = require('./ipcpath')
 const fs = require('node:fs')
 const path = require('node:path')
 const { resolveSendPath } = require('./platform/feishu')
@@ -49,14 +50,14 @@ function createWecomToolServer({ socketPath, getConfig, getPlatform, canSend = (
   return {
     listen: () => new Promise((resolve, reject) => {
       server.once('error', reject)
-      server.listen(socketPath, () => { fs.chmodSync(socketPath, 0o600); server.off('error', reject); resolve() })
+      server.listen(ipcPath(socketPath), () => { if (process.platform !== 'win32') fs.chmodSync(socketPath, 0o600); server.off('error', reject); resolve() })
     }),
     close: () => new Promise(resolve => { for (const peer of peers) peer.destroy(); server.close(() => resolve()) }),
   }
 }
 function requestWecomTool(socketPath, request) {
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection(socketPath); socket.setEncoding('utf8'); let raw = '', settled = false
+    const socket = net.createConnection(ipcPath(socketPath)); socket.setEncoding('utf8'); let raw = '', settled = false
     const done = (error, result) => { if (settled) return; settled = true; socket.destroy(); error ? reject(error) : resolve(result) }
     socket.setTimeout(300000, () => done(new Error('发送结果未确认，请勿自动重试')))
     socket.on('connect', () => socket.write(JSON.stringify(request) + '\n'))

@@ -12,14 +12,26 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
 
-// pid 还活着,且(能查命令行的平台上)命令行里有 sbot / sintbot —— 防 pid 被无关进程复用后误拦
+// pid 还活着,且命令行里有 sbot / sintbot —— 防 pid 被无关进程复用后误拦
 function defaultIsSbot(pid) {
   try { process.kill(pid, 0) } catch (e) { if (e.code !== 'EPERM') return { alive: false } }
-  if (process.platform === 'win32') return { alive: true, cmd: '' }
+  if (process.platform === 'win32') return windowsIsSbot(pid)
   try {
     const cmd = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     return { alive: /\b(sbot|sintbot)\b/.test(cmd), cmd }
   } catch { return { alive: false } }
+}
+
+// Windows 没有 ps:命令行从 Win32_Process 读。进程在但读不到命令行(别的用户的进程)⇒ 不是我们的 daemon;
+// 查询本身失败(PowerShell 起不来、超时)⇒ 当它还活着,宁可不启动也不让两个 daemon 抢消息。
+function windowsIsSbot(pid) {
+  let cmd
+  try {
+    cmd = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20_000, windowsHide: true }).trim()
+  } catch { return { alive: true, cmd: '' } }
+  return { alive: /\b(sbot|sintbot)\b/.test(cmd), cmd }
 }
 
 // → { ok: true, release } | { ok: false, holder, cmd }

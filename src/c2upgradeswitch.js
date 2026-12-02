@@ -7,7 +7,10 @@
 // new entry with the job's environment, replace only the entry in the plist,
 // start the job and wait for every group to connect. Any failure restores the
 // original plist bytes and restarts the previous version.
+// On Windows the job is the service task and the plist its JSON definition
+// (same keys); the switch runs as a one-off task of its own (windowsSystem).
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { execFileSync, spawnSync } = require('node:child_process')
 const { isDeepStrictEqual } = require('node:util')
@@ -16,7 +19,52 @@ const { journalHashes, readPlist } = require('./c2updater')
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-function defaultSystem() {
+function readLogSince(file, offset) {
+  try {
+    const fd = fs.openSync(file, 'r')
+    try {
+      const size = fs.fstatSync(fd).size
+      if (size <= offset) return ''
+      const buffer = Buffer.alloc(Math.min(size - offset, 4 * 1024 * 1024))
+      fs.readSync(fd, buffer, 0, buffer.length, offset)
+      return buffer.toString('utf8')
+    } finally { fs.closeSync(fd) }
+  } catch { return '' }
+}
+
+// Windows: stop = the host stops the service (request, then forced after its
+// grace period) and the task is ended and removed; start = register the task
+// from the definition and run it. A forced stop leaves the writer lock file,
+// so a lock whose holder is gone counts as released.
+function windowsSystem({ win = require('./winservice'), env = process.env } = {}) {
+  const run = (file, args, options = {}) => spawnSync(file, args, { encoding: 'utf8', timeout: 60_000, windowsHide: true, ...options })
+  return {
+    bootout: label => win.bootout(label),
+    bootstrap: file => win.bootstrap(file),
+    jobPid: label => win.hostPid(label),
+    alive: pid => win.alive(pid),
+    readPlist: file => readPlist(file, { platform: 'win32' }),
+    writePlist: (file, value) => win.writeSpec(file, value),
+    backupData: (dataDir, file) => {
+      const base = path.basename(dataDir)
+      const out = run(win.systemExe('tar.exe', env), ['-czf', file, '--exclude', `${base}/upgrades`, '-C', path.dirname(dataDir), base])
+      if (out.status !== 0) throw new Error(`data backup failed: ${(out.stderr || out.error?.message || '').trim().slice(0, 200)}`)
+    },
+    preflight: (spec, entry) => {
+      const merged = win.mergeEnv(env, spec.EnvironmentVariables || {}, 'win32')
+      const args = [entry, ...spec.ProgramArguments.slice(2), '--preflight']
+      return run(spec.ProgramArguments[0], args, { env: merged, cwd: spec.WorkingDirectory || os.homedir(), timeout: 180_000 })
+    },
+    logSize: file => { try { return fs.statSync(file).size } catch { return 0 } },
+    logSince: readLogSince,
+    lockReleased: lockFile => win.lockReleased(lockFile),
+    backupName: 'service.json',
+    recordHelperPid: true,
+  }
+}
+
+function defaultSystem(platform = process.platform) {
+  if (platform === 'win32') return windowsSystem()
   const uid = process.getuid()
   const run = (file, args, options = {}) => spawnSync(file, args, { encoding: 'utf8', timeout: 60_000, ...options })
   return {
@@ -89,7 +137,12 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
     steps.push({ at: now(), step: name, ok, ...(detail ? { detail: String(detail).slice(0, 300) } : {}) })
     try { write({}) } catch {}
   }
+  // The switch task's own process id (Windows): the service checks it to tell
+  // a switch still running from one that was interrupted.
+  if (system.recordHelperPid === true) write({ helperPid: process.pid })
   const lockFile = path.join(job.dataDir, 'daemon.lock')
+  const lockReleased = typeof system.lockReleased === 'function'
+    ? () => system.lockReleased(lockFile) : () => !fs.existsSync(lockFile)
   const until = async (predicate, ms) => {
     const end = now() + ms
     while (now() < end) { if (await predicate()) return true; await wait(pollMs) }
@@ -97,7 +150,7 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
   }
   const stopped = () => until(() => {
     const pid = system.jobPid(job.label)
-    return (pid === null || pid === 0) && !system.alive(job.servicePid) && !fs.existsSync(lockFile)
+    return (pid === null || pid === 0) && !system.alive(job.servicePid) && lockReleased()
   }, stopTimeoutMs)
   const connected = (offset, expectDone) => until(() => {
     const text = system.logSince(job.logFile, offset)
@@ -109,7 +162,7 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
 
   fs.mkdirSync(job.backupDir, { recursive: true, mode: 0o700 })
   const original = fs.readFileSync(job.plist)
-  fs.writeFileSync(path.join(job.backupDir, 'service.plist'), original, { mode: 0o600 })
+  fs.writeFileSync(path.join(job.backupDir, system.backupName || 'service.plist'), original, { mode: 0o600 })
   const spec = system.readPlist(job.plist)
   if (spec.Label !== job.label || spec.ProgramArguments?.[1] !== job.oldEntry) {
     write({ state: 'failed' }, '服务配置和发起升级时不一致，没有切换')
@@ -166,4 +219,4 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
   return 'done'
 }
 
-module.exports = { runUpgradeSwitch, defaultSystem }
+module.exports = { runUpgradeSwitch, defaultSystem, windowsSystem }

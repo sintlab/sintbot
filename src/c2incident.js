@@ -33,6 +33,7 @@ function writeNew(file, value) {
   finally { fs.closeSync(fd) }
 }
 function fsyncDir(dir) {
+  if (process.platform === 'win32') return // EPERM there; NTFS journals the rename
   const fd = fs.openSync(dir, 'r')
   try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
 }

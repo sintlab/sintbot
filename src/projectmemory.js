@@ -47,7 +47,10 @@ function countBucket(n) {
 // ⚠ Windows 规则**无样本**:这里照同一套算,算错的后果是 stat 不到 ⇒ 返回 null(fail-safe),
 //   不会报出错路径 —— 但也等于该平台上这个功能不生效。
 function memorySlug(realPath) {
-  return String(realPath).replace(/\\/g, '/').replace(/[/_]/g, '-')
+  // Claude Code's own rule (2.1.330): every character that is not a letter or
+  // a digit becomes "-" (so a Windows drive colon and backslashes too). Paths
+  // longer than 200 characters get a hash suffix there; not followed here.
+  return String(realPath).replace(/[^a-zA-Z0-9]/g, '-')
 }
 
 // 归属的权威源:claude.json 的 `projects` 以**真实绝对路径**为键(本机实测 18 键)。

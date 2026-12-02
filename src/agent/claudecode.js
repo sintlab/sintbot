@@ -26,7 +26,7 @@ const { coreFailedResult } = require('./errtag')
 const BASE_SKILL_ALLOWS = claudeBaseSkillAllows()
 // Windows executable resolution (npm .cmd shim vs native .exe) is shared with the
 // codex runner — see winexec.js for the why (ENOENT on .cmd, never the POSIX shim).
-const { IS_WIN, resolveSpawn } = require('./winexec')
+const { resolveSpawn, killChildTree } = require('./winexec')
 const { createAgentsTracker, configDirOf } = require('./claudeagents') // who is working in this turn (display only)
 const { tagError } = require('./errtag') // 出错原话 → quota / sessionMissing / transient 之一(优先级只在那一处定),与 codex runner 共用
 const closedRunnerResults = new WeakSet()
@@ -337,8 +337,8 @@ function runTurn({
       // The binary owns the permission, tool allow/deny and argument policy.
       // Node only resolves capability and writes the settings file of the plan.
       const args = claudeBuildArgs({ steer, model, providerModel: provider.model, sessionId,
-        runtimeCommand: extraEnv?.SBOT_RUNTIME_ENTRY
-          ? require('../runtimefacts').runtimeCommand(extraEnv.SBOT_RUNTIME_ENTRY) : '',
+        runtimeCommand: extraEnv?.SBOT_RUNTIME_ENTRY ? require('../runtimefacts').runtimeCommand(extraEnv.SBOT_RUNTIME_ENTRY,
+          undefined, { shell: require('../runtimefacts').agentShell('claude') }) : '',
         permissionMode, autocompactTokens, autocompactSupported,
         settingsPath, allowedTools, pluginAllows, pluginDenies, disallowedTools,
         appendSystemPrompt, workdir })
@@ -403,10 +403,7 @@ function runTurn({
         if (childCloseObserved) closedRunnerResults.add(result)
         resolve(result)
       }
-      const killTree = () => {
-        if (IS_WIN && child.pid) { try { spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }) } catch {}; return }
-        try { child.kill('SIGKILL') } catch { /* already gone */ }
-      }
+      const killTree = () => killChildTree(child, 'SIGKILL')
       // The durable v2 dispatch ACK is a separate, synchronous boundary. Renderer
       // callbacks intentionally swallow errors; this callback must never do so.
       // No normalized event is delivered before the child's init identifies the
@@ -469,19 +466,17 @@ function runTurn({
       }
       const onAbort = () => {
         aborted = true
-        if (IS_WIN && child.pid) {
-          // Windows has no POSIX signals, and killing the cmd.exe shim would orphan
-          // the real claude process underneath. taskkill /T /F ends the whole tree.
-          try { spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }) } catch {}
-        } else if (followup && stdinOpen) {
+        // On Windows each signal below ends the whole tree (see killChildTree):
+        // killing only the cmd.exe shim would orphan the real claude process.
+        if (followup && stdinOpen) {
           try { followup.stop() } catch { /* close proof remains authoritative */ }
           killTimer = setTimeout(() => {
-            try { child.kill('SIGTERM') } catch {}
-            killTimer = setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, softStopGraceMs)
+            killChildTree(child, 'SIGTERM')
+            killTimer = setTimeout(() => killChildTree(child, 'SIGKILL'), softStopGraceMs)
           }, interruptGraceMs)
         } else {
-          try { child.kill('SIGTERM') } catch { /* already gone */ }
-          killTimer = setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, softStopGraceMs)
+          killChildTree(child, 'SIGTERM')
+          killTimer = setTimeout(() => killChildTree(child, 'SIGKILL'), softStopGraceMs)
         }
         armCloseGrace() // even after a kill, 'close' can hang on a clinging pipe — bound it
       }

@@ -1,11 +1,12 @@
 'use strict'
 
 // Software updates for the multi-group service. Checking is read-only. Only a
-// launchd-managed installation upgrades from the console, and only while every
-// group is idle and settled: the exact stable version is installed side by
-// side under the releases directory, then a detached switch process replaces
-// the service entry with the same steps as the deploy scripts and rolls back
-// on any failure. Foreground and development installations get instructions.
+// managed installation (a launchd job on macOS, the service task on Windows)
+// upgrades from the console, and only while every group is idle and settled:
+// the exact stable version is installed side by side under the releases
+// directory, then a detached switch process replaces the service entry with
+// the same steps as the deploy scripts and rolls back on any failure.
+// Foreground and development installations get instructions.
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -32,26 +33,56 @@ function readJSON(file) {
   } catch { return {} }
 }
 
-function readPlist(file, { exec = execFileSync } = {}) {
+// The service definition: the launchd job on macOS, its JSON counterpart on
+// Windows (same keys).
+function readPlist(file, { exec = execFileSync, platform = process.platform } = {}) {
+  if (platform === 'win32') return JSON.parse(fs.readFileSync(file, 'utf8'))
   return JSON.parse(exec('/usr/bin/plutil', ['-convert', 'json', '-o', '-', file],
     { encoding: 'utf8', timeout: 10_000 }))
 }
 
 const real = file => { try { return fs.realpathSync(file) } catch { return null } }
 
+// Windows: the service host names the definition and itself in the
+// environment. The task counts as managing this process only when the
+// definition starts this exact entry and this process is the host's child.
+function detectWindowsRunMode({ entry, env, ppid }) {
+  const win = require('./winservice')
+  const specFile = env[win.ENV_SPEC]
+  if (typeof specFile !== 'string' || !path.isAbsolute(specFile)) return Object.freeze({ mode: 'foreground' })
+  const same = (a, b) => { const x = real(a), y = real(b); return x !== null && y !== null && x.toLowerCase() === y.toLowerCase() }
+  try {
+    const spec = readPlist(specFile, { platform: 'win32' })
+    const args = spec.ProgramArguments
+    if (!win.validTaskName(spec.Label) || !Array.isArray(args) || args.length < 3 ||
+        !args.every(arg => typeof arg === 'string') || !same(args[1], entry)) {
+      return Object.freeze({ mode: 'foreground', reason: 'service entry differs' })
+    }
+    if (String(env[win.ENV_HOST_PID]) !== String(ppid)) {
+      return Object.freeze({ mode: 'foreground', reason: 'service host differs' })
+    }
+    return Object.freeze({ mode: 'managed', label: spec.Label, plist: specFile, entry: args[1],
+      logFile: typeof spec.StandardErrorPath === 'string' ? spec.StandardErrorPath : null })
+  } catch {
+    return Object.freeze({ mode: 'foreground', reason: 'service definition unreadable' })
+  }
+}
+
 // launchd names its job in XPC_SERVICE_NAME. The job counts as managing this
 // process only when its plist starts this exact entry and launchd reports this
 // exact PID; anything else is a foreground run.
 function detectRunMode({ privateBuild, entry, env = process.env, pid = process.pid,
-  uid = process.getuid?.(), home = os.homedir(), exec = execFileSync } = {}) {
+  uid = process.getuid?.(), home = os.homedir(), exec = execFileSync,
+  platform = process.platform, ppid = process.ppid } = {}) {
   if (privateBuild === true) return Object.freeze({ mode: 'dev' })
+  if (platform === 'win32') return detectWindowsRunMode({ entry, env, ppid })
   const label = env.XPC_SERVICE_NAME
   if (typeof label !== 'string' || !LABEL.test(label) || label === '0') {
     return Object.freeze({ mode: 'foreground' })
   }
   const plist = path.join(home, 'Library', 'LaunchAgents', `${label}.plist`)
   try {
-    const spec = readPlist(plist, { exec })
+    const spec = readPlist(plist, { exec, platform })
     const args = spec.ProgramArguments
     if (spec.Label !== label || !Array.isArray(args) || args.length < 3 ||
         !args.every(arg => typeof arg === 'string') ||
@@ -81,7 +112,10 @@ function parseDisabled(printed, label) {
   const match = new RegExp(`^\\s*"${quoted}"\\s*=>\\s*(\\S+)\\s*$`, 'm').exec(printed)
   return !!match && (match[1] === 'disabled' || match[1] === 'true')
 }
-function jobDisabled({ label, uid = process.getuid?.(), exec = execFileSync } = {}) {
+// Windows: re-registering the task enables it, so the switch never meets a
+// disabled job there.
+function jobDisabled({ label, uid = process.getuid?.(), exec = execFileSync, platform = process.platform } = {}) {
+  if (platform === 'win32') return false
   try {
     return parseDisabled(exec('/bin/launchctl', ['print-disabled', `gui/${uid}`],
       { encoding: 'utf8', timeout: 10_000 }), label)
@@ -106,23 +140,48 @@ function defaultReleasesRoot(env = process.env, home = os.homedir()) {
   return path.join(home, '.local', 'share', 'sintbot', 'releases')
 }
 
-const entryOf = prefix => path.join(prefix, 'lib', 'node_modules', PACKAGE, 'bin', 'sintbot-v2.js')
+// npm --global --prefix: lib/node_modules on macOS, node_modules on Windows.
+const packageRoot = (prefix, platform = process.platform) => platform === 'win32'
+  ? path.join(prefix, 'node_modules', PACKAGE) : path.join(prefix, 'lib', 'node_modules', PACKAGE)
+const entryOf = (prefix, platform = process.platform) => path.join(packageRoot(prefix, platform), 'bin', 'sintbot-v2.js')
 
 function npmBin() {
   const sibling = path.join(path.dirname(process.execPath), 'npm')
   return fs.existsSync(sibling) ? sibling : 'npm'
 }
 
-async function defaultInstallVersion({ version, prefix, registry }) {
+// Windows: npm.cmd cannot be started without a shell, so npm's own script
+// runs under this node: next to node.exe, else next to an npm.cmd on PATH.
+function windowsNpm({ execPath = process.execPath, pathEnv = process.env.PATH || '', exists = fs.existsSync } = {}) {
+  const cli = dir => path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  for (const dir of [path.dirname(execPath), ...pathEnv.split(';').filter(Boolean)]) {
+    if (dir === path.dirname(execPath) || exists(path.join(dir, 'npm.cmd'))) {
+      if (exists(cli(dir))) return { file: execPath, args: [cli(dir)] }
+    }
+  }
+  throw new Error('npm was not found next to Node.js')
+}
+const WINDOWS_ENV = ['APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USERDOMAIN',
+  'SystemRoot', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'ProgramData', 'ProgramFiles', 'NUMBER_OF_PROCESSORS',
+  'PROCESSOR_ARCHITECTURE']
+
+async function defaultInstallVersion({ version, prefix, registry, platform = process.platform }) {
   const env = {}
   for (const key of ['PATH', 'HOME', 'USER', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
-    'http_proxy', 'https_proxy', 'no_proxy', 'LANG', 'LC_ALL']) {
+    'http_proxy', 'https_proxy', 'no_proxy', 'LANG', 'LC_ALL', ...(platform === 'win32' ? WINDOWS_ENV : [])]) {
     if (process.env[key] !== undefined) env[key] = process.env[key]
   }
+  const args = ['install', '--global', '--prefix', prefix, `--registry=${registry}`,
+    '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', `${PACKAGE}@${version}`]
   try {
-    await execFileAsync(npmBin(), ['install', '--global', '--prefix', prefix, `--registry=${registry}`,
-      '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', `${PACKAGE}@${version}`],
-    { timeout: 10 * 60_000, maxBuffer: 4 * 1024 * 1024, env })
+    if (platform === 'win32') {
+      const npm = windowsNpm()
+      await execFileAsync(npm.file, [...npm.args, ...args],
+        { timeout: 10 * 60_000, maxBuffer: 4 * 1024 * 1024, env, windowsHide: true })
+    } else {
+      await execFileAsync(npmBin(), args,
+        { timeout: 10 * 60_000, maxBuffer: 4 * 1024 * 1024, env })
+    }
   } catch (error) {
     throw new Error(`安装 v${version} 失败（退出码 ${error?.code ?? '未知'}）；没有提权，也没有改用其他版本`)
   }
@@ -130,8 +189,8 @@ async function defaultInstallVersion({ version, prefix, registry }) {
 
 // The same verification as the public installer, in a child process so the
 // service never loads modules of another version.
-function defaultVerifyInstall({ version, prefix }) {
-  const root = path.join(prefix, 'lib', 'node_modules', PACKAGE)
+function defaultVerifyInstall({ version, prefix, platform = process.platform }) {
+  const root = packageRoot(prefix, platform)
   // Only literal requires in this file: the package builder rejects computed ones.
   const script = `
 const fs = require('node:fs');
@@ -147,7 +206,7 @@ const { pathToFileURL } = require('node:url');
 })().catch(() => process.exit(1));`
   try {
     execFileSync(process.execPath, ['-e', script, root, version], { timeout: 60_000, stdio: 'ignore', cwd: '/' })
-    const reported = execFileSync(process.execPath, [entryOf(prefix), 'version'],
+    const reported = execFileSync(process.execPath, [entryOf(prefix, platform), 'version'],
       { encoding: 'utf8', timeout: 30_000, cwd: '/' }).trim()
     if (reported !== version) throw new Error('version differs')
   } catch {
@@ -155,7 +214,10 @@ const { pathToFileURL } = require('node:url');
   }
 }
 
-function defaultSpawnSwitch({ entry, stateFile }) {
+// Windows: the switch runs as a one-off scheduled task, outside the service
+// task it ends; its process id is recorded by the switch itself (null here).
+function defaultSpawnSwitch({ entry, stateFile, label, platform = process.platform }) {
+  if (platform === 'win32') return require('./winservice').startSwitchTask({ label, entry, stateFile })
   const child = spawn(process.execPath, [entry, 'upgrade-switch', '--state', stateFile],
     { detached: true, stdio: 'ignore', cwd: '/', env: process.env })
   child.unref()
@@ -352,8 +414,8 @@ function createC2Updater({ currentVersion, runMode, stateFile, dataDir, configPa
       backupDir: path.join(dataDir, 'upgrades', new Date(now()).toISOString().replace(/[:.]/g, '-')),
       steps: [] }, `正在切换到 v${job.to}；期间的消息会提示稍后重发`)
     try {
-      const pid = spawnSwitch({ entry: runMode.entry, stateFile })
-      setJob({ helperPid: pid })
+      const pid = spawnSwitch({ entry: runMode.entry, stateFile, label: runMode.label })
+      if (pid !== null) setJob({ helperPid: pid })
     } catch (error) {
       // This version keeps running: its own start recorded it as the baseline.
       if (silent) baseline(currentVersion)
@@ -420,4 +482,4 @@ function createC2UpgradeGate({ isRunning, service, capacity, assertJournalScope 
 }
 
 module.exports = { createC2Updater, createC2UpgradeGate, detectRunMode, parseDisabled, jobDisabled, registriesFromEnv, defaultReleasesRoot,
-  entryOf, journalHashes, readPlist, defaultVerifyInstall, REGISTRIES, PACKAGE }
+  entryOf, packageRoot, windowsNpm, journalHashes, readPlist, defaultVerifyInstall, defaultSpawnSwitch, REGISTRIES, PACKAGE }

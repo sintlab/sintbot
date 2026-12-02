@@ -155,7 +155,8 @@ function workdirInput(input, { home = os.homedir(), platform = process.platform 
   const tidy = p.replace(/[\\/]+$/, '') || p
   const cmp = platform === 'win32' ? tidy.replace(/\//g, '\\') : tidy
   if (pp.normalize(cmp) !== cmp) return { error: `workdir 请写规范的绝对路径(不含 . 或 .. 段、不重复分隔符): ${p}` }
-  return { path: p }
+  // Windows 上 `/` 和 `\` 都认,存的时候统一成 `\`(`~/a` 展开后不会变成 `C:\Users\u/a` 这种混写)
+  return { path: platform === 'win32' ? p.replace(/\//g, '\\') : p }
 }
 
 // 向导绑群时的默认项目目录(1.0.4):第一个项目根目录下、以群名命名的子目录;不知道群名(手填的 ID)就用 my-project。

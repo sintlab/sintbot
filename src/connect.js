@@ -12,6 +12,9 @@ const path = require('node:path')
 const readline = require('node:readline')
 const { parseArgs } = require('node:util')
 const core = require('./agent/privatecore')
+// npm-installed executors are .cmd shims on Windows; probe them as the runners start them.
+const { runnableCommand } = require('./agent/winexec')
+const { openCommand } = require('./openurl')
 const { atomicWriteJSON, withFileLock } = require('./core/store')
 const { installationStateDir, MANIFEST } = require('./c2install')
 const { defaultProjectsRoot, tooWideReason, realpathLenient, resolveProjectsRoots, defaultWorkdir } = require('./projectsroot')
@@ -68,6 +71,7 @@ function defaultDeps(deps) {
     stderr: process.stderr,
     env: process.env,
     home: os.homedir(),
+    platform: process.platform,
     tmpdir: os.tmpdir(),
     userName: localUserName(),
     isTTY: !!(process.stdin.isTTY && process.stderr.isTTY),
@@ -126,6 +130,21 @@ function sdkAddons(addons) {
 
 const escapeHtml = text => String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch])
 const shellQuote = text => "'" + String(text).replace(/'/g, "'\\''") + "'"
+// PowerShell, the terminal a Windows user has: single quotes double inside.
+const psQuote = text => "'" + String(text).replace(/'/g, "''") + "'"
+
+// The command that starts the service just set up, for the terminal of this
+// system: install.sh puts a launcher under ~/.local/share/sintbot/bin,
+// install.ps1 puts sintbot.cmd at the top of the same folder.
+function startCommand(d, fs, configPath, stateDir) {
+  const base = path.join(d.home, '.local', 'share', 'sintbot')
+  if (d.platform === 'win32') {
+    const bin = fs.existsSync(path.join(base, 'sintbot.cmd')) ? '& "$env:USERPROFILE\\.local\\share\\sintbot\\sintbot.cmd"' : 'sintbot'
+    return `${bin} start --config ${psQuote(configPath)} --data-dir ${psQuote(stateDir)} --ui`
+  }
+  const bin = fs.existsSync(path.join(base, 'bin', 'sintbot')) ? '"$HOME/.local/share/sintbot/bin/sintbot"' : 'sintbot'
+  return `${bin} start --config ${shellQuote(configPath)} --data-dir ${shellQuote(stateDir)} --ui`
+}
 
 // One SVG rect per run of dark modules, quiet zone 4 modules. White ground in every theme so a phone can read it.
 function qrSvg(url, attrs = '') {
@@ -257,7 +276,8 @@ function assertServiceStopped(fs, stateDir, isAlive = pid => { try { process.kil
 function probeRunners(spawnSync, env) {
   const runners = {}
   for (const runner of RUNNERS) {
-    const probe = spawnSync(runner, ['--version'], { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024, env })
+    const { file, spawnArgs } = runnableCommand(runner, ['--version'])
+    const probe = spawnSync(file, spawnArgs, { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024, env, windowsHide: true })
     runners[runner] = !probe.error && probe.status === 0 && new RegExp(runner, 'i').test(probe.stdout || '')
   }
   return runners
@@ -267,7 +287,8 @@ function probeRunners(spawnSync, env) {
 // no quota); a revoked token still reads as signed in and fails on first use.
 function probeSignedIn(runner, spawnSync, env) {
   const args = runner === 'claude' ? ['auth', 'status', '--json'] : ['login', 'status']
-  const r = spawnSync(runner, args, { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024, env })
+  const { file, spawnArgs } = runnableCommand(runner, args)
+  const r = spawnSync(file, spawnArgs, { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024, env, windowsHide: true })
   if (r.error || r.status !== 0) return false
   if (runner === 'claude') {
     try { return JSON.parse(r.stdout || '{}').loggedIn === true } catch { return false }
@@ -506,7 +527,8 @@ async function connectFlow(argv, d, abort) {
           const page = path.join(qrDir, 'feishu-qr.html')
           fs.writeFileSync(page, qrPage(url), { mode: 0o600 })
           if (values['no-open'] !== true) {
-            const child = d.spawn('open', [page], { stdio: 'ignore', detached: true })
+            const { file, args } = openCommand(page)
+            const child = d.spawn(file, args, { stdio: 'ignore', detached: true })
             child.on?.('error', () => {})
             child.unref?.()
           }
@@ -704,9 +726,7 @@ async function connectFlow(argv, d, abort) {
   } catch (error) { plan = decide('init', { code: LOCAL_FAILURE, msg: error?.message || String(error) }) }
   if (plan.verdict === 'stop') return 1
   if (live) { live.onBound?.({ appId, chatId, name: chatName }); return 0 }
-  const installed = path.join(d.home, '.local', 'share', 'sintbot', 'bin', 'sintbot')
-  const bin = fs.existsSync(installed) ? '"$HOME/.local/share/sintbot/bin/sintbot"' : 'sintbot'
-  stdout.write(`${plan.notice}\n${bin} start --config ${shellQuote(configPath)} --data-dir ${shellQuote(stateDir)} --ui\n`)
+  stdout.write(`${plan.notice}\n${startCommand(d, fs, configPath, stateDir)}\n`)
   return 0
 }
 
@@ -1000,4 +1020,4 @@ async function scannerName(client, openId, sdkName, basic, d, lang = 'zh') {
   return { person: name, group: name ? core.connectManifest(basic, name, d.version, lang).appPreset.name : '' }
 }
 
-module.exports = { runConnect, runLocalSetup, runWecomSetup, runSlackSetup, CONNECT_OPTIONS, sdkAddons, qrPage, qrSvg, failureInput, probeRunners, probeSignedIn, chooseGroupModel, EXIT_INTERRUPTED, connectModelCatalog, applyInitialGroupDefaults }
+module.exports = { runConnect, startCommand, runLocalSetup, runWecomSetup, runSlackSetup, CONNECT_OPTIONS, sdkAddons, qrPage, qrSvg, failureInput, probeRunners, probeSignedIn, chooseGroupModel, EXIT_INTERRUPTED, connectModelCatalog, applyInitialGroupDefaults }

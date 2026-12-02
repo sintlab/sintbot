@@ -74,7 +74,11 @@ function humanizeGitError(out) {
 // 路径比对一律过 realpath:git 的 --show-toplevel 返回**解析过符号链接**的真实路径,而
 // 配置里的 workdir 常是带软链的写法(macOS 的 /var→/private/var、或 ~/Projects 是软链)。
 // 直接 resolve 比对会把「本目录自己的仓库」误判成「嵌套在别人的仓库里」。
-const realpath = (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
+// Windows:git 给的是长文件名、正斜杠(C:/Users/Administrator/…),临时目录常是 8.3 短名(ADMINI~1);
+// 只有 native realpath 会把短名展开,且那边路径不分大小写 ⇒ 比对前统一小写。
+const realpath = process.platform === 'win32'
+  ? (p) => { try { return fs.realpathSync.native(p).toLowerCase() } catch { return path.resolve(p).toLowerCase() } }
+  : (p) => { try { return fs.realpathSync(p) } catch { return path.resolve(p) } }
 
 // workdir 的 git 现状:是不是仓库、origin 指向哪、当前分支(空仓库也能拿到)。
 async function repoStatus(workdir) {

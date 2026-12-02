@@ -45,7 +45,6 @@ oauth_config:
       - channels:read
       - groups:read
       - users:read
-      - reactions:write
       - files:read
       - files:write
       - commands

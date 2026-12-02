@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '9a95c4e814832961438faa80dc0563a5dd0e19664290fa47d7937f97a65a0813'
+const EXPECTED_SHA256 = '761dfcc8becf0823d1d8baabd29aa01a751e3680b208fe869e1a3efe20d0a315'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -329,10 +329,20 @@ function claudeBuildArgs(options) {
   }
 }
 
+// Event data from an executor goes to the core as JSON. A value nested deeper
+// than the JavaScript stack allows (sooner on Windows than on macOS) fails the
+// same clean way as one the core itself refuses, not with a stack overflow.
+function encodeEventJson(value, context) {
+  try { return encoder.encode(JSON.stringify(value)) } catch (error) {
+    if (error instanceof RangeError) throw new Error(`SintBot binary core could not ${context}`)
+    throw error
+  }
+}
+
 function claudeNormalizeEvent(event) {
   const errorJson = event && event.is_error && Array.isArray(event.errors)
     ? event.errors.map((item) => JSON.stringify(item) ?? null) : null
-  const input = encoder.encode(JSON.stringify({ event, errorJson }))
+  const input = encodeEventJson({ event, errorJson }, 'normalize Claude event')
   const inputPtr = core.alloc(input.length)
   let outputPtr = 0, outputSize = 0
   try {
@@ -360,7 +370,7 @@ function claudeNormalizeEvent(event) {
 }
 
 function coreJson(name, inputValue, context) {
-  const input = encoder.encode(JSON.stringify(inputValue))
+  const input = encodeEventJson(inputValue, context)
   const inputPtr = core.alloc(input.length)
   let outputPtr = 0, outputSize = 0
   try {

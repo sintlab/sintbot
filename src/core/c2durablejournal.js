@@ -9,6 +9,15 @@ const { isDeepStrictEqual } = require('node:util')
 const { callbackRegistrationId } = require('./c2eventidentity')
 const { validatePersistentReceipts } = require('./c2persistrelation')
 
+// A rename or a new file is made durable on POSIX by syncing its directory.
+// Windows cannot open a directory for fsync (EPERM); NTFS journals the
+// metadata itself and the file has been synced, so there it is skipped.
+function syncDir(dir) {
+  if (process.platform === 'win32') return
+  const dirFd = fs.openSync(dir, 'r')
+  try { fs.fsyncSync(dirFd) } finally { fs.closeSync(dirFd) }
+}
+
 const MAGIC = Buffer.from('SBOT-C2-JOURNAL-v1\n')
 const FRAME_HEADER = 36 // uint32be payload length, then SHA-256 of payload
 const MAX_RECORD_BYTES = 8 * 1024 * 1024
@@ -594,8 +603,7 @@ class C2DurableJournal {
       writeAll(fd, MAGIC, 0)
       writeAll(fd, genesis, MAGIC.length)
       fs.fsyncSync(fd)
-      const dirFd = fs.openSync(path.dirname(file), 'r')
-      try { fs.fsyncSync(dirFd) } finally { fs.closeSync(dirFd) }
+      syncDir(path.dirname(file))
     } finally { fs.closeSync(fd) }
     return C2DurableJournal.open(file, options)
   }
@@ -1041,8 +1049,7 @@ class C2DurableJournal {
       const beforeBytes = this.#offset
       fs.renameSync(temp, this.#file)
       renamed = true
-      const dirFd = fs.openSync(dir, 'r')
-      try { fs.fsyncSync(dirFd) } finally { fs.closeSync(dirFd) }
+      syncDir(dir)
       const current = fs.statSync(this.#file, { bigint: true })
       this.#offset = MAGIC.length + bytes.length
       this.#fileIdentity = identity(current)

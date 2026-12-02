@@ -1,6 +1,6 @@
 {
   "name": "sintbot",
-  "version": "1.5.9",
+  "version": "1.5.10",
   "private": false,
   "description": "A free, open-source personal AI agent on your Mac: local conversations, Slack, Feishu groups and WeCom chats with Codex or Claude Code.",
   "bin": {
@@ -12,7 +12,8 @@
     "node": ">=22"
   },
   "os": [
-    "darwin"
+    "darwin",
+    "win32"
   ],
   "files": [
     "CHANGELOG.en.json",
@@ -32,6 +33,7 @@
     "docs/zh-CN/platforms/slack.md",
     "docs/zh-CN/platforms/wecom.md",
     "install.sh",
+    "install.ps1",
     "src/agent/claudeagents.js",
     "src/agent/claudecli.js",
     "src/agent/claudecode.js",
@@ -126,10 +128,12 @@
     "src/gitrepo.js",
     "src/groupbrain.js",
     "src/installdeps.js",
+    "src/ipcpath.js",
     "src/leftover.js",
     "src/machinefacts.js",
     "src/modelcatalog.js",
     "src/modelpending.js",
+    "src/openurl.js",
     "src/platform/board.js",
     "src/platform/feishu.js",
     "src/platform/local.js",
@@ -159,6 +163,8 @@
     "src/schedulescript.js",
     "src/scheduleservice.js",
     "src/scheduletime.js",
+    "src/service.js",
+    "src/servicecmd.js",
     "src/setupmodels.js",
     "src/setupserver.js",
     "src/slackattach.js",
@@ -194,7 +200,9 @@
     "src/slackfiles.js",
     "src/slackprogress.js",
     "src/slackthread.js",
-    "src/slacktools.js"
+    "src/slacktools.js",
+    "src/winservice.js",
+    "src/winservicehost.js"
   ],
   "scripts": {
     "start": "node bin/sintbot-v2.js start"

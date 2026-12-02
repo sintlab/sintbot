@@ -19,7 +19,7 @@ const closedRunnerErrors = new WeakSet()
 const isClosedRunnerError = error => !!error && typeof error === 'object' && closedRunnerErrors.has(error)
 const closedError = error => { closedRunnerErrors.add(error); return error }
 const { StringDecoder } = require('node:string_decoder')
-const { IS_WIN, resolveSpawn } = require('./winexec')
+const { resolveSpawn, killChildTree } = require('./winexec')
 const { tagError } = require('./errtag') // 出错原话 → quota / sessionMissing / transient 之一(优先级只在那一处定),与 claude runner 共用
 const { sandboxTier, codexBuildPrompt, codexBuildArgs, codexNormalizeEvent, codexParseError, codexEffortRejection } = require('./privatecore')
 const { coreFailedResult } = require('./errtag')
@@ -294,13 +294,9 @@ function runOnce(opts, effort) {
       resolve(result)
     }
     const killChild = () => {
-      if (IS_WIN && child.pid) {
-        try { spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }) } catch {}
-        try { child.kill() } catch {} // also TerminateProcess the shim directly
-        return
-      }
-      try { child.kill('SIGTERM') } catch { /* already gone */ }
-      const reapTimer = setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, softStopGraceMs)
+      // On Windows this ends the tree, then the shim (see killChildTree).
+      killChildTree(child, 'SIGTERM')
+      const reapTimer = setTimeout(() => killChildTree(child, 'SIGKILL'), softStopGraceMs)
       reapTimer.unref?.()
     }
     // Resolve on the process 'close' — NOT on `turn.completed`. Codex finalizes its session

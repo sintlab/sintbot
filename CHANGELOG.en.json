@@ -1,5 +1,28 @@
 [
   {
+    "version": "1.5.14",
+    "date": "2026-12-04",
+    "name": "Codex compaction line",
+    "items": [
+      {
+        "t": "Codex context bar shows the compaction line",
+        "d": "A Codex conversation’s context bar now marks its compaction line too: the model card’s line or nine tenths of the current window, whichever is lower. A Codex model added now starts with a 400k-token compaction line; existing models are unchanged, and you can change it on the model card."
+      },
+      {
+        "t": "Quota reset times to one decimal",
+        "d": "On the overview, a model quota’s reset time shows one decimal place when it is given in hours or days."
+      },
+      {
+        "t": "Two fixes on the setup page",
+        "d": "Once setup is connected, the page no longer asks you to keep the window open. Reloading the page mid-setup shows the steps for the platform being connected, not the default one."
+      },
+      {
+        "t": "Windows: clearer messages",
+        "d": "On Windows, the service log’s first line before setup says this PC instead of this Mac. When Windows denies access while registering the background service, the message says to run the terminal as administrator and try again."
+      }
+    ]
+  },
+  {
     "version": "1.5.13",
     "date": "2026-12-02",
     "name": "A tidier setup page and Settings",

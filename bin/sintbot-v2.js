@@ -92,7 +92,7 @@ async function runSetupMode({ configFile, dataDir, host, port, open }) {
   await setup.listen()
   if (process.env.SINTBOT_SETUP_NO_INSTALL !== '1') installer.ensure()
   const url = `http://${host === '::1' ? '[::1]' : host}:${port}/`
-  process.stderr.write(`SintBot is not set up yet. Open ${url} to connect Feishu or Slack, or to start with a conversation on this Mac.\n`)
+  process.stderr.write(`SintBot is not set up yet. Open ${url} to connect Feishu or Slack, or to start with a conversation on this ${process.platform === 'win32' ? 'PC' : 'Mac'}.\n`)
   if (open && (process.platform === 'darwin' || process.platform === 'win32')) require('../src/openurl').openInBrowser(url)
   // Ctrl-C: cancel the run (runConnect stops at its next step boundary, writing
   // nothing), wait for it to end, then exit.

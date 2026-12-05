@@ -4272,9 +4272,11 @@ classifyDurableV2UnresolvedTurn({ chatId, receiptId, turnToken, effectId,
   }
 
   // What the console's context bar needs about compaction, as facts: the
-  // in-turn threshold, whether the CLI can compact on request, the running
-  // compaction and the last outcome of this session. The view is the core's.
-  compactionFacts(chatId) {
+  // in-turn threshold (Codex's own included), whether the CLI can compact on
+  // request, the running compaction, the last outcome of this session and the
+  // usable window the context bar is drawn against (0 when not known).
+  // The view is the core's.
+  compactionFacts(chatId, window = 0) {
     const group = this.cfg.groups?.[chatId]
     if (!group) return null
     const rt = this.rts.get(chatId) || null
@@ -4286,9 +4288,10 @@ classifyDurableV2UnresolvedTurn({ chatId, receiptId, turnToken, effectId,
     const kept = rt?.v2LastCompact && rt.v2LastCompact.sid === sid ? rt.v2LastCompact : null
     const last = kept ? { status: kept.status, pre: kept.pre, post: kept.post, at: kept.at, secs: kept.secs }
       : sid && stats?.sessionId === sid && stats.compactedAt ? { status: 'compacted', pre: 0, post: 0, at: stats.compactedAt, secs: 0 } : null
-    return { runner: provider.runner || 'claude', threshold: provider.runner === 'codex' ? 0 : this._idleCompactThreshold(provider),
+    return { runner: provider.runner || 'claude', threshold: this._idleCompactThreshold(provider),
       canCompact: this._idleCompactCapability(rt, name),
-      compacting: rt?.v2Compacting && !rt.v2Compacting.skip ? { waiting: rt.v2Compacting.waiting === true } : null, last }
+      compacting: rt?.v2Compacting && !rt.v2Compacting.skip ? { waiting: rt.v2Compacting.waiting === true } : null, last,
+      window: Number.isFinite(window) && window > 0 ? window : 0 }
   }
 
   stop(chatId) {

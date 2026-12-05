@@ -249,7 +249,7 @@ test('--basic skips the scope and publish calls and drops the patch scope from t
   assert.deepEqual(h.scan.addons.events, { items: { tenant: ['im.message.receive_v1', 'im.message.recalled_v1'] } })
   assert.deepEqual(h.scan.addons.callbacks, { items: ['card.action.trigger'] })
   assert.equal(h.scan.addons.preset, false)
-  assert.deepEqual(JSON.parse(fs.readFileSync(h.configPath, 'utf8')).providers, { codex: { runner: 'codex' } })
+  assert.deepEqual(JSON.parse(fs.readFileSync(h.configPath, 'utf8')).providers, { codex: { runner: 'codex', ...core.modelDefaults('codex') } })
 })
 
 test('--chat binds the given group without creating one', async t => {

@@ -1363,8 +1363,8 @@ h4.sec{font-size:12px;line-height:18px;font-weight:500;color:var(--dim);margin:1
 .qname b{min-width:0;font-size:13px;line-height:20px;font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qname .model-logo{flex:none;width:16px;height:16px;--s:16}
 .qname .quse{flex:1;font-size:11px;line-height:16px;color:var(--muted);white-space:nowrap;text-align:right}
-/* 窗口行:名称 · 细条 · 已用 · 距重置,四列对齐;数字等宽 */
-.qrow{display:grid;grid-template-columns:34px minmax(32px,1fr) 34px 26px;align-items:center;column-gap:8px;height:20px;font-size:12px;line-height:20px}
+/* 窗口行:名称 · 细条 · 已用 · 距重置,四列对齐;数字等宽。距重置带一位小数,最长「23.5h」五个字符(11px 约 34px) */
+.qrow{display:grid;grid-template-columns:34px minmax(32px,1fr) 34px 36px;align-items:center;column-gap:8px;height:20px;font-size:12px;line-height:20px}
 .qrow .ql{color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qrow:not(.amt) .ql{font-family:var(--mono);font-size:11px}
 .qrow .qbar{position:relative;height:4px;border-radius:999px;background:var(--sb-well);box-shadow:var(--sb-sunk);overflow:hidden}
@@ -2321,7 +2321,7 @@ function uvRowHtml(r){
   if(r.type==='window'&&r.reset===true)return `<div class="qrow" title="这个窗口已经重置，下次查询后显示新数"><span class="ql">${uvLabel(r)}</span><span class="qbar"><i style="width:0%"></i></span><span class="qv qreset">已重置</span></div>`;
   const st=r.stale===true?' stale':'';
   if(r.type==='window'){const pct=Math.max(0,Math.min(100,+r.percent||0));
-    return `<div class="qrow${lv}${st}" title="${esc(st?UV_STALE_TIP:uvTip(r))}"><span class="ql">${uvLabel(r)}</span><span class="qbar"><i style="width:${pct}%"></i></span><span class="qv" data-i18n-skip>${pct}%</span><span class="qr" data-i18n-skip>${r.left&&UV_UNIT[r.left.unit]?esc(+r.left.n+r.left.unit):''}</span></div>`;}
+    return `<div class="qrow${lv}${st}" title="${esc(st?UV_STALE_TIP:uvTip(r))}"><span class="ql">${uvLabel(r)}</span><span class="qbar"><i style="width:${pct}%"></i></span><span class="qv" data-i18n-skip>${pct}%</span><span class="qr" data-i18n-skip>${r.leftShort&&UV_UNIT[r.leftShort.unit]?esc(r.leftShort.n+r.leftShort.unit):''}</span></div>`;}
   if(r.type==='amount')return `<div class="qrow amt${st}"${st?` title="${UV_STALE_TIP}"`:''}><span class="ql">${UV_AMOUNT[r.label]||esc(r.label||'')}</span><span class="qamt">${uvAmount(r)}</span></div>`;
   if(r.type==='note'&&UV_NOTE[r.code])return `<div class="qrow note${lv}" title="${esc(UV_NOTE_TIP[r.code])}">${r.level==='crit'?IC.warn+' ':''}<span>${UV_NOTE[r.code]}</span></div>`;
   return '';

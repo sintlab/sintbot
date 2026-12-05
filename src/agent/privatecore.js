@@ -1,9 +1,9 @@
-// ABI v54 adapter for the built-in decision core. Manifest assembly still stays in JS.
+// ABI v55 adapter for the built-in decision core. Manifest assembly still stays in JS.
 const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '761dfcc8becf0823d1d8baabd29aa01a751e3680b208fe869e1a3efe20d0a315'
+const EXPECTED_SHA256 = 'aa9840a8c5de6b6e14e3d8f00a4e90b45bafe5094881294dcf45598dda38263e'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 54) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 55) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1321,7 +1321,7 @@ function contextView(input) {
 }
 
 // What a model card made now starts with (the in-turn compaction line of a
-// Claude Code card; none for Codex).
+// Claude Code or a Codex card, each its executor's own).
 function modelDefaults(runner) {
   const value = coreJson('model_defaults', { runner }, 'decide a new model card')
   if (!isObject(value) || !isCount(value.autocompactTokens) ||

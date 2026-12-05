@@ -220,7 +220,7 @@ const activityPanel = (() => {
       : last?.code === 'failed' ? tr('上次整理没成功','Last tidy failed') + at : ''
     text(note, noteText); note.hidden = !noteText
     if (cv?.state) note.dataset.s = 'run'; else if (last && last.code !== 'compacted') note.dataset.s = 'warn'; else delete note.dataset.s
-    const lines = (cv?.marks || []).map(m => m.kind === 'idle' ? tr('整理线 ','Tidy line ') + num(m.tokens) + tr('（一轮结束后空闲时整理）',' (tidied after a turn, while idle)')
+    const lines = marks.map(m => m.kind === 'idle' ? tr('整理线 ','Tidy line ') + num(m.tokens) + tr('（一轮结束后空闲时整理）',' (tidied after a turn, while idle)')
       : tr('压缩线 ','Compaction line ') + num(m.tokens) + tr('（到了就在任务中途压缩）',' (compacted mid-task once reached)'))
     c.title = tr('上下文','Context') + (ctx ? ' · ' + quality + (ctx.measuredAt ? ' · ' + stamp(ctx.measuredAt) : '') : '') + (lines.length ? '\n' + lines.join('\n') : '')
     n.title = [nameOf(g), g.workdir || g.project, tr('思考深度 ','Reasoning ') + (g.reasoningEffort || tr('默认','default')), g.sessionId ? tr('会话 ','Session ') + String(g.sessionId).slice(-6) : ''].filter(Boolean).join('\n')

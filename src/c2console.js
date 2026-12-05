@@ -117,11 +117,11 @@ const { contextView } = require('./agent/privatecore')
 
 // What the context bar says about compaction for one conversation: the two
 // lines, a running compaction and the last outcome, as the core reads the
-// engine's facts. Nothing to say (not opened, an error) is null: the bar
-// stays as it is.
-function compactionView(engine, chatId) {
+// engine's facts and the window the bar is drawn against. Nothing to say
+// (not opened, an error) is null: the bar stays as it is.
+function compactionView(engine, chatId, window) {
   try {
-    const facts = engine?.compactionFacts?.(chatId)
+    const facts = engine?.compactionFacts?.(chatId, window)
     return facts ? contextView(facts) : null
   } catch { return null }
 }
@@ -305,9 +305,10 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
       const pending = snapshot?.receipts?.pending || []
       const queued = snapshot?.state?.lanes?.queue?.[chatId]?.queue?.length || 0
       queue += queued
+      const context = activity?.context(chatId, (binding?.engine?.store || store)?.getSession(chatId),
+        !!rt?.v2NormalRouteActive, rt?.v2RunnerGeneration) || null
       groups[chatId] = {
-        context: activity?.context(chatId, (binding?.engine?.store || store)?.getSession(chatId),
-          !!rt?.v2NormalRouteActive, rt?.v2RunnerGeneration) || null,
+        context,
         busy: !!rt?.v2NormalRouteActive,
         finalizing: !!rt?.v2TerminalStarted,
         followups: !!rt?.v2SteerControl && !rt?.v2SteerClosing && !rt?.v2TerminalStarted,
@@ -315,7 +316,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
         queueFaulted: !group.paused && (!binding || (!rt?.v2NormalRouteActive && !!binding.gate?.blocked)),
         waitingForCapacity: !!rt?.v2AdmissionPending,
         // Compaction on the context bar: the engine's facts, the core's view.
-        compaction: compactionView(binding?.engine, chatId),
+        compaction: compactionView(binding?.engine, chatId, context?.windowTokens),
         sinceMs: rt?.v2StartedAt ? Math.max(0, now() - rt.v2StartedAt) : 0,
         sessionId: (binding?.engine?.store || store)?.getSession(chatId) || '',
         // Why a console injection would be refused right now (null = accepted).

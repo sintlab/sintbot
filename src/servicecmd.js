@@ -14,6 +14,26 @@ const { parseArgs } = require('node:util')
 
 const USAGE = 'Usage: sintbot service install|status|start|stop|restart|uninstall [--config <path>] [--data-dir <path>] [--dry-run]'
 
+// schtasks words its errors in the system language (and a Chinese console's
+// GBK output does not survive utf8 decoding), so a refused /Create is known by
+// "Access is denied", 拒绝访问 or 0x80070005, or else by asking whether this
+// terminal is elevated at all.
+const ACCESS_DENIED = /access is denied|拒绝访问|0x80070005/i
+const ELEVATE_HINT = 'Creating the scheduled task failed, most likely because this terminal is not running as administrator. '
+  + 'On the built-in Administrator account with Admin Approval Mode on, a terminal that is not elevated cannot create scheduled tasks. '
+  + 'Right-click the terminal, choose "Run as administrator", then run sintbot service install again.\n'
+
+// `net session` exits 0 only in an elevated session, whatever the system
+// language. → true / false, or null when net itself could not run.
+function elevated({ runCommand, env = process.env } = {}) {
+  const win = require('./winservice')
+  try {
+    const r = (runCommand || win.run)(win.systemExe('net.exe', env), ['session'])
+    if (r.ok) return true
+    return Number.isInteger(r.code) && r.code !== 0 ? false : null
+  } catch { return null }
+}
+
 // Directories on PATH that hold Claude Code or Codex: kept first in the service PATH.
 function executorDirs(pathEnv, exists = fs.existsSync) {
   const out = []
@@ -73,7 +93,11 @@ async function runServiceCommand(argv, { entry, platform = process.platform, hom
     }
     const result = svc.install(spec, { platform, home, ...options })
     for (const step of result.steps) out(`${step.ok ? 'ok ' : 'failed '} ${step.cmd}${step.ok || !step.err ? '' : `: ${step.err.split('\n')[0]}`}\n`)
-    if (result.steps.some(step => !step.ok)) return 1
+    if (result.steps.some(step => !step.ok)) {
+      const create = result.steps.find(step => !step.ok && /^schtasks \/Create\b/.test(step.cmd))
+      if (create && platform === 'win32' && (ACCESS_DENIED.test(create.err || '') || elevated({ runCommand: options.runCommand, env }) === false)) out(ELEVATE_HINT)
+      return 1
+    }
     await pause(1500)
     const st = svc.status({ platform, home, ...options })
     const config = configPath || path.join(home, '.sbot', 'config.json')

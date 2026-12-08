@@ -4,10 +4,14 @@
 //
 // The host's part is to keep the definitions and the ledger (src/schedules.js),
 // tell the time (src/scheduletime.js) and carry out effects (src/schedulefire.js).
-// Every decision is the core's (schedule_step, ABI 39):
+// Every decision is the core's (schedule_step, ABI 39 and 56):
 //   "due"     does this occurrence fire or is it skipped, is it written to the
 //             ledger, is a one-off task finished;
-//   "result"  how a finished occurrence reads in the task list.
+//   "result"  how a finished occurrence reads in the task list;
+//   "script"  what follows a script's run: nothing, one line, or the run
+//             handed to the conversation's agent ("admit": can the
+//             conversation take that turn now; "prompt": what the agent is
+//             told; "handover": how the occurrence then reads).
 // There is no fallback: a core that cannot answer stops scheduled tasks.
 //
 // Each tick, for every enabled task, the latest occurrence since the task was
@@ -60,6 +64,9 @@ const SAY = {
   atPast: () => '一次性时间已经过去',
   never: () => '这个时间表达式不会到点（例如 2 月 31 日），请检查',
   timeout: max => `超时须为 1–${max} 的整数（分钟）`,
+  escalate: () => 'escalate 须为布尔值',
+  thenType: () => '交棒后要做的事须为文字',
+  thenLong: (length, max) => `交棒后要做的事过长（${length} 字，上限 ${max}）`,
   enabled: () => 'enabled 须为布尔值',
   expired: () => '这个一次性任务的时间已经过去，请先修改时间',
   limit: max => `每个会话最多 ${max} 个定时任务，请先删除不用的`,
@@ -75,7 +82,7 @@ function refusalSamples() {
     SAY.nameMissing(), SAY.nameLines(), SAY.nameLong(61, 60), SAY.kind(), SAY.textMissing('model'), SAY.textMissing('script'),
     SAY.textMissing('say'), SAY.textLong(4001, 4000), SAY.slash(), SAY.zone(), SAY.whenBoth(), SAY.whenMissing(), SAY.atInvalid(),
     SAY.exprInvalid(), SAY.stepMinute('*/90'), SAY.stepHour('0-12/24'), SAY.atGap(), SAY.atPast(), SAY.never(), SAY.timeout(720),
-    SAY.enabled(), SAY.expired(), SAY.limit(20), SAY.total(), SAY.notSaved(),
+    SAY.escalate(), SAY.thenType(), SAY.thenLong(4001, 4000), SAY.enabled(), SAY.expired(), SAY.limit(20), SAY.total(), SAY.notSaved(),
     thrown(() => compileSchedule({ expr: ' ' })), thrown(() => compileSchedule({ at: 'x' })),
     thrown(() => compileSchedule({ expr: 'whenever' })), thrown(() => compileSchedule({ expr: '61 9 * * *' })),
     thrown(() => compileSchedule({ expr: '0 9 * * x' })), thrown(() => compileSchedule({ expr: '0 9 1-0 * *' })),
@@ -97,11 +104,12 @@ const refuse = (status, code, message) => { throw new ScheduleError(status, code
 //   store                the opened schedule store
 //   getConfig()          the live configuration (groups, timezone)
 //   chatFacts(chatId)    the `chat` object of the core's "due" step
-//   firing               { fire, notify, stop } (src/schedulefire.js)
+//   firing               { fire, notify, handOver, handoverFacts, linePosted, stop } (src/schedulefire.js)
 //   platformOf(chatId)   'feishu' | 'slack' | 'local' | 'wecom' | …
 function createScheduleService({ store, getConfig, chatFacts, firing, platformOf, core = scheduleStep,
   now = () => Date.now(), log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-  for (const hook of [getConfig, chatFacts, platformOf, core, now, log, setTimer, clearTimer, firing?.fire, firing?.notify, firing?.stop]) {
+  for (const hook of [getConfig, chatFacts, platformOf, core, now, log, setTimer, clearTimer, firing?.fire, firing?.notify,
+    firing?.handOver, firing?.handoverFacts, firing?.linePosted, firing?.stop]) {
     if (typeof hook !== 'function') throw new TypeError('schedule service needs explicit hooks')
   }
   if (!store || typeof store.claim !== 'function') throw new TypeError('schedule service needs its store')
@@ -179,6 +187,61 @@ function createScheduleService({ store, getConfig, chatFacts, firing, platformOf
     return verdict
   }
 
+  // What follows a script's run is the core's answer ("script"): nothing, one
+  // line about the failure, or the run handed to the conversation's agent (a
+  // failed one when the task says so, one that ended with status 10 when the
+  // task says what follows). Nothing is retried.
+  async function afterScript(task, occurrence, result) {
+    const plan = ask({ type: 'script', outcome: result.outcome,
+      exitCode: result.outcome === 'exit' ? result.exitCode : null, reason: result.reason ?? null,
+      escalate: task.escalate === true, handoff: typeof task.then === 'string' && !!task.then.trim(),
+      stopping: result.stopping === true })
+    const write = (status, { reason = result.reason ?? null, detail = result.detail ?? null } = {}) =>
+      store.settle(task.id, occurrence, { status, reason: status === 'ok' ? null : reason, detail, at: now() })
+    const say = async (text, what) => {
+      if (!text) return
+      const sent = await firing.notify(task, text)
+      if (sent !== 'sent') log(`scheduled script ${task.id}: ${what} ${sent}; not sent again`)
+    }
+    // A run that never became a process (no project folder, an unexpected
+    // error) has nothing to hand over: it is recorded and told as a failure.
+    if (plan.next === 'none' || plan.next === 'notice' || !result.run) {
+      write(plan.status)
+      // The run itself is already in the ledger.
+      if (plan.next !== 'none') await say(result.notice, 'failure notice')
+      return
+    }
+    // Can the conversation take the turn now? Asked before the line is posted
+    // and once more after it; the script may have run for hours, so this is
+    // not the question a due occurrence is put.
+    const gate = () => {
+      const answer = ask({ type: 'admit', chat: chatFacts(task.chatId) })
+      return answer.decision === 'fire' ? null : answer.reason
+    }
+    const closed = gate()
+    // What the agent is told is the core's wording, asked before anything is
+    // posted: a core that does not answer stops here, with nothing sent.
+    const handed = closed ? { outcome: 'post-failed', reason: 'handover-refused', detail: closed }
+      : await firing.handOver(task, occurrence, { next: plan.next, run: result.run, recheck: gate,
+        text: ask({ type: 'prompt', ...firing.handoverFacts(task, result.run, plan.next) }).text })
+    const verdict = ask({ type: 'handover', next: plan.next, outcome: handed.outcome })
+    const how = handed.outcome === 'posted' ? 'handed to the agent'
+      : `not handed to the agent (${[handed.reason, handed.detail].filter(Boolean).join(': ')})`
+    // A failed run keeps its own reason and output, with how the hand-over
+    // went in front. A handoff's run had nothing wrong: it reads as its
+    // hand-over does.
+    write(verdict.status, plan.next === 'handoff'
+      ? { reason: handed.outcome === 'posted' ? null : handed.reason ?? 'post-failed', detail: how }
+      : { reason: result.reason ?? null, detail: [how, result.detail].filter(Boolean).join(' · ') })
+    log(`scheduled script ${task.id}: ${plan.next}, ${how}`)
+    if (verdict.fallback === 'notice') {
+      // Nothing was posted: the failure line as for any failed run. The line
+      // saying it would be looked into is already there: say that it was not.
+      await say(plan.next === 'handoff' ? result.handoffNotice
+        : firing.linePosted(handed.reason) ? result.escalateNotice : result.notice, 'fallback notice')
+    }
+  }
+
   function launch(task, occurrence, zone) {
     // Asked again by a model task once its line is posted: the same question
     // with the facts of that moment (the claim just written is this very
@@ -190,13 +253,8 @@ function createScheduleService({ store, getConfig, chatFacts, firing, platformOf
     }
     const run = (async () => {
       const result = await firing.fire(task, occurrence, zone, { recheck })
-      const verdict = settle(task, occurrence, result)
-      // The core calls the run failed (and never retried): tell the
-      // conversation once. The run itself is already in the ledger.
-      if (task.kind === 'script' && verdict.status === 'failed' && result.notice) {
-        const sent = await firing.notify(task, result.notice)
-        if (sent !== 'sent') log(`scheduled script ${task.id}: failure notice ${sent}; not sent again`)
-      }
+      if (task.kind === 'script') await afterScript(task, occurrence, result)
+      else settle(task, occurrence, result)
     })().catch(error => log(`scheduled task ${task.id}: ${error?.message || String(error)}`))
       .finally(() => inflight.delete(run))
     inflight.add(run)
@@ -354,9 +412,24 @@ function createScheduleService({ store, getConfig, chatFacts, firing, platformOf
         timeoutMin = raw
       }
     }
+    // What follows a script's run (the core decides when; this only keeps
+    // what was set). Neither is kept for another kind of task.
+    let escalate = false, then = ''
+    if (kind === 'script') {
+      const rawEscalate = input.escalate !== undefined ? input.escalate : base?.kind === 'script' ? base.escalate === true : false
+      if (typeof rawEscalate !== 'boolean') refuse(400, 'escalate', SAY.escalate())
+      escalate = rawEscalate
+      const rawThen = input.then !== undefined ? input.then : base?.kind === 'script' ? base.then : undefined
+      if (given(rawThen)) {
+        if (typeof rawThen !== 'string') refuse(400, 'then', SAY.thenType())
+        then = rawThen.trim()
+        if (then.length > limits.text) refuse(400, 'then', SAY.thenLong(then.length, limits.text))
+      }
+    }
     if (input.enabled !== undefined && typeof input.enabled !== 'boolean') refuse(400, 'enabled', SAY.enabled())
     return { fields: { name, kind, ...when, ...(tz ? { tz } : {}), text, once: !!when.at,
-      ...(timeoutMin !== undefined ? { timeoutMin } : {}) }, rescheduled, zone }
+      ...(timeoutMin !== undefined ? { timeoutMin } : {}),
+      ...(escalate ? { escalate: true } : {}), ...(then ? { then } : {}) }, rescheduled, zone }
   }
   // A one-off whose minute has come cannot be switched on again.
   function assertCanEnable(task, at) {
@@ -397,6 +470,9 @@ function createScheduleService({ store, getConfig, chatFacts, firing, platformOf
       // does not count toward the conversation's task limit.
       retired: task.retired === true,
       timeoutMin: task.kind === 'script' ? task.timeoutMin ?? DEFAULT_TIMEOUT_MIN : null,
+      // What follows a script's run; null for the other kinds.
+      escalate: task.kind === 'script' ? task.escalate === true : null,
+      then: task.kind === 'script' ? task.then ?? '' : null,
       describe: describeSchedule(task, zone, at), nextRun,
       last: last ? { occurrence: last.occurrence * MINUTE_MS, status: last.status, reason: last.reason,
         at: last.at, detail: last.detail } : null,

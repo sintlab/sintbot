@@ -208,6 +208,18 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
   // restart" notice (a later save changes the file, not this process).
   const startedProxy = String((cfg.proxy && (cfg.proxy.https || cfg.proxy.http)) || '').trim()
   applyProxyEnv(cfg)
+  // With a proxy in use, model endpoints that answer a direct connection
+  // leave it: the exceptions follow the model cards as they are now, not as
+  // they were when the proxy was saved (src/endpointroute.js).
+  if (!preflightOnly) {
+    require('../src/endpointroute').createDirectRoute({
+      // Read from the file as it is, with the built-in card: loading the
+      // configuration proper would also replace what this service redacts.
+      cards: () => Object.values({ ...require('../src/config').DEFAULTS.providers,
+        ...(JSON.parse(require('node:fs').readFileSync(cfg._path, 'utf8')).providers || {}) }),
+      home: require('node:os').homedir(),
+      log: message => process.stderr.write(`C2 multi-group · ${message}\n`) }).start()
+  }
   const adding = new Set((installation.addedRoutes || []).map(route => route.chatId))
   // A conversation still waiting for a model (src/modelpending.js) does not
   // need its executable yet: on a new Mac it may still be installing.
@@ -791,7 +803,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
         sealHeld: chatId => heldResume.seal(chatId),
         // Restart from the console (null where this run does not come back by itself).
         restartService: consoleRestart ? () => consoleRestart.request() : null,
-        restartBusy: () => consoleRestart ? consoleRestart.busy() : false, startedProxy,
+        restartBusy: () => consoleRestart ? consoleRestart.busy() : false, startedProxy, claudeHome: require('node:os').homedir(),
         lastSealFailure: () => require('../src/c2consoleseal').lastSealFailure(stateDir),
         getUnconfigured: () => service.unconfiguredChats(), firstUse,
         log: message => process.stderr.write(`Console · ${message}\n`) })

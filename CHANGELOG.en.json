@@ -1,5 +1,36 @@
 [
   {
+    "version": "1.5.15",
+    "date": "2026-12-08",
+    "name": "Script tasks can hand over to the model; networking with API keys only",
+    "items": [
+      {
+        "t": "A script task can hand its run to the model",
+        "d": "A scheduled task that runs a command has two new optional settings. With “Hand a failed run to the model” on, a script that fails, times out or cannot start is no longer reported in one line: the conversation’s model gets the command, why it failed and the end of the output, and looks into it. With “What follows a handoff” filled in, a script that ends with exit code 10 counts as a success and its output goes to the model together with that text, while exit code 0 still says nothing: a script can check whether there is anything to do and involve the model only when there is. With neither set, a task behaves as before."
+      },
+      {
+        "t": "No proxy needed when models are reached at third-party endpoints",
+        "d": "On an installation without a network proxy whose models are all reached with an API key, at a provider’s endpoint or a custom one: the web fetch tool no longer checks a page’s domain with Claude’s own service first, so fetching a page no longer fails; and the overview no longer suggests setting a proxy. Those notices now appear only when a conversation’s model is reached at Claude or ChatGPT themselves, with a sign-in or with an API key at their own endpoint."
+      },
+      {
+        "t": "With a proxy saved, endpoints that answer directly skip it",
+        "d": "On an installation with a saved network proxy, a model endpoint reached with an API key no longer goes through the proxy when it answers a direct connection. Models added later are treated the same way, without saving the proxy again. An endpoint goes back behind the proxy after two direct tries in a row fail."
+      },
+      {
+        "t": "Model cards when Claude Code has its own endpoint",
+        "d": "When Claude Code on this Mac is set to an endpoint in its own settings, a Claude model card without an endpoint shows “Machine endpoint” instead of a subscription sign-in, and that setting is no longer reported as an environment conflict."
+      },
+      {
+        "t": "Schedule descriptions read more forms",
+        "d": "The time description in the task list reads a few more forms: every minute, several times within an hour or a day, and every few hours. This changes the Chinese console’s wording only; tasks run at the same times."
+      },
+      {
+        "t": "Four small fixes",
+        "d": "Asked about scheduled tasks in a group, the assistant now says an administrator adds them in the console instead of saying there is no such feature. The assistant is now told that a script which starts Claude Code again must first drop the current turn’s thinking depth; otherwise the depth named in the script has no effect. When a scheduled script prints more than 64K, the end is kept, so the failure line shows the last error. The line a scheduled task posts in the conversation has secrets redacted before it is cut, so no part of one is left on it."
+      }
+    ]
+  },
+  {
     "version": "1.5.14",
     "date": "2026-12-04",
     "name": "Codex compaction line",

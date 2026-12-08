@@ -2984,7 +2984,9 @@ function providerCompactText(p){
   if(!n)return '执行器默认';
   return fmtContextTokens(n);
 }
-function claudeChip(){
+function claudeChip(p){
+  // 卡片接到哪里由内置核心定(p.route):own-settings = 这台 Mac 的 Claude Code 自己配了第三方端点,不是订阅登录
+  if(p&&p.route==='own-settings') return '<span class="chip set" title="这台 Mac 的 Claude Code 自己配置了端点，这张卡的请求发到那里，不用 Claude 订阅登录">本机端点</span>';
   const s=S.claudeStatus;
   if(!s) return '<span class="chip" title="点卡片右上角的配置键，再点「检测」，确认这台 Mac 的 Claude 登录状态">订阅登录·未验证</span>';
   if(!s.ok) return `<span class="chip" title="${esc(s.error||'')}">订阅登录·未验证</span>`;
@@ -3001,7 +3003,7 @@ function renderProviders(){
   // 模型库只列配置里已有的卡;推荐的那家不再预置占位卡(2026-11-21),从「添加模型」的预设里加。
   const cards=modelCards.filter(p=>showAll||(!p.hidden&&p.configured)).map(p=>{
     const cs=p.runner==='codex'?codexStatus[p.name]:null;
-    const chip=p.runner==='codex'?(cs&&cs.loggedIn&&cs.verified?`<span class="chip set" title="${esc(cs.text||'已验证')}">订阅登录 ${IC.check}</span>`:cs&&cs.dead?`<span class="chip none fail" title="${esc(cs.text||'')}">登录态已失效</span>`:'<span class="chip" title="点卡片右上角的配置键，再点「验证」，确认 Codex 登录并取额度">订阅登录·未验证</span>'):p.loggedIn?claudeChip():`<span class="chip ${p.keyStatus}">${p.keyStatus==='set'?'key 已设':p.keyStatus==='env'?'env:'+esc(p.keyRef):'无 key'}</span>`;
+    const chip=p.runner==='codex'?(cs&&cs.loggedIn&&cs.verified?`<span class="chip set" title="${esc(cs.text||'已验证')}">订阅登录 ${IC.check}</span>`:cs&&cs.dead?`<span class="chip none fail" title="${esc(cs.text||'')}">登录态已失效</span>`:'<span class="chip" title="点卡片右上角的配置键，再点「验证」，确认 Codex 登录并取额度">订阅登录·未验证</span>'):p.loggedIn?claudeChip(p):`<span class="chip ${p.keyStatus}">${p.keyStatus==='set'?'key 已设':p.keyStatus==='env'?'env:'+esc(p.keyRef):'无 key'}</span>`;
     return `<div class="card pcard${p.preset?' is-preset':''}${p.hidden?' is-hidden':(!p.configured?' is-unconfig':'')}" data-prov="${esc(p.name)}">
       <div class="ph"><div class="pn">${p.preset?'':`<span class="drag" draggable="true" title="拖动排序">${IC.grip}</span>`}${modelLogo(modelLogoId(p))}${esc(p.name)}${p.runner==='codex'?'<span class="cli-tag codex" title="执行器：Codex，用 ChatGPT 订阅登录">Codex CLI</span>':'<span class="cli-tag claude" title="执行器：Claude Code">Claude Code CLI</span>'}</div>
         <div class="inline" style="gap:8px">${chip}<button class="iconbtn cfg" data-act="edit" title="配置模型" aria-label="配置模型">${IC.settings}</button></div></div>
@@ -3010,7 +3012,7 @@ function renderProviders(){
       <div class="kv"><span class="kk">${p.contextWindow?.source==='official'?'模型上限':'当前窗口'}</span><span class="vv" title="${esc(providerWindowText(p,true))} · 只读，不会改变模型容量">${esc(providerWindowText(p))}</span></div>`:`<div class="kv"><span class="kk">型号与深度</span><span class="vv" title="型号与思考深度按群在「群 · 项目」里选">按群选 · ${providerGroupCount(p.name)} 个群在用</span></div>`}
       ${p.runner==='codex'?`<div class="kv"><span class="kk">窗口设置</span><span class="vv">${p.contextWindowTokens?esc(fmtContextTokens(p.contextWindowTokens)):'执行器默认'}</span></div>`:''}
       <div class="kv"><span class="kk">${p.runner==='codex'?'压缩阈值':'压缩窗口'}</span><span class="vv" title="${esc(providerCompactText(p))} · 逐模型设置 · ${p.runner==='codex'?'Codex 可能按当前窗口提前压缩':'Claude Code 会在窗口填满前压缩，实际不超过模型窗口'}">${esc(providerCompactText(p))}</span></div>
-      <div class="kv"><span class="kk">连接方式</span><span class="vv${p.runner!=='codex'&&p.baseUrl?' mono':''}" title="${esc(p.runner==='codex'?'经本机 Codex 运行，用 ChatGPT 订阅登录':(p.baseUrl?displayBase(p.baseUrl):'用本机 Claude Code 的登录，不用填端点和 API Key'))}">${esc(p.runner==='codex'?'ChatGPT 订阅登录':(p.baseUrl?displayBase(p.baseUrl).replace('https://',''):'Claude 订阅登录'))}</span></div>
+      <div class="kv"><span class="kk">连接方式</span><span class="vv${p.runner!=='codex'&&p.baseUrl?' mono':''}" title="${esc(p.runner==='codex'?'经本机 Codex 运行，用 ChatGPT 订阅登录':(p.baseUrl?displayBase(p.baseUrl):(p.route==='own-settings'?'这台 Mac 的 Claude Code 自己配置了端点，这张卡的请求发到那里，不用 Claude 订阅登录':'用本机 Claude Code 的登录，不用填端点和 API Key')))}">${esc(p.runner==='codex'?'ChatGPT 订阅登录':(p.baseUrl?displayBase(p.baseUrl).replace('https://',''):(p.route==='own-settings'?'本机 Claude Code 的端点':'Claude 订阅登录')))}</span></div>
       ${p.vision===false?'<div class="kv"><span class="kk">识图</span><span class="vv" title="纯文本模型：发给它的图片（群里的图、网页截图、读取的图片文件）会换成一句占位文字，整轮不会因此报错中断">不支持 · 图片换成占位文字</span></div>':''}
       ${usage[p.name]?`<div class="kv"><span class="kk" style="flex:none">${esc(usage[p.name].label)}${usageRefreshBtn(false)}</span><span class="vv wrap" title="${esc(usage[p.name].value)}${(usage[p.name].label==='订阅额度'||usage[p.name].label==='subscription usage')?'。百分比是已用比例，括号里是距重置的时间；和这台 Mac 上直接用的 Claude Code 共用同一份订阅额度':''}">${esc(usage[p.name].value)}</span></div>`:''}
       ${(cs&&cs.usageText)?`<div class="kv"><span class="kk" style="flex:none">订阅额度${usageRefreshBtn(true)}</span><span class="vv wrap" title="百分比是已用比例，括号里是距重置的时间；和这台 Mac 上直接用的 Codex 共用同一份订阅额度，周期以官方为准">${esc(cs.usageText)}</span></div>`:''}
@@ -3571,7 +3573,7 @@ async function saveGroupBrain(chatId,change){
    名称、正文、表达式、时区、时间、运行详情都是数据,节点一律标 data-i18n-skip,不进翻译词典;
    其余固定文字各占一个文本节点,词典里逐条有对应。 */
 const SCHED={};                 // chatId → {data,error,loading,at,seq}
-const SCHED_FORM={};            // chatId → {id:''|任务 id, v:{name,kind,when,tz,text,timeoutMin}, err, bad, busy}
+const SCHED_FORM={};            // chatId → {id:''|任务 id, v:{name,kind,when,tz,text,timeoutMin,escalate,then}, err, bad, busy}
 const schedOpen=new Set();      // chatId + '\n' + 任务 id
 const SCHED_TTL=20000;          // 重画群卡时缓存超过这么久就顺手再取一次(下次运行、上次结果会随时间变)
 // 一次性时间的写法(旧表单同一份):只填 10:20 / 07-16 10:20 / 完整日期 / 中文月日 → 发 at;其余当循环表达式发 expr。
@@ -3583,14 +3585,17 @@ const SCHED_KIND={
     help:'模型任务：到点把任务内容交给本群的模型处理。'},
   script:{cls:'run',chip:'脚本 · 不经模型',name:'脚本任务',opt:'脚本任务（直接运行命令，不经模型）',tip:'到点直接运行这条命令，不经过模型',
     label:'命令',ph:'到点直接运行的命令',need:'填写要跑的命令',
-    help:'脚本任务：到点直接运行这条命令，不经过模型；模型看不到命令，也不会替你判断结果。超时留空用默认值。'},
+    help:'脚本任务：到点直接运行这条命令，不经过模型；模型看不到命令，也不会替你判断结果。超时留空用默认值。',
+    help2:'打开「失败时交给模型排查」，失败那一次的命令和输出会交给本群的模型。填了「交棒后要做的事」，脚本以退出码 10 结束时把输出交给模型接着做；退出码 0 仍然只记一行。'},
   say:{cls:'say',chip:'消息',name:'消息',opt:'消息（原样发到群里）',tip:'到点把这段文字原样发到群里',
     label:'消息内容',ph:'到点发到群里的文字',need:'填写要发送的消息',
     help:'消息：到点把这段文字原样发到群里，不经过模型。'}
 };
 const SCHED_STATUS={ok:'成功',failed:'失败',unknown:'结果不明',skipped:'已跳过'};
 const SCHED_SKIP={missed:'已错过（服务未运行或延迟太久）',paused:'群已暂停',held:'群挂起中','queue-full':'排队已满',upgrading:'升级中','not-serving':'服务未就绪',stopping:'正在停止','still-running':'上一次还在运行',
-  /* 失败或结果不明时后端给出的原因 */'post-failed':'消息没发出去','post-unknown':'发送结果不明','not-admitted':'发出后没能进入处理','unusable-id':'平台没有返回可用的消息标识','no-platform':'没有可用的平台连接',unconfirmed:'结果未确认','route-error':'进入处理时出错',interrupted:'服务中断，结果不明',exit:'命令退出码非 0',signal:'命令被信号终止',timeout:'运行超时','spawn-failed':'命令没能启动'};
+  /* 失败或结果不明时后端给出的原因 */'post-failed':'消息没发出去','post-unknown':'发送结果不明','not-admitted':'发出后没能进入处理','unusable-id':'平台没有返回可用的消息标识','no-platform':'没有可用的平台连接',unconfirmed:'结果未确认','route-error':'进入处理时出错',interrupted:'服务中断，结果不明',exit:'命令退出码非 0',signal:'命令被信号终止',timeout:'运行超时','spawn-failed':'命令没能启动','handover-refused':'当时接不了，没交给模型'};
+/* 脚本任务设了「失败时交给模型」或写了交棒内容时,行上的标签换一个说法 */
+const SCHED_HAND={chip:'脚本 · 可交给模型',tip:'到点直接运行这条命令；失败或交棒时交给本群的模型'};
 const SCHED_WHEN_PH='10:20 · 07-16 10:20 · 每天 09:00 · 工作日 8:30 · @daily';
 const schedOwn=(map,key)=>typeof key==='string'&&Object.prototype.hasOwnProperty.call(map,key)?map[key]:undefined;   // 键来自服务端,只认表里自己有的
 const schedLive=tasks=>(Array.isArray(tasks)?tasks:[]).filter(t=>!(t&&t.retired===true)).length;   // 占名额的任务数:已结束的一次性任务(retired)留着只为看结果,不计入上限(服务端同)
@@ -3612,6 +3617,8 @@ function schedTask(chatId,id){const d=(SCHED[chatId]||{}).data;return ((d&&d.tas
 function schedTaskHtml(chatId,t,ro){
   const id=String(t.id==null?'':t.id), k=schedOwn(SCHED_KIND,t.kind), off=t.enabled===false, open=schedOpen.has(chatId+'\n'+id);
   const text=String(t.text==null?'':t.text), name=String(t.name||text.split('\n')[0]||id);
+  // 脚本跑完之后的两项设置(只有脚本任务有):失败时交给模型、交棒后要做的事
+  const then=t.kind==='script'&&typeof t.then==='string'?t.then:'', esc8=t.kind==='script'&&t.escalate===true, hand=esc8||!!then;
   // 时间那一段:中文界面用服务端给的中文说法,英文界面用原始表达式(中文说法不进词典);悬停都给原始写法
   const raw=String(t.at||t.expr||''), when=(schedLang()==='zh'&&t.describe)||raw;
   const T=ms=>`<span data-i18n-skip>${esc(schedTime(ms,t.tz))}</span>`;
@@ -3631,7 +3638,7 @@ function schedTaskHtml(chatId,t,ro){
                   <span class="cexp" aria-hidden="true">${IC.chevronDown}</span>
                   ${ro?'':`<button class="crm" data-sa="rm" data-id="${esc(id)}" title="删除此定时任务" aria-label="删除此定时任务">${IC.trash}</button>`}
                 </div>
-                <div class="sline">${k?`<span class="ctype ${k.cls}" title="${k.tip}">${k.chip}</span>`:`<span class="ctype say" data-i18n-skip>${esc(t.kind||'')}</span>`}${(t.once||t.at)?'<span class="cbadge" title="只运行一次">一次</span>':''}<span class="swhen"><span data-i18n-skip title="${esc(raw)}">${esc(when)}</span>${t.tzOwn?` · <span data-i18n-skip>${esc(t.tz||'')}</span>`:''} · <span>下次</span> ${off?'<span data-i18n-skip>—</span>':T(t.nextRun)}${L?` · <span>上次</span> ${T(L.occurrence)}${why?' '+why:''}`:''}</span></div>
+                <div class="sline">${k?`<span class="ctype ${k.cls}" title="${hand?SCHED_HAND.tip:k.tip}">${hand?SCHED_HAND.chip:k.chip}</span>`:`<span class="ctype say" data-i18n-skip>${esc(t.kind||'')}</span>`}${(t.once||t.at)?'<span class="cbadge" title="只运行一次">一次</span>':''}<span class="swhen"><span data-i18n-skip title="${esc(raw)}">${esc(when)}</span>${t.tzOwn?` · <span data-i18n-skip>${esc(t.tz||'')}</span>`:''} · <span>下次</span> ${off?'<span data-i18n-skip>—</span>':T(t.nextRun)}${L?` · <span>上次</span> ${T(L.occurrence)}${why?' '+why:''}`:''}</span></div>
               </div>
               <div class="cronbody" style="display:${open?'block':'none'}">
                 <div class="cmeta">
@@ -3639,6 +3646,7 @@ function schedTaskHtml(chatId,t,ro){
                   <span><span>时区</span> <span data-i18n-skip>${esc(t.tz||'')}</span>${t.tzOwn?'':'<span>（默认）</span>'}</span>
                   ${k?`<span>${k.name}</span>`:''}
                   ${t.kind==='script'&&t.timeoutMin!=null?`<span><span>超时</span> <span data-i18n-skip>${esc(t.timeoutMin)}</span> <span>分钟</span></span>`:''}
+                  ${esc8?'<span>失败时交给模型排查</span>':''}
                   <span data-i18n-skip>id ${esc(id)}</span>
                   <span><span>创建于</span> ${T(t.createdAt)}</span>
                   <span><span>更新于</span> ${T(t.updatedAt)}</span>
@@ -3647,6 +3655,7 @@ function schedTaskHtml(chatId,t,ro){
                 </div>
                 ${L?`<div class="slast"><span>上次运行</span>${mark}<span><span>计划时间</span> ${T(L.occurrence)}</span><span><span>记录于</span> ${T(L.at)}</span>${why}${L.detail?`<div class="sdetail" data-i18n-skip>${esc(L.detail)}</div>`:''}</div>`:''}
                 <div class="cfull" data-i18n-skip>${cronFullHtml(text)}</div>
+                ${then?`<div class="hint">交棒后要做的事（脚本以退出码 10 结束时交给模型）</div><div class="cfull" data-i18n-skip>${cronFullHtml(then)}</div>`:''}
               </div>`;
 }
 function schedFormHtml(chatId,d){
@@ -3666,7 +3675,14 @@ function schedFormHtml(chatId,d){
               <div class="crow sf">
                 <label class="sfl" style="flex:1 1 100%"><span>${k.label}</span><textarea class="crontext${v.kind==='script'?' mono':''}" data-sf="text" rows="3" placeholder="${k.ph}"${bad('text')}>${esc(v.text)}</textarea></label>
               </div>
+              ${v.kind==='script'?`<div class="crow sf">
+                <label class="inline" style="gap:6px"><input type="checkbox" class="switch" data-sf="escalate"${v.escalate?' checked':''}/><span>失败时交给模型排查</span></label>
+              </div>
+              <div class="crow sf">
+                <label class="sfl" style="flex:1 1 100%"><span>交棒后要做的事（可不填）</span><textarea class="crontext" data-sf="then" rows="2" placeholder="脚本以退出码 10 结束时，交给模型接着做的事"${bad('then')}>${esc(v.then)}</textarea></label>
+              </div>`:''}
               <div class="hint">${k.help}</div>
+              ${v.kind==='script'?`<div class="hint">${k.help2}</div>`:''}
               <div class="hint">一次性写完整时间，如 2026-07-16 13:10；循环写「每天 09:00」「工作日 8:30」或 cron 五段。时间按所填时区，留空用默认时区。</div>
               ${f.err?`<div class="sferr" role="alert">${esc(f.err)}</div>`:''}
               <div class="crow" style="justify-content:flex-end">
@@ -3757,7 +3773,7 @@ function schedClick(e){
 function schedInput(e){
   const chatId=e.currentTarget.dataset.sched, t=e.target, field=t&&t.dataset&&t.dataset.sf, f=SCHED_FORM[chatId];
   if(!field||!f)return;
-  const was=f.v[field];f.v[field]=t.value;
+  const was=f.v[field];f.v[field]=t.getAttribute&&t.getAttribute('type')==='checkbox'?t.checked===true:t.value;
   if(field==='kind'&&was!==t.value)paintSched(chatId);   // 换类型:正文标签、说明和「超时」一格跟着换,已填的内容留着
 }
 function schedAct(chatId,act,id,el){
@@ -3772,8 +3788,9 @@ function schedAct(chatId,act,id,el){
   if(act==='edit'&&!t)return;
   // 同一张表已经开着就只把焦点放回去,不清掉填了一半的内容
   if(!cur||cur.id!==(t?String(t.id):''))SCHED_FORM[chatId]={id:t?String(t.id):'',err:'',bad:'',busy:false,
-    v:t?{name:String(t.name||''),kind:t.kind||'model',when:String(t.at||t.expr||''),tz:t.tzOwn?String(t.tz||''):'',text:String(t.text==null?'':t.text),timeoutMin:t.timeoutMin==null?'':String(t.timeoutMin)}
-       :{name:'',kind:'model',when:'',tz:'',text:'',timeoutMin:''}};
+    v:t?{name:String(t.name||''),kind:t.kind||'model',when:String(t.at||t.expr||''),tz:t.tzOwn?String(t.tz||''):'',text:String(t.text==null?'':t.text),timeoutMin:t.timeoutMin==null?'':String(t.timeoutMin),
+          escalate:t.escalate===true,then:typeof t.then==='string'?t.then:''}
+       :{name:'',kind:'model',when:'',tz:'',text:'',timeoutMin:'',escalate:false,then:''}};
   paintSched(chatId);
   const box=schedBox(chatId), form=box&&box.querySelector&&box.querySelector('.cronform');
   if(form&&form.scrollIntoView)form.scrollIntoView({block:'nearest'});
@@ -3783,6 +3800,7 @@ async function schedSave(chatId){
   const f=SCHED_FORM[chatId];if(!f||f.busy)return;
   const d=(SCHED[chatId]||{}).data||{}, lim=d.limits||{}, v=f.v, k=schedOwn(SCHED_KIND,v.kind);
   const name=String(v.name).trim(), when=String(v.when).trim(), tz=String(v.tz).trim(), text=String(v.text).trim(), mins=String(v.timeoutMin).trim();
+  const then=v.kind==='script'?String(v.then==null?'':v.then).trim():'';
   const fail=(msg,field)=>{f.err=msg;f.bad=field||'';f.busy=false;paintSched(chatId);if(field)schedFocus(schedBox(chatId),field,null);};
   if(!k)return fail('选择任务类型','kind');
   if(!f.id&&+lim.tasks>0&&schedLive(d.tasks)>=+lim.tasks)return fail('本群定时任务已到上限 '+(+lim.tasks)+' 个，先删掉不用的再添加');
@@ -3793,11 +3811,14 @@ async function schedSave(chatId){
   if(!text)return fail(k.need,'text');
   if(+lim.text>0&&text.length>+lim.text)return fail(k.label+'最多 '+(+lim.text)+' 个字符，现在 '+text.length+' 个','text');
   if(v.kind==='script'&&mins&&!/^[1-9]\d*$/.test(mins))return fail('超时填正整数（分钟），或留空用默认值','timeoutMin');
+  if(+lim.text>0&&then.length>+lim.text)return fail('交棒后要做的事最多 '+(+lim.text)+' 个字符，现在 '+then.length+' 个','then');
   // 一次性与循环二选一,判断方式与旧表单相同;时区:新建时留空就不带,编辑时留空发 ''(= 回到默认时区);
-  // 超时只有脚本任务才带,编辑时清空发 null。
+  // 超时只有脚本任务才带,编辑时清空发 null。脚本跑完之后的两项同理:新建时设了才带,编辑时总是带上(关掉 / 清空也要写回去)。
   const once=CRON_ONEOFF.some(re=>re.test(when));
   const body={chatId,...(f.id?{id:f.id}:{}),name,kind:v.kind,...(once?{at:when}:{expr:when}),...(f.id||tz?{tz}:{}),text,
-    ...(v.kind==='script'&&(mins||f.id)?{timeoutMin:mins?+mins:null}:{})};
+    ...(v.kind==='script'&&(mins||f.id)?{timeoutMin:mins?+mins:null}:{}),
+    ...(v.kind==='script'&&(v.escalate===true||f.id)?{escalate:v.escalate===true}:{}),
+    ...(v.kind==='script'&&(then||f.id)?{then}:{})};
   f.busy=true;f.err='';f.bad='';paintSched(chatId);
   try{await api(f.id?'/api/schedules/update':'/api/schedules/add','POST',body);}
   catch(e){
@@ -6874,6 +6895,9 @@ const I18N_EN=[
   ["用本机 Claude Code 的登录，不用填端点和 API Key","Uses this machine's Claude Code sign-in; no endpoint or API key needed"],
   ["ChatGPT 订阅登录","ChatGPT subscription sign-in"],
   ["Claude 订阅登录","Claude subscription sign-in"],
+  ["本机端点","Machine endpoint"],
+  ["本机 Claude Code 的端点","Claude Code's own endpoint"],
+  ["这台 Mac 的 Claude Code 自己配置了端点，这张卡的请求发到那里，不用 Claude 订阅登录","Claude Code on this Mac is set to its own endpoint. Requests from this card go there; no Claude subscription sign-in is used."],
   ["思考深度","Thinking depth"],
   /* 群卡「速度」(Codex Fast 档) */
   ["速度","Speed"],
@@ -7170,6 +7194,8 @@ const I18N_EN=[
   ["一次性时间已经过去","The one-off time has already passed"],
   ["这个时间表达式不会到点（例如 2 月 31 日），请检查","This expression never comes due (for example February 31); please check it"],
   ["enabled 须为布尔值","enabled must be true or false"],
+  ["escalate 须为布尔值","escalate must be true or false"],
+  ["交棒后要做的事须为文字","What follows a handoff must be text"],
   ["这个一次性任务的时间已经过去，请先修改时间","This one-off task's time has passed; change the time first"],
   ["定时任务总数已达上限","The total number of scheduled tasks has reached its limit"],
   ["定时任务没有保存：任务数据当前无法写入（详见服务日志）","The scheduled task was not saved: the task data cannot be written right now (see the service log)"],
@@ -7240,6 +7266,14 @@ const I18N_EN=[
   ["运行时间","Schedule"],
   ["时区（可留空）","Time zone (optional)"],
   ["超时（分钟）","Timeout (minutes)"],
+  ["失败时交给模型排查","Hand a failed run to the model"],
+  ["交棒后要做的事（可不填）","What follows a handoff (optional)"],
+  ["脚本以退出码 10 结束时，交给模型接着做的事","What the model does next when the script ends with exit code 10"],
+  ["交棒后要做的事（脚本以退出码 10 结束时交给模型）","What follows a handoff (given to the model when the script ends with exit code 10)"],
+  ["打开「失败时交给模型排查」，失败那一次的命令和输出会交给本群的模型。填了「交棒后要做的事」，脚本以退出码 10 结束时把输出交给模型接着做；退出码 0 仍然只记一行。","With \"Hand a failed run to the model\" on, a failed run's command and output go to this group's model. With \"What follows a handoff\" filled in, a run that ends with exit code 10 hands its output to the model to continue; exit code 0 still only leaves a record."],
+  ["脚本 · 可交给模型","Script · may go to the model"],
+  ["到点直接运行这条命令；失败或交棒时交给本群的模型","Runs this command directly when due; a failure or a handoff goes to this group's model"],
+  ["当时接不了，没交给模型","Could not be taken then; not handed to the model"],
   ["任务内容","Task"],
   ["命令","Command"],
   ["消息内容","Message text"],
@@ -8295,6 +8329,8 @@ const I18N_EN_RX=[
   [/^分钟字段「([\s\S]+)」的步长超出范围：分钟只有 0–59，这样写每小时只在起始那一分钟触发一次；步长请用 1–59$/,"The step in the minute field \"$1\" is out of range: minutes run 0–59, so this fires only once an hour, at the starting minute; use a step of 1–59"],
   [/^小时字段「([\s\S]+)」的步长超出范围：小时只有 0–23，这样写每天只在起始那个小时触发；步长请用 1–23$/,"The step in the hour field \"$1\" is out of range: hours run 0–23, so this fires only in the starting hour each day; use a step of 1–23"],
   [/^超时须为 1–(\d+) 的整数（分钟）$/,"The timeout must be a whole number from 1 to $1 (minutes)"],
+  [/^交棒后要做的事过长（(\d+) 字，上限 (\d+)）$/,"What follows a handoff is too long ($1 characters, limit $2)"],
+  [/^交棒后要做的事最多 (\d+) 个字符，现在 (\d+) 个$/,"What follows a handoff: at most $1 characters, currently $2"],
   [/^每个会话最多 (\d+) 个定时任务，请先删除不用的$/,"A conversation can have at most $1 scheduled tasks; delete one you no longer need first"],
   [/^cron 需要 5 段\(分 时 日 月 周\),或 @别名\/中文简写\(如「每天 09:00」\),得到:([\s\S]*)$/,"A cron expression has 5 fields (minute hour day month weekday), or is an @alias or a shorthand such as \"每天 09:00\"; got: $1"],
   [/^cron 字段越界\/非法:([\s\S]*)$/,"Cron field out of range or not valid: $1"],

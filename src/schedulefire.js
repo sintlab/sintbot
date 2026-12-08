@@ -9,7 +9,10 @@
 //           tells the turn from one a person asked for.
 //   say     post the text once.
 //   script  run the command in the conversation's project folder, outside the
-//           conversation's queue and session.
+//           conversation's queue and session. When the core says so, the run
+//           is then handed to the conversation's agent the way a model task
+//           is: a failed one for it to look into, one that ended with status
+//           10 to go on with what the task says follows (`handOver`).
 //
 // Every effect here is attempted once. This module reports what happened as
 // one of the core's outcomes; the core turns it into the task's last result
@@ -34,17 +37,34 @@ const REFUSALS = { 'group-held': 'held', 'group-recovering': 'recovering', upgra
 
 // One request key per (task, occurrence): a conversation kept on this machine
 // derives the line's id from it, so a repeated post is the same line.
-const requestKey = (task, occurrence) => createHash('sha256')
-  .update(`sintbot-schedule-v1\0${task.id}\0${occurrence}`).digest('hex').slice(0, 32)
+const requestKey = (task, occurrence, what = '') => createHash('sha256')
+  .update(`sintbot-schedule-v1\0${task.id}\0${occurrence}${what ? '\0' + what : ''}`).digest('hex').slice(0, 32)
+// Output handed to the agent: the end of a failed run, and twice that of a
+// run that hands off, whose output is the handover itself (the core's limits).
+const ESCALATE_TAIL = { maxLines: 40, maxChars: 4000 }
+const HANDOFF_TAIL = { maxLines: 80, maxChars: 8000 }
+// Text for the core: no lone surrogate (it would count as more than the one
+// character it is cut to; a cut through a pair, or bytes that are no text,
+// leave one). Each becomes U+FFFD.
+const wellFormed = text => typeof text.toWellFormed === 'function' ? text.toWellFormed()
+  : text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+// Lines of a failed hand-over that the conversation has already seen the
+// first line of: the line is posted, the turn is not started.
+const LINE_POSTED = new Set(['not-admitted', 'unusable-id'])
 
 // The mark and name people see. Nothing reads it back.
 const shownMark = (lang, name) => `${pick(lang, '【定时】', '[Scheduled] ')}${name}`
 
+// Redacted whole and cut afterwards: a cut first could leave half a secret
+// on the line, and half a secret is not recognised.
+const shownHead = (text, pii) => {
+  const whole = redact(String(text || '').trim(), pii)
+  return whole.length > SHOWN_PROMPT_CHARS ? whole.slice(0, SHOWN_PROMPT_CHARS) + '…' : whole
+}
 function shownLine(task, group, platformName) {
   const lang = chatLang(group, platformName)
-  const prompt = task.text.trim()
-  const head = prompt.length > SHOWN_PROMPT_CHARS ? prompt.slice(0, SHOWN_PROMPT_CHARS) + '…' : prompt
-  return redact(`${shownMark(lang, task.name)}\n${head}`, { pii: group?.redactPii !== false })
+  const pii = { pii: group?.redactPii !== false }
+  return `${redact(shownMark(lang, task.name), pii)}\n${shownHead(task.text, pii)}`
 }
 
 // One attempt to post a line. { id } when the platform returned something,
@@ -112,8 +132,14 @@ function createScheduleFire({ getGroup, getPlatform, route, receiptState, script
 
   // `recheck()` puts the conversation's facts to the core once more (null =
   // it still says fire, otherwise the core's reason).
-  async function fireModel(task, occurrence, group, platform, recheck) {
-    const posted = await post(platform, task.chatId, shownLine(task, group, platformOf(task.chatId) || undefined), requestKey(task, occurrence))
+  const fireModel = (task, occurrence, group, platform, recheck) => hand(task, group, platform,
+    { line: shownLine(task, group, platformOf(task.chatId) || undefined), text: task.text, recheck, key: requestKey(task, occurrence) })
+
+  // Post one visible line, then hand `text` to the service ingress as the
+  // message of that line: the turn a model task starts, and the one a
+  // script's run is handed over with.
+  async function hand(task, group, platform, { line, text, recheck, key }) {
+    const posted = await post(platform, task.chatId, line, key)
     if (posted.failed) return { outcome: 'post-failed', reason: 'post-failed', detail: null }
     if (posted.unknown) return { outcome: 'post-unknown', reason: 'post-unknown', detail: posted.unknown }
     // Without a message id the durable route can take, there is no receipt
@@ -125,7 +151,7 @@ function createScheduleFire({ getGroup, getPlatform, route, receiptState, script
     // which keeps the turn at standard speed and out of follow-ups. It is in no
     // journal, so after a restart the turn is an ordinary one.
     const msg = { chatId: task.chatId, userId: 'schedule',
-      senderName: pick(langOf(task.chatId, group), '定时任务', 'Scheduled task'), text: task.text, msgId: posted.id,
+      senderName: pick(langOf(task.chatId, group), '定时任务', 'Scheduled task'), text, msgId: posted.id,
       createTimeMs: now(), replyCtx: { chatId: task.chatId, messageId: posted.id }, scheduled: true }
     // Posting took time, and the conversation may have changed meanwhile (the
     // console's say looks again here too). The core is asked once more with
@@ -209,10 +235,59 @@ function createScheduleFire({ getGroup, getPlatform, route, receiptState, script
     // the project folder and home folder shortened, secrets redacted.
     const tail = failed ? redact(outputTail(res, { sanitize: true, maxLines: 6, maxChars: 300 }), { pii: group.redactPii !== false }) : ''
     const lang = langOf(task.chatId, group)
+    const failedLine = `${pick(lang, '✗ 定时脚本没跑成功', '✗ Scheduled script failed')}`
+      + `${pick(lang, '（', ' (')}${scriptReason(lang, res, result.exitCode)}${pick(lang, '）', ')')} · ${task.name}`
     return { ...result, detail: failed ? [scriptReason('en', res, result.exitCode), stopped ? 'service stopping' : '', tail].filter(Boolean).join(' · ') : null,
-      // Offered to the caller, which posts it only when the core calls the run failed.
-      notice: failed && !stopped ? `${pick(lang, '✗ 定时脚本没跑成功', '✗ Scheduled script failed')}`
-        + `${pick(lang, '（', ' (')}${scriptReason(lang, res, result.exitCode)}${pick(lang, '）', ')')} · ${task.name}` + (tail ? '\n' + tail : '') : null }
+      // Whether the service was stopping when the run ended (it ends running scripts itself).
+      stopping: stopped,
+      // Offered to the caller, which posts it only when the core says to.
+      notice: failed && !stopped ? failedLine + (tail ? '\n' + tail : '') : null,
+      // In place of a handoff the conversation could not take.
+      handoffNotice: `${pick(lang, '✗ 定时脚本有待处理的内容，但现在没能开始处理', '✗ Scheduled script has pending work, but it could not be started now')} · ${task.name}`,
+      // After the line that said the failure would be looked into, when it could not be.
+      escalateNotice: `${pick(lang, '✗ 定时脚本的排查现在没能开始', '✗ Looking into the failed script could not be started now')} · ${task.name}`,
+      // The run as the hand-over needs it: why it ended, and its output.
+      run: failed ? { cause: res.timedOut ? 'timeout' : res.error ? 'spawn-failed' : result.reason === 'signal' ? 'signal' : 'exit',
+        exitCode: result.exitCode, signal: result.reason === 'signal' ? String(res.signal || '') : null, res, failedLine } : null }
+  }
+
+  // The facts the core words the agent's message from ("prompt"). The output
+  // keeps its paths (the agent reads and reruns); secrets are redacted as in
+  // everything else this conversation is sent, in the command and the text
+  // for a handoff as well as in the output: all of it goes to the model's
+  // provider. Both streams are redacted whole and cut afterwards: a cut first
+  // could leave a key without the line that marks it, or half a value, and
+  // neither would be recognised.
+  function handoverFacts(task, run, next) {
+    const handoff = next === 'handoff'
+    const pii = { pii: getGroup(task.chatId)?.redactPii !== false }
+    const whole = { ...run.res, stdout: redact(String(run.res.stdout || ''), pii), stderr: redact(String(run.res.stderr || ''), pii) }
+    const tail = wellFormed(outputTail(whole, handoff ? HANDOFF_TAIL : ESCALATE_TAIL))
+    return { next, name: wellFormed(redact(task.name, pii)), command: wellFormed(redact(task.text, pii)), cause: run.cause, exitCode: run.exitCode,
+      signal: run.signal || null, tail, then: handoff ? wellFormed(redact(task.then, pii)) : null }
+  }
+
+  // Hand a script's run to the conversation's agent: one visible line, then
+  // `text` (the core's wording) as that line's message. One attempt; reports
+  // an outcome a model task's line would.
+  async function handOver(task, occurrence, { next, text, run, recheck = () => null }) {
+    try {
+      const group = getGroup(task.chatId)
+      const platform = getPlatform(task.chatId)
+      if (!platform || typeof platform.send !== 'function') return { outcome: 'post-failed', reason: 'no-platform', detail: null }
+      const lang = langOf(task.chatId, group)
+      const pii = { pii: group?.redactPii !== false }
+      let line
+      if (next === 'handoff') {
+        line = `${redact(shownMark(lang, task.name), pii)}\n${pick(lang, '脚本有待处理的内容，接下来由我处理：', 'The script has pending work; I will take it from here: ')}${shownHead(task.then, pii)}`
+      } else {
+        line = redact(`${run.failedLine}\n${pick(lang, '接下来由我排查。', 'I will look into it next.')}`, pii)
+      }
+      return await hand(task, group, platform, { line, text, recheck, key: requestKey(task, occurrence, 'handover') })
+    } catch (error) {
+      log(`scheduled task ${task.id} hand-over failed unexpectedly: ${error?.message || String(error)}`)
+      return { outcome: 'post-unknown', reason: 'post-unknown', detail: 'error' }
+    }
   }
 
   // Run one due occurrence. Never rejects: an unexpected error is reported as
@@ -242,7 +317,7 @@ function createScheduleFire({ getGroup, getPlatform, route, receiptState, script
     } catch { return 'unknown' }
   }
 
-  return { fire, notify,
+  return { fire, notify, handOver, handoverFacts, linePosted: reason => LINE_POSTED.has(reason),
     runningScripts: () => [...running.keys()],
     // Service stop: scripts still running are ended with their process group.
     // Their run then reports the signal; no notice is posted for it.

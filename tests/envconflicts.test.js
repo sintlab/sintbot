@@ -30,7 +30,16 @@ test('settings.json env and config.toml model_provider are reported by file, nev
     [CODEX]: 'model = "gpt-5"\nmodel_provider = "zai-secret"\n[model_providers.zai]\nbase_url = "https://secret-codex.example"\n' })
   const claude = collectEnvConflicts({ runner: 'claude', provider: {}, env: {}, home: HOME, readFile })
   // Each turn names its model itself, which wins over the settings file's own `model`.
-  assert.deepEqual(claude.map((w) => [w.where, w.key]).sort(), [['claude-settings', 'ANTHROPIC_BASE_URL'], ['claude-settings', 'modelOverrides']])
+  // The card has no endpoint of its own, so it runs on the one the settings name: that is the card, not a conflict.
+  assert.deepEqual(claude.map((w) => [w.where, w.key]).sort(), [['claude-settings', 'modelOverrides']])
+  // A card with its own endpoint is still told that the settings override it.
+  const keyed = collectEnvConflicts({ runner: 'claude', provider: { baseUrl: 'https://open.bigmodel.cn/api/anthropic', apiKey: 'k' }, env: {}, home: HOME, readFile })
+  assert.deepEqual(keyed.map((w) => [w.where, w.key]).sort(), [['claude-settings', 'ANTHROPIC_BASE_URL'], ['claude-settings', 'modelOverrides']])
+  // So is a card that keeps its endpoint or its key in its own variables.
+  for (const provider of [{ env: { ANTHROPIC_BASE_URL: 'https://gateway.example/api' } }, { env: { ANTHROPIC_API_KEY: 'k' } }, { env: { ANTHROPIC_AUTH_TOKEN: 't' } }]) {
+    const own = collectEnvConflicts({ runner: 'claude', provider, env: {}, home: HOME, readFile })
+    assert.ok(own.some((w) => w.where === 'claude-settings' && w.key === 'ANTHROPIC_BASE_URL'), JSON.stringify(Object.keys(provider.env)))
+  }
   const codex = collectEnvConflicts({ runner: 'codex', provider: {}, env: {}, home: HOME, readFile })
   assert.ok(codex.some((w) => w.where === 'codex-config' && w.key === 'model_provider'))
   assert.ok(codex.some((w) => w.where === 'codex-config' && w.key === 'model_providers.zai'))

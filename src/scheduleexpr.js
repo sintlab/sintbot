@@ -88,6 +88,7 @@ function describeCron(expr) {
   const [mi, h, dom, mon, dow] = norm.split(' ')
   const single = (f) => /^\d+$/.test(f)
   const hhmm = (H, M) => `${String(H).padStart(2, '0')}:${String(M).padStart(2, '0')}`
+  if (norm === '* * * * *') return '每分钟'
   if (norm === '0 * * * *') return '每小时整点'
   if (/^\*\/\d+$/.test(mi) && h === '*' && dom === '*' && mon === '*' && dow === '*') return `每 ${mi.slice(2)} 分钟`
   if (single(mi) && single(h) && mon === '*') {
@@ -99,6 +100,25 @@ function describeCron(expr) {
     if (dom === '*' && /^[0-6](,[0-6])+$/.test(dow)) return `每周${dow.split(',').map((d) => ZH_DOW_NAME[+d]).join('、')} ${t}`
     if (single(dom) && dow === '*') return `每月 ${+dom} 号 ${t}`
   }
+  // Short lists and an hour step, every day of every month: "0,30 * * * *",
+  // "30 9,13,19 * * *", "0 */6 * * *", "0 11 1,15 * *". A list longer than
+  // four, or one holding a range, stays the expression.
+  // The values of a list in order, each once; null unless it is two to four of them.
+  const list = (f) => {
+    if (!/^\d+(,\d+)+$/.test(f)) return null
+    const values = [...new Set(f.split(',').map(Number))].sort((a, b) => a - b)
+    return values.length >= 2 && values.length <= 4 ? values : null
+  }
+  const daily = dom === '*' && mon === '*' && dow === '*'
+  const two = (n) => String(n).padStart(2, '0')
+  if (list(mi) && h === '*' && daily) return `每小时 ${list(mi).map(two).join('、')} 分`
+  if (single(mi) && list(h) && daily) return `每天 ${list(h).map((x) => hhmm(x, +mi)).join('、')}`
+  // "Every N hours" only where the day divides evenly: "*/5" runs at 0, 5,
+  // 10, 15 and 20, then again at 0, four hours later.
+  const step = /^\*\/\d+$/.test(h) ? +h.slice(2) : 0
+  if (single(mi) && step === 1 && daily) return +mi ? `每小时 ${two(+mi)} 分` : '每小时整点'
+  if (single(mi) && step > 1 && 24 % step === 0 && daily) return `每 ${step} 小时` + (+mi ? `（第 ${+mi} 分）` : '')
+  if (single(mi) && single(h) && list(dom) && mon === '*' && dow === '*') return `每月 ${list(dom).join('、')} 号 ${hhmm(+h, +mi)}`
   // Fixed month+day (e.g. "10 13 16 7 *"): standard cron has no year, so this recurs EVERY year.
   if (single(mi) && single(h) && single(mon) && single(dom) && dow === '*') return `每年 ${+mon} 月 ${+dom} 日 ${hhmm(+h, +mi)}`
   return norm // fallback: the normalized cron itself

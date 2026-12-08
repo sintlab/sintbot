@@ -7,7 +7,7 @@ const { spawn: nodeSpawn } = require('node:child_process')
 
 const IS_WIN = process.platform === 'win32'
 const DEFAULT_TIMEOUT_MS = 15 * 60_000 // a script that hangs is ended after this long unless its task sets a limit
-const MAX_OUTPUT = 64 * 1024 // per stream; only the end is kept, for the failure detail
+const MAX_OUTPUT = 64 * 1024 // per stream; only the end is kept: the failure detail and a handed-over run read the last lines
 const STDIO_GRACE_MS = 1500 // after exit, how long the pipes may stay open (a background process it started still holds stdout)
 const KILL_GRACE_MS = 2000 // after the timeout kill, how long to wait for close before settling anyway
 
@@ -27,7 +27,8 @@ function runScriptTask({ command, cwd, env, timeoutMs = DEFAULT_TIMEOUT_MS, spaw
   return new Promise((resolve) => {
     const t0 = now()
     let stdout = '', stderr = '', settled = false, timedOut = false, timer = null, graceTimer = null, exited = null
-    const cap = (s, add) => (s.length >= MAX_OUTPUT ? s : (s + add).slice(-MAX_OUTPUT))
+    // A rolling tail: output past the limit pushes the oldest out, so the end is what remains.
+    const cap = (s, add) => (s + add).slice(-MAX_OUTPUT)
     let child
     const destroyStreams = () => { try { child && child.stdout && child.stdout.destroy() } catch {} ; try { child && child.stderr && child.stderr.destroy() } catch {} }
     const finish = (r) => {

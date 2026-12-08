@@ -66,7 +66,7 @@ function assertTask(task) {
   const fail = why => { throw new ScheduleStoreError('invalid-task', `scheduled task is malformed: ${why}`) }
   if (!task || typeof task !== 'object' || Array.isArray(task)) fail('not an object')
   const allowed = ['id', 'chatId', 'name', 'kind', 'expr', 'at', 'tz', 'text', 'enabled', 'once',
-    'timeoutMin', 'createdAt', 'updatedAt', 'since', 'retired']
+    'timeoutMin', 'escalate', 'then', 'createdAt', 'updatedAt', 'since', 'retired']
   for (const key of Object.keys(task)) if (!allowed.includes(key)) fail(`unknown key ${key}`)
   if (typeof task.id !== 'string' || !TASK_ID.test(task.id)) fail('id')
   if (typeof task.chatId !== 'string' || !task.chatId || task.chatId.length > 200) fail('chatId')
@@ -80,6 +80,12 @@ function assertTask(task) {
   if (typeof task.enabled !== 'boolean' || typeof task.once !== 'boolean' || task.once !== hasAt) fail('enabled / once')
   if (task.timeoutMin !== undefined && (task.kind !== 'script' || !Number.isSafeInteger(task.timeoutMin) ||
       task.timeoutMin < 1 || task.timeoutMin > LIMITS.timeoutMin)) fail('timeoutMin')
+  // What follows a script's run, both optional: a failed run handed to the
+  // conversation's agent, and what the agent does after a run that ended
+  // with status 10. Stored only when set.
+  if (task.escalate !== undefined && (task.kind !== 'script' || task.escalate !== true)) fail('escalate')
+  if (task.then !== undefined && (task.kind !== 'script' || typeof task.then !== 'string' || !task.then.trim() ||
+      task.then.length > LIMITS.text)) fail('then')
   if (!isTime(task.createdAt) || !isTime(task.updatedAt) || !isTime(task.since)) fail('times')
   if (task.retired !== undefined && (task.retired !== true || task.enabled !== false || !task.once)) fail('retired')
   return task

@@ -31,6 +31,7 @@ const { assertCardCredentials } = require('../agent/claudecode')
 const claudestatus = require('../agent/claudestatus') // Claude 订阅登录态(卡片「检测登录」· doctor 同源)
 const claudemodels = require('../agent/claudemodels') // Claude 模型候选(仅登录后给)
 const claudeusage = require('../agent/claudeusage') // Claude 订阅额度(oauth/usage,cc-hud 同源;v0.11.3)
+const { cardRoute } = require('../endpointroute') // what a model card reaches (the core's answer)
 const { collectEnvConflicts } = require('../agent/envconflicts') // 模型卡「环境冲突」(B5):守护进程 env / settings.json / config.toml,只回键名
 // 探不出来给空数组 —— 这行告警绝不能拖垮登录检测本身。
 const envWarningsFor = (runner, provider) => { try { return collectEnvConflicts({ runner, provider }) } catch { return [] } }
@@ -400,6 +401,10 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     }
     return proxyProbe.ok
   }
+  // The account's home, when this service gives it: only then are Claude
+  // Code's own settings read for what a card reaches (src/endpointroute.js).
+  const claudeHome = () => (runtimePolicy && typeof runtimePolicy.claudeHome === 'function' ? String(runtimePolicy.claudeHome() || '') : '')
+  const cardKind = (provider) => { try { return cardRoute(provider, { home: claudeHome() }).kind } catch { return '' } }
   function proxyViewOf(raw, cfg) {
     if (!runtimePolicy || typeof runtimePolicy.proxyFacts !== 'function') return null
     try {
@@ -407,10 +412,12 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       const saved = String((raw.proxy && (raw.proxy.https || raw.proxy.http)) || '').trim()
       const run = runtimePolicy.proxyFacts()
       const groups = raw.groups && typeof raw.groups === 'object' ? Object.values(raw.groups) : []
+      // A conversation in use runs a model reached at its maker (the signed-in
+      // account or the maker's own endpoint): what a card is, is the core's answer.
       const subscription = groups.some(group => {
         if (!group || group.paused === true) return false
         const provider = cfg.providers && cfg.providers[group.provider || cfg.defaultProvider]
-        return !!provider && !provider.baseUrl
+        return !!provider && !cardRoute(provider, { home: claudeHome() }).thirdParty
       })
       const view = proxyView({ languages: read.languages || [], service: require('../core/proxy').proxyFromEnv(process.env),
         saved, started: String(run.started || ''), savedReachable: savedProxyAnswers(saved), system: read.system || null,
@@ -914,6 +921,8 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       runner: p.runner || '', // 'codex' → GPT via Codex CLI (subscription login, no key); else Claude Code
       baseUrl: p.baseUrl || '',
       loggedIn: !p.baseUrl,
+      // What the card reaches (the core's code): 'subscription' | 'official' | 'endpoint' | 'own-settings'; '' when not decided.
+      route: cardKind(p),
       keyStatus: keyStatus(p.apiKey),
       keyRef: isEnvRef(p.apiKey) ? p.apiKey.slice(4) : '',
       toolQuality: p.toolQuality || '',
@@ -1418,7 +1427,10 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           }
           const task = result.task || null
           audit.append({ ...row, ...(task ? { id: task.id, taskKind: task.kind, name: redact(task.name).slice(0, 60),
-            when: task.at || task.expr, tz: task.tz, enabled: task.enabled, chars: task.text.length }
+            when: task.at || task.expr, tz: task.tz, enabled: task.enabled, chars: task.text.length,
+            // What follows a script's run: whether a failed run goes to the agent, and how
+            // long the text for a handoff is (typed by hand like a prompt, so not kept).
+            ...(task.kind === 'script' ? { escalate: task.escalate === true, thenChars: String(task.then || '').length } : {}) }
             : before ? { taskKind: before.kind, name: redact(before.name).slice(0, 60) } : {}), ...commands(task), ok: true, ts: Date.now() })
           return sendJSON(res, 200, result)
         }

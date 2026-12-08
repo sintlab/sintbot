@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = 'aa9840a8c5de6b6e14e3d8f00a4e90b45bafe5094881294dcf45598dda38263e'
+const EXPECTED_SHA256 = '76fd8b9eda1c3bab1d6a4e987b18376603c0d3c5aa4e04f93fe77112c426a3e9'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 55) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 57) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1012,7 +1012,10 @@ for (const name of Object.keys(entries)) entries[name] = guarded(entries[name])
 // the task definitions and the fire ledger and tells the time; the core
 // decides whether a due occurrence fires ("due"), what a turn started by a
 // scheduled task may do ("turn") and how a finished occurrence reads
-// ("result"). Malformed input is refused.
+// ("result"). ABI 56: what follows a script's run ("script"), whether the
+// conversation can take the turn it is handed ("admit"), what the agent is
+// told ("prompt") and how the occurrence then reads ("handover"). Malformed
+// input is refused.
 function scheduleStep(input) {
   const value = coreJson('schedule_step', input, 'decide a scheduled task step')
   const type = input && input.type
@@ -1023,6 +1026,14 @@ function scheduleStep(input) {
     : type === 'turn' ? typeof value.followups === 'boolean' &&
       (value.speed === null || ['fast', 'standard'].includes(value.speed))
     : type === 'result' ? ['ok', 'failed', 'unknown', 'skipped'].includes(value.status) && value.retry === false
+    // ABI 56: a script's run handed to the conversation's agent.
+    : type === 'script' ? ['ok', 'failed', 'skipped'].includes(value.status) && value.retry === false &&
+      ['none', 'notice', 'escalate', 'handoff'].includes(value.next)
+    : type === 'admit' ? ['fire', 'skip'].includes(value.decision) &&
+      (value.decision === 'fire' ? value.reason === null : typeof value.reason === 'string' && !!value.reason)
+    : type === 'handover' ? ['ok', 'failed', 'unknown'].includes(value.status) && value.retry === false &&
+      ['none', 'notice'].includes(value.fallback)
+    : type === 'prompt' ? typeof value.text === 'string' && !!value.text
     : false)
   if (!ok) throw new Error('SintBot binary core returned an invalid schedule decision')
   return value
@@ -1163,6 +1174,25 @@ function proxyView(input) {
       !['ready', 'busy', 'manual'].includes(value.restart)) {
     throw new Error('SintBot binary core returned an invalid proxy notice')
   }
+  return value
+}
+
+// What a model card reaches and how a turn on it goes out. Two steps:
+// `card` says what the card is (the signed-in account, the maker's own
+// endpoint, a third-party endpoint of its own, or one named in Claude Code's
+// settings) and what a turn on it carries: variables for its process and
+// settings for its settings file. `direct` gives the service's proxy
+// exceptions from the ones it has apart from these hosts and how each host's
+// direct connection has gone. The host reads, tries and counts; no more.
+const ENDPOINT_KINDS = ['subscription', 'official', 'endpoint', 'own-settings']
+function endpointStep(input) {
+  const value = coreJson('endpoint_step', input, 'decide how a model endpoint is reached')
+  const strings = map => isObject(map) && Object.values(map).every(item => typeof item === 'string')
+  const ok = isObject(input) && input.type === 'direct'
+    ? isObject(value) && typeof value.noProxy === 'string' && Array.isArray(value.added) && value.added.every(host => typeof host === 'string' && host)
+    : isObject(value) && ENDPOINT_KINDS.includes(value.kind) && typeof value.thirdParty === 'boolean' && typeof value.host === 'string' &&
+      strings(value.env) && (value.settings === null || isObject(value.settings))
+  if (!ok) throw new Error('SintBot binary core returned an invalid endpoint decision')
   return value
 }
 
@@ -1331,4 +1361,4 @@ function modelDefaults(runner) {
   return value
 }
 
-module.exports = { ...entries, terminalClosure: guarded(terminalClosure), claudeEventRole: guarded(claudeEventRole), agentsStep: guarded(agentsStep), agentsView: guarded(agentsView), quotaNotice: guarded(quotaNotice), failureNotice: guarded(failureNotice), queueNotice: guarded(queueNotice), brainChange: guarded(brainChange), modelDefaults: guarded(modelDefaults), claudePluginPlan: guarded(claudePluginPlan), identityView: guarded(identityView), idleCompactHold: guarded(idleCompactHold), contextView: guarded(contextView), proxyView: guarded(proxyView), scheduleStep: guarded(scheduleStep), unfinishedStep: guarded(unfinishedStep), firstUseStep: guarded(firstUseStep), briefStep: guarded(briefStep), groupsView: guarded(groupsView), usageView: guarded(usageView), machineView: guarded(machineView), resumeCheck: guarded(resumeCheck), classifyErrorCode: guarded(classifyErrorCode), engineStep, resetBinaryCore, HUMAN_BY_KIND: HUMAN, slackManifestShapeOk }
+module.exports = { ...entries, terminalClosure: guarded(terminalClosure), claudeEventRole: guarded(claudeEventRole), agentsStep: guarded(agentsStep), agentsView: guarded(agentsView), quotaNotice: guarded(quotaNotice), failureNotice: guarded(failureNotice), queueNotice: guarded(queueNotice), brainChange: guarded(brainChange), modelDefaults: guarded(modelDefaults), claudePluginPlan: guarded(claudePluginPlan), identityView: guarded(identityView), idleCompactHold: guarded(idleCompactHold), contextView: guarded(contextView), proxyView: guarded(proxyView), endpointStep: guarded(endpointStep), scheduleStep: guarded(scheduleStep), unfinishedStep: guarded(unfinishedStep), firstUseStep: guarded(firstUseStep), briefStep: guarded(briefStep), groupsView: guarded(groupsView), usageView: guarded(usageView), machineView: guarded(machineView), resumeCheck: guarded(resumeCheck), classifyErrorCode: guarded(classifyErrorCode), engineStep, resetBinaryCore, HUMAN_BY_KIND: HUMAN, slackManifestShapeOk }

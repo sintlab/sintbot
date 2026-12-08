@@ -152,7 +152,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
   // Restart from the console (null where this run does not come back by
   // itself), whether one asked now would wait, and the proxy saved when this
   // service started.
-  restartService = null, restartBusy = () => false, startedProxy = '',
+  restartService = null, restartBusy = () => false, startedProxy = '', claudeHome = '',
   // Conversations that reached the service without being connected
   // (src/c2multigroupservice.js unconfiguredChats), most recent first.
   getUnconfigured = () => [],
@@ -394,6 +394,9 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     // whether launchd brings the service back, whether a restart would wait.
     proxyFacts: () => ({ started: String(startedProxy || ''), managed: typeof restartService === 'function',
       busy: typeof restartService === 'function' ? restartBusy() === true : false }),
+    // Whose Claude Code settings say what a card without an endpoint reaches:
+    // the account's home when the service names it, none otherwise.
+    claudeHome: () => String(claudeHome || ''),
     validateConfig(raw) { held(); validateConfig(raw) },
     beforeWrite(raw) { held(); beforeWrite(raw) },
     applyConfig(raw) { held(); applyConfig(raw) },

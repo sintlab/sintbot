@@ -36,7 +36,9 @@ function collectEnvConflicts({ runner = 'claude', provider = {}, env = process.e
   const p = provider || {}
   const input = {
     runner: runner === 'codex' ? 'codex' : 'claude',
-    provider: { baseUrl: p.baseUrl || null, hasApiKey: typeof p.hasApiKey === 'boolean' ? p.hasApiKey : !!p.apiKey },
+    // The card's own endpoint and key, wherever the card keeps them: its fields or its own variables.
+    provider: { baseUrl: p.baseUrl || (p.env && p.env.ANTHROPIC_BASE_URL) || null,
+      hasApiKey: typeof p.hasApiKey === 'boolean' ? p.hasApiKey : !!(p.apiKey || (p.env && (p.env.ANTHROPIC_AUTH_TOKEN || p.env.ANTHROPIC_API_KEY))) },
     env: snapshotEnv(env),
     claudeSettings: readClaudeSettings(home, readFile),
     codexConfig: readCodexConfig(home, readFile),

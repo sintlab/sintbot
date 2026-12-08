@@ -92,7 +92,7 @@ function durableToolResults(ev) {
 // replaces provider.baseUrl for ANTHROPIC_BASE_URL — used to point `claude` at
 // the local vision strip-proxy for text-only providers. The auth
 // token is unchanged: the proxy forwards it verbatim to the real upstream.
-function buildEnv(provider = {}, baseUrlOverride, extraEnv, effort = '') {
+function buildEnv(provider = {}, baseUrlOverride, extraEnv, effort = '', home = '') {
   const env = { ...process.env }
 
   // The spawn env is defined ENTIRELY by the provider:
@@ -133,6 +133,11 @@ function buildEnv(provider = {}, baseUrlOverride, extraEnv, effort = '') {
   // subagent to the background, and each turn is its own process, so work
   // left in the background never comes back to the turn.
   env.CLAUDE_CODE_FORK_SUBAGENT = '0'
+  // What a turn at a third-party endpoint carries (the built-in core's
+  // answer; nothing for the signed-in account). Before the card's own
+  // variables, so a card may still set its own. `home` is the account's home
+  // when the service gives it: only then are Claude Code's own settings read.
+  Object.assign(env, require('../endpointroute').cardRoute(provider, { home }).env)
   if (provider.env) Object.assign(env, provider.env)
   // The group's own thinking depth wins over a card-level value.
   if (effort) env.CLAUDE_CODE_EFFORT_LEVEL = effort
@@ -319,6 +324,9 @@ function runTurn({
       // executor's own loading, untouched.
       let settingsPath, pluginAllows = [], pluginDenies = []
       if (workdir && pluginHome) {
+        // The settings a turn at a third-party endpoint carries (the core's
+        // answer for this card) travel in the same file as the plugin plan's.
+        const own = require('../endpointroute').cardRoute(provider, { home: pluginHome }).settings
         // A list that cannot be read or a settings file that cannot be written
         // must not cost the turn: it then runs with the executor's own loading,
         // and the log says so.
@@ -328,10 +336,13 @@ function runTurn({
           const plan = claudePluginPlan({ ...read.facts, checked: null })
           // 跳过连不上的服务要留一行带时间戳的日志(v0.11.61 口径),不能退成裸 stderr
           noteSkippedPlugins(plan.skipped, read.details, { log }, read.now)
-          const file = plan.settings ? writeClaudeSettingsFile(workdir, plan.settings, pluginHome) : undefined
+          const settings = own ? { ...(plan.settings || {}), ...own } : plan.settings
+          const file = settings ? writeClaudeSettingsFile(workdir, settings, pluginHome) : undefined
           settingsPath = file; pluginAllows = plan.allows; pluginDenies = plan.denyTools
         } catch (error) {
           try { log('插件勾选这一轮没有生效(按 Claude Code 自己的加载方式跑): ' + ((error && error.message) || error)) } catch {}
+          // The card's own settings still go with the turn when only the plugin list failed.
+          if (own) { try { settingsPath = require('../plugins').writeClaudeSettingsFile(workdir, own, pluginHome) } catch {} }
         }
       }
       // The binary owns the permission, tool allow/deny and argument policy.
@@ -345,7 +356,7 @@ function runTurn({
 
       const { file, spawnArgs, fallback } = resolveSpawn(bin, args)
       if (fallback) log(`配置的 agent 路径 '${bin}' 不存在,本轮改用 ${fallback} —— 请把配置改回正确路径`) // 兜底只救急,配置仍是错的
-      const env = buildEnv(provider, baseUrlOverride, extraEnv, effort)
+      const env = buildEnv(provider, baseUrlOverride, extraEnv, effort, pluginHome || '')
       const child = spawnFn(file, spawnArgs, {
         env,
         cwd: workdir || process.cwd(),

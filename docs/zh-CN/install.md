@@ -2,7 +2,7 @@
 
 [English](../install.md) · 简体中文
 
-准备一台 Mac、Node.js 22 及以上，以及保存在本机的项目；Windows 见下文「Windows（预览）」。缺的 Codex、Claude Code 由接入页自动安装；之后在控制台「模型 · 库」登录其中一个账号，或添加 API Key。本版支持共 1–32 个项目对话，可接 Slack 和中国区飞书群，每个对话绑定一个本地项目，以前台方式运行。
+准备一台 Mac、Node.js 22 及以上，以及保存在本机的项目；Windows 见下文「Windows」。缺的 Codex、Claude Code 由接入页自动安装；之后在控制台「模型 · 库」登录其中一个账号，或添加 API Key。本版支持共 1–32 个项目对话，可接 Slack 和中国区飞书群，每个对话绑定一个本地项目，以前台方式运行。
 
 ## 桌面 App
 
@@ -10,7 +10,7 @@ Mac 可[下载 SintBot](https://github.com/sint908/sintbot-desktop/releases/late
 
 Slack 请查看 [Slack 接入与使用指南](./platforms/slack.md)。
 
-## Windows（预览）
+## Windows
 
 SintBot 也能在 Windows 上运行：Windows 10 1809 及以上或 Windows 11，x64，不用先装任何东西。[下载安装程序](https://github.com/sintlab/sintbot/releases/download/setup-win-1/SintBot-Setup-x64.exe)（约 24 MB）并双击；Windows 提示「已保护你的电脑」时，点「更多信息」→「仍要运行」。
 

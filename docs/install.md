@@ -2,7 +2,7 @@
 
 English · [简体中文](./zh-CN/install.md)
 
-You need a Mac, Node.js 22 or newer, and projects stored on that Mac; for Windows, see [Windows (preview)](#windows-preview). The setup page installs Codex and Claude Code when they are missing; sign in to one of them, or add an API key, on the console's Models page. This release connects 1–32 project conversations across Slack and Feishu China groups, binds each conversation to one local project, and runs in the foreground.
+You need a Mac, Node.js 22 or newer, and projects stored on that Mac; for Windows, see [Windows](#windows). The setup page installs Codex and Claude Code when they are missing; sign in to one of them, or add an API key, on the console's Models page. This release connects 1–32 project conversations across Slack and Feishu China groups, binds each conversation to one local project, and runs in the foreground.
 
 ## Desktop app
 
@@ -10,7 +10,7 @@ On a Mac, [download SintBot for macOS](https://github.com/sint908/sintbot-deskto
 
 For Slack, follow the [Slack connection and usage guide](./platforms/slack.md).
 
-## Windows (preview)
+## Windows
 
 SintBot also runs on Windows 10 version 1809 or later and Windows 11, on x64, with nothing to install first. [Download the installer](https://github.com/sintlab/sintbot/releases/download/setup-win-1/SintBot-Setup-x64.exe) (about 24 MB) and double-click it; when Windows shows "Windows protected your PC", choose More info, then Run anyway.
 

@@ -283,6 +283,21 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
   let service
   let ui
   let configControl
+  // The robot browser (src/botbrowser.js, macOS): its own launchd job, so it
+  // outlives this process, loaded only while it is used (a tool call wakes
+  // it, unused it closes). Turned on and off from the console's settings;
+  // prepared at start when it is on (after the groups open, below). It is
+  // started unable to open this machine's console.
+  const botBrowser = process.platform === 'darwin' && !preflightOnly
+    ? require('../src/botbrowser').createBotBrowser({ stateDir, getConfig: () => cfg,
+      writeConfig: mutate => configControl.writeConfig(mutate), consolePort: uiEnabled ? uiPort : null,
+      log: message => process.stderr.write(`Robot browser · ${message}\n`) })
+    : null
+  // The console's own address on this machine: a turn's takeover command
+  // asks it for a link (SBOT_UI_URL). By the name it listens on: a console
+  // on `localhost` may be listening on ::1 only.
+  const uiLocalUrl = uiEnabled && !preflightOnly
+    ? `http://${uiHost === '::1' ? '[::1]' : uiHost === 'localhost' ? 'localhost' : '127.0.0.1'}:${uiPort}` : null
   let updater
   let consoleSeal = null
   let consoleRestart = null
@@ -587,11 +602,20 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
           // this account's. The same for a turn and for the compaction of its
           // session, so both start with the same servers.
           const pluginHome = require('node:os').homedir()
+          // The robot browser for a turn's executor and project, when it is
+          // on. Something going wrong here costs the turn its browser, not the turn.
+          const browserFor = input => {
+            try { return botBrowser?.forTurn({ runner: input.provider?.runner === 'codex' ? 'codex' : 'claude', workdir: input.workdir }) || null } catch (error) {
+              process.stderr.write(`Robot browser · not carried into a turn: ${error?.message || error}\n`)
+              return null
+            }
+          }
           const startTurn = async input => {
             const backend = routeBackend(input.provider?.runner, input.codexApp,
               input.codexSteer, input.codexProjectDocFallback)
             let result
-            try { result = await runner.runTurn({ ...input, pluginHome }) } catch (error) {
+            const browser = browserFor(input)
+            try { result = await runner.runTurn({ ...input, pluginHome, browser }) } catch (error) {
               if (closeErrorChecks[backend]?.(error) === true) closedErrors.add(error)
               throw error
             }
@@ -601,7 +625,8 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
           // Idle compaction shares the turn's close evidence so its permit is
           // released only once the child is proven closed (or never started).
           const compactSession = input => {
-            const started = runner.compactSession({ ...input, pluginHome })
+            // The same servers as the session's turns (its cache stays valid).
+            const started = runner.compactSession({ ...input, pluginHome, browser: browserFor(input) })
             if (started === null) return null
             return started.then(result => {
               if (closeChecks.claude?.(result) === true) closedResults.add(result)
@@ -669,6 +694,17 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
             durableV2NormalRoute: true, durableV2StreamFrames: streamFrames(cfg) })
           engine.wecomSocket = wecomSocketPath
           engine.slackSocket = slackSocketPath
+          engine.uiLocalUrl = uiLocalUrl
+          // The key a turn's takeover command shows the console (SBOT_UI_KEY).
+          engine.uiLocalKey = () => ui?.localKey?.() || ''
+          if (botBrowser) {
+            engine.browserAvailable = () => botBrowser.available()
+            engine.browserUrl = () => botBrowser.url()
+            // The file `sintbot browser wake` reads (SBOT_BROWSER_HANDLE).
+            engine.browserHandle = () => botBrowser.handleFile
+            // Where a takeover link opens from ('local': only this computer).
+            engine.takeoverReach = () => ui?.takeoverReach?.() || 'local'
+          }
           return { journal, gate, runtime, engine, handles }
         } catch (error) { gate.stop(); throw error }
       } })
@@ -806,11 +842,18 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
         restartBusy: () => consoleRestart ? consoleRestart.busy() : false, startedProxy, claudeHome: require('node:os').homedir(),
         lastSealFailure: () => require('../src/c2consoleseal').lastSealFailure(stateDir),
         getUnconfigured: () => service.unconfiguredChats(), firstUse,
+        // The robot browser's card in Settings, and its takeover page.
+        robotBrowser: botBrowser,
+        // A takeover card in a Feishu group follows its link: claimed, ended, expired.
+        ...require('../src/takeoverflip').takeoverCardHooks({ getConfig: () => cfg,
+          log: message => process.stderr.write(`Console · ${message}\n`) }),
         log: message => process.stderr.write(`Console · ${message}\n`) })
       await new Promise((resolve, reject) => {
         ui.server.once('error', reject)
         ui.listen(uiPort, uiHost, () => { ui.server.off('error', reject); resolve() })
       })
+      // Takeover pages open on the robot browser keep it awake.
+      botBrowser?.setActive(() => ui?.browserActive?.() || 0)
       process.stderr.write(`SintBot console listening on port ${uiPort}\n`)
     }
     if (!preflightOnly) {
@@ -854,6 +897,9 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
     // The service serves: scheduled tasks start now. The first tick asks the
     // core about what came due while the service was down (missed, not made up).
     if (schedules?.start()) process.stderr.write('SintBot scheduled tasks started\n')
+    // A robot browser that is on gets its job written for this release (it
+    // starts on the first tool call, not now); never waited on.
+    void botBrowser?.ensure()
     // Groups hear about a version change once, as a notice card. A console
     // upgrade to this version that cannot connect every group is rolled back
     // by the switch process, so that start announces nothing and leaves the
@@ -964,6 +1010,9 @@ history · reply · edit · recall · download · react); sintbot feishu --help 
 A conversation in the console needs no Feishu: the setup page offers it, and the console's Chat page adds more.
 connect --attach adds Feishu to such an installation later: stop the service, run it, start again; the
 conversations, their journals and the configuration stay, and a backup of the configuration is kept.
+browser link asks the console for a one-time link to one page of the robot browser (Settings turns it on, on a Mac);
+--send puts it in the Feishu group as a takeover card. browser wake starts the robot browser if it is asleep and prints
+its address, for a script that drives it.
 slack shares project files and reads recent messages of a Slack channel, thread or direct message through the
 running service, from that conversation's own task context.
 Scheduled tasks are managed in the console; they are kept in the data directory, fire at most once and are
@@ -1001,7 +1050,7 @@ async function main(argv = process.argv.slice(2)) {
     process.exitCode = await require('../src/servicecmd').runServiceCommand(rest, { entry: __filename })
     return
   }
-  if (!['init', 'start', 'connect', 'incident', 'config', 'feishu', 'wecom', 'slack'].includes(sub)) {
+  if (!['init', 'start', 'connect', 'incident', 'config', 'feishu', 'wecom', 'slack', 'browser'].includes(sub)) {
     throw new Error(`${sub} is unavailable in this release; use sintbot help`)
   }
   if (process.platform !== 'darwin' && process.platform !== 'win32') throw new Error('this release supports macOS and Windows only')
@@ -1017,6 +1066,11 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (sub === 'slack') {
     await require('../src/slacktools').runSlackAction(rest)
+    return
+  }
+  if (sub === 'browser') {
+    // A turn's takeover link for the robot browser (src/browserlink.js).
+    process.exitCode = await require('../src/browserlink').runBrowserAction(rest)
     return
   }
   if (sub === 'feishu') {

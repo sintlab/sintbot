@@ -9,97 +9,122 @@
      两种人会到这里:控制台管理员(从控制台进来,带令牌)与拿到一次性链接的群成员(只带 cookie,只能进这一页)。
      页面按「身份 × 阶段」切模式(body[data-mode]):panel(持票未兑换 / 结束 / 过期 / 去登录:整屏一句话 + 一个动作,别的全藏)·
      live(接管中:画面 + 键盘;群成员只看到自己那一页,没有标签页下拉 / 新开 / 控制台入口)。
-     自包含单文件,配色 token 与 console.html 同一套值(两处各写一份 —— 这页故意不加载整份控制台:群成员不该
-     看到控制台其它页面,也不该为一个画面拉几百 KB 的脚本)。图标 = Tabler Icons 3.54.0(MIT)内联 sprite,与控制台同一个来源,由品牌脚本生成。 -->
+     自包含单文件;配色、材质、字体和标志按品牌规范,由服务端从品牌套件注入(和控制台、接入页同一份,不在这页另抄一份)。
+     这页故意不加载整份控制台:群成员不该看到控制台其它页面,也不该为一个画面拉几百 KB 的脚本。
+     图标 = Tabler Icons 3.54.0(MIT)内联 sprite,与控制台同一个来源,由品牌脚本生成。 -->
 <style>
-:root{
-  --bg:#0f0f13;--panel:rgba(205,214,244,.045);--ink:#cdd6f4;--dim:#a6adc8;--faint:#9399b2;--line:rgba(205,214,244,.16);
-  --ember:#cba6f7;--ember-rgb:203,166,247;--on-ember:#11111b;--ok:#a6e3a1;--warn:#f9e2af;--fail:#f38ba8;--fail-rgb:243,139,168;
-  --btn-bg:rgba(255,255,255,.055);--input-bg:rgba(0,0,0,.28);--stage:#000;
-  --sans:-apple-system,BlinkMacSystemFont,'SF Pro SC','SF Pro Text','PingFang SC','Hiragino Sans GB','Source Han Sans SC','Noto Sans SC','Microsoft YaHei UI','Microsoft YaHei',sans-serif;
-  --mono:'JetBrains Mono','Monaco',ui-monospace,SFMono-Regular,Menlo,'PingFang SC',monospace;
-}
-:root[data-theme="light"]{
-  --bg:#f7f8fc;--panel:#ffffff;--ink:#172033;--dim:#3b4557;--faint:#5b667a;--line:#e2e8f0;
-  --ember:#6d28d9;--ember-rgb:109,40,217;--on-ember:#fff;--ok:#6ea81a;--warn:#df8e1d;--fail:#e55934;--fail-rgb:229,89,52;
-  --btn-bg:rgba(23,32,51,.06);--input-bg:rgba(23,32,51,.07);--stage:#e9ecf3;
-}
+/*__SBOT_BRAND__*/
+/* 配色、材质、字体按品牌规范 v2.7:--sb-* 变量与字体由服务端从品牌套件注入(和控制台、接入页同一份),这里只写控件。
+   哑光板上放凸键;文字三档(墨 / 次要 / 停用);状态只上灯不上字;橙色只给「进行中」那盏灯。 */
+:root{color-scheme:light;
+  --sans:"Aspekta",-apple-system,BlinkMacSystemFont,'SF Pro SC','SF Pro Text','PingFang SC','Hiragino Sans GB','Source Han Sans SC','Noto Sans SC','Microsoft YaHei UI','Microsoft YaHei',sans-serif;
+  --mono:"Fragment Mono",ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'PingFang SC','Microsoft YaHei',monospace;
+  --plate:linear-gradient(180deg,var(--sb-plate-top),var(--sb-plate-end));--focus:var(--sb-fg)}
+:root[data-theme="dark"]{color-scheme:dark}
 *{box-sizing:border-box}
 /* ⚠ hidden 属性只有浏览器默认样式在撑,任何一条给同一元素写 display 的规则都会把它覆盖掉 —— 真机截图逮到:群成员看到了
    本该只给管理员的「控制台」链接(a.back 写了 display:inline-flex)。全局兜底一次,以后新加的元素不必逐个记得写 [hidden] */
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 var(--sans);display:flex;flex-direction:column;overflow:hidden}
+body{margin:0;background:var(--sb-grain),var(--sb-ground);color:var(--sb-fg);font:400 13px/1.5 var(--sans);-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;overflow:hidden}
 /* 模式切换:只有 live 显示工具栏 / 画面 / 键盘;其余模式只显示整屏面板 */
 body:not([data-mode="live"]) .top,body:not([data-mode="live"]) #stage,body:not([data-mode="live"]) .kb{display:none}
 body[data-mode="live"] #panel{display:none}
-.top,.kb{flex:none;display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
-.kb{border-bottom:none;border-top:1px solid var(--line);padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+/* 页头、键盘区是两条板,和画面之间一道刻线(深线贴亮线) */
+.top,.kb{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--plate);flex-wrap:wrap}
+.top{box-shadow:inset 0 -1px 0 var(--sb-part),0 1px 0 var(--sb-part-hi);position:relative;z-index:1}
+.kb{box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part);padding-bottom:calc(8px + env(safe-area-inset-bottom))}
 .sp{flex:1}
-select,input,button{font:inherit;color:inherit}
-select{max-width:min(46vw,320px);height:34px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--input-bg)}
-input{flex:1;min-width:140px;height:36px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--input-bg);outline:none}
-input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--ember);outline-offset:1px}
-button{height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--btn-bg);cursor:pointer;white-space:nowrap;transition:color .16s,background-color .16s,border-color .16s}
-button:hover{border-color:rgba(var(--ember-rgb),.5)}
-button.primary{background:var(--ember);color:var(--on-ember);border-color:transparent;font-weight:600}
-button.danger{color:var(--fail);border-color:rgba(var(--fail-rgb),.45)}
-button.on{background:rgba(var(--ember-rgb),.14);border-color:rgba(var(--ember-rgb),.6);color:var(--ember)}
-.iconbtn{width:34px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+select,input,button{font:inherit;color:inherit;margin:0}
+/* 槽(−1):下拉、输入框沉进板里;聚焦一圈 2px 文字色 */
+select,input{height:32px;border:0;border-radius:4px;background:var(--sb-well);box-shadow:var(--sb-sunk);color:var(--sb-fg);outline:none}
+select{appearance:none;-webkit-appearance:none;max-width:min(46vw,320px);padding:0 28px 0 10px;background-image:var(--sb-chev);background-size:10px 6px;background-repeat:no-repeat;background-position:right 11px center;cursor:pointer}
+input{flex:1;min-width:140px;height:36px;padding:0 12px}
+input::placeholder{color:var(--sb-fg3)}
+select:focus-visible,input:focus{outline:2px solid var(--focus);outline-offset:0}
+button:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+/* 键(+1):全圆、细边从亮到暗、短阴影;悬停上浮 1px,按下缩到 0.985、阴影消失 */
+button,a.key{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 14px;border:1px solid transparent;border-radius:999px;background:var(--sb-key);box-shadow:var(--sb-lift);color:var(--sb-fg);font:500 12px/1 var(--sans);white-space:nowrap;text-decoration:none;cursor:pointer;transition:transform .08s var(--sb-ease),box-shadow .08s,filter .12s,color .15s}
+@media (hover:hover){button:hover,a.key:hover{filter:brightness(var(--sb-hover));transform:translateY(-1px)}}
+button:active,a.key:active{transform:scale(.985);filter:none;background:var(--sb-key-down);box-shadow:var(--sb-gap);transition-duration:.07s}
+button:disabled{color:var(--sb-off-fg);background:var(--sb-key-off);box-shadow:none;filter:none;transform:none;cursor:default}
+button.primary,a.key.primary{background:var(--sb-key-pri);color:var(--sb-on-pri)}
+button.primary:active,a.key.primary:active{background:var(--sb-key-pri-down)}
+button.on{background:var(--sb-key-down);box-shadow:var(--sb-gap)} /* 模式不在「点按」时,键保持按下 */
+.iconbtn{width:32px;padding:0}
 .ic{--s:16;width:calc(var(--s) * 1px);height:calc(var(--s) * 1px);fill:currentColor;stroke:none;stroke-width:calc(30 / var(--s));display:block} /* 线粗恒定 1.25px:只设 --s */
-.ic.inl{--s:14;display:inline;vertical-align:-2px;margin-right:4px}
-a.back{color:var(--dim);text-decoration:none;font-weight:600;display:inline-flex;align-items:center;gap:6px}
-.ptitle{font-weight:600;max-width:min(52vw,360px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.st{font-size:11.5px;color:var(--faint);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.st.bad{color:var(--fail)} .st.ok{color:var(--ok)}
-.url{font:11px var(--mono);color:var(--faint);width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#stage{flex:1;min-height:0;position:relative;background:var(--stage);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;display:flex;align-items:flex-start;justify-content:center}
+.ic.inl{--s:14}
+a.back{color:var(--sb-fg);text-decoration:none;font-weight:500;display:inline-flex;align-items:center;gap:6px}
+.ptitle{font-weight:500;max-width:min(52vw,360px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 状态:一盏灯 + 次要色的字(字不上色)。空闲灰、进行中橙(呼吸)、正常绿、出错红 */
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--sb-fg2);max-width:100%;overflow:hidden;white-space:nowrap}
+.st::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:var(--sb-lamp)}
+.st.busy::before{background:var(--sb-signal);animation:breathe 1.8s ease-in-out infinite}
+.st.ok::before{background:var(--sb-lamp-ok)} .st.bad::before{background:var(--sb-lamp-fail)}
+@keyframes breathe{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.st.busy::before{animation:none}}
+.url{font:400 12px/1.4 var(--mono);color:var(--sb-fg2);width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stage{flex:1;min-height:0;position:relative;background:var(--sb-well);overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;display:flex;align-items:flex-start;justify-content:center}
 /* 宽度钉成容器宽度(不是 max-width):帧的像素宽会随 maxWidth / 视口变,钉住显示宽度,画面才不会在两帧之间挪位置 —— 手指正按着时挪一下,坐标就漂了 */
 #frame{display:block;width:100%;height:auto;-webkit-user-drag:none;pointer-events:none;transform-origin:0 0;will-change:transform}
 #frame:not([src]){display:none}
-#hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--dim);line-height:1.8;pointer-events:none}
+#hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--sb-fg2);line-height:1.8;pointer-events:none}
 /* ⚠ 提示层整体 pointer-events:none 是为了让画面上的手势穿过它;层里可点的东西要逐个放开 —— 只放了 a 没放 button,
    手机上真手指点「开始接管」直接穿透、什么都不发生(2026-09-10 真机;桌面用程序化 click() 绕过了这一层所以没测出来) */
-#hint a,#hint button{color:var(--ember);pointer-events:auto}
-#hint button.primary{color:var(--on-ember)}
-/* 首帧引导:接管中第一次看到画面时飘一句怎么用,手指一碰就收 */
-#tip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(0,0,0,.72);color:#fff;font-size:12px;padding:8px 14px;border-radius:20px;white-space:nowrap;pointer-events:none;transition:opacity .4s}
+#hint a,#hint button{color:var(--sb-fg);pointer-events:auto}
+#hint button.primary{color:var(--sb-on-pri)}
+/* 首帧引导:接管中第一次看到画面时飘一句怎么用,手指一碰就收;颜色与所在的面相反,手机上一行放不下就折行 */
+#tip{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--sb-tip-bg);color:var(--sb-tip-fg);font-size:12px;line-height:1.5;padding:8px 14px;border-radius:8px;box-shadow:var(--sb-drop);width:max-content;max-width:calc(100% - 24px);text-align:center;pointer-events:none;transition:opacity .4s}
 #tip.fade{opacity:0}
 /* 缩放控件:在顶栏、不在画面里(浮在画面右上角时正好压住网页自己右上角的按钮 —— 多数站点的「设置 / 登录」都在那儿,
    点过去落在控件上而不是网页上)。凡叠在画面上的东西都会抢走它底下那块的点击,所以控件一律放画面区外。没画面时靠 body.streaming 藏。
-   手机上只留「100%」一枚(既是指示也是还原;缩放靠双指捏合,首帧提示已教),− / + 只给桌面 —— 窄屏顶栏挤不下三枚。 */
-#zoom{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--btn-bg)}
+   手机上只留「100%」一枚(既是指示也是还原;缩放靠双指捏合,首帧提示已教),− / + 只给桌面 —— 窄屏顶栏挤不下三枚。
+   做法同档位键:浅槽里一排裸键,放大时百分比那枚保持按下。 */
+#zoom{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:999px;background:var(--sb-well);box-shadow:var(--sb-sunk)}
 body:not(.streaming) #zoom{display:none}
-#zoom button{height:32px;min-width:32px;padding:0 8px;border:none;border-radius:0;background:transparent;font-size:16px}
-#zoom button+button{border-left:1px solid var(--line)}
-#zoom button#zoomv{font-size:12px;min-width:52px;font-variant-numeric:tabular-nums}
-#zoom.on #zoomv{color:var(--ember);background:rgba(var(--ember-rgb),.14)}
+#zoom button{height:28px;min-width:28px;padding:0 8px;background:transparent;box-shadow:none;font-size:13px}
+@media (hover:hover){#zoom button:hover{background:var(--sb-key);box-shadow:var(--sb-lift);filter:none;transform:none}}
+#zoom button#zoomv{font-size:12px;min-width:48px;font-variant-numeric:tabular-nums}
+#zoom.on #zoomv{background:var(--sb-key-down);box-shadow:var(--sb-gap)}
 .keys{display:flex;gap:6px;flex-wrap:wrap;width:100%}
-.keys button{height:32px;padding:0 10px;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:1;min-width:38px}
-/* 整屏面板(欢迎 / 结束 / 过期 / 去登录):居中、一句话、一个动作 */
-#panel{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 24px calc(32px + env(safe-area-inset-bottom))}
-#panel .pbox{width:min(420px,100%);text-align:center}
-#panel .pico{width:56px;height:56px;border-radius:16px;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;background:rgba(var(--ember-rgb),.12);color:var(--ember)}
-#panel .pico .ic{--s:24}
-#panel .pico.grey{background:rgba(127,127,127,.12);color:var(--faint)}
-#panel h1{font-size:20px;margin:0 0 10px;line-height:1.35}
-#panel p{margin:0 0 22px;color:var(--dim);line-height:1.8;font-size:14px}
-#panel button.primary,#panel a.primary{height:46px;padding:0 28px;font-size:15px;border-radius:12px;width:100%;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;background:var(--ember);color:var(--on-ember);border:none;font-weight:600}
-#panel .note{margin-top:14px;font-size:12px;color:var(--faint)}
-#panel .err{margin-top:12px;font-size:13px;color:var(--fail);min-height:1.2em}
-.mask{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+.keys button{height:32px;padding:0 10px;flex:1;min-width:38px}
+/* 整屏面板(欢迎 / 结束 / 过期 / 去登录):标志在上,一块板,圆碟里一个符号、一句标题、一句话、一枚主键 */
+#panel{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:32px 16px calc(32px + env(safe-area-inset-bottom));overflow:auto}
+.brand{display:flex;align-items:center;gap:9px;color:var(--sb-fg)}
+.brand .logo{display:block;width:22px;height:22px}.brand .logo.rev{display:none}
+:root[data-theme="dark"] .brand .logo{display:none}:root[data-theme="dark"] .brand .logo.rev{display:block}
+.brand .word{display:block;width:62.77px;height:14px;color:var(--sb-fg)}
+#panel .pbox{width:min(400px,100%);padding:32px 24px 24px;border-radius:8px;background:var(--sb-plate);box-shadow:var(--sb-edge);text-align:center}
+#panel .pico{width:56px;height:56px;border-radius:50%;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;background:var(--sb-dish-bg);box-shadow:var(--sb-dish);color:var(--sb-fg)}
+#panel .pico .ic{--s:24} /* 规范第七节的例外:接管页状态牌中央的大符号 24 */
+#panel .pico.grey{color:var(--sb-fg2)}
+#panel h1{font-size:15px;font-weight:500;margin:0 0 8px;line-height:1.4}
+#panel p{margin:0 0 24px;color:var(--sb-fg2);line-height:1.7}
+#panel button.primary,#panel a.key.primary{height:44px;width:100%;font-size:13px}
+#panel .note{margin-top:12px;color:var(--sb-fg2)}
+#panel .err{margin-top:12px}
+#panel .err:empty{display:none} /* 没报错时不占位,板子底下不空一截 */
+/* 弹窗:浮层(板加落影),头、身、脚之间是刻线 */
+.mask{position:fixed;inset:0;background:var(--sb-scrim);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
 .mask[hidden]{display:none}
-.card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:18px;width:min(520px,100%);box-shadow:0 10px 28px rgba(0,0,0,.3)}
-.card h3{margin:0 0 10px;font-size:15px}
-.card .lnk{font:12px var(--mono);word-break:break-all;background:var(--input-bg);padding:10px;border-radius:8px;border:1px solid var(--line);user-select:all}
-.card .row{display:flex;gap:8px;margin-top:12px;justify-content:flex-end;flex-wrap:wrap}
-.hint2{font-size:11.5px;color:var(--faint);margin-top:8px;line-height:1.7}
-@media (max-width:520px){ select{max-width:100%;width:100%} .top{gap:6px} button{padding:0 10px} .ptitle{max-width:100%;width:100%} #zoom [data-z]{display:none} #zoom button+button{border-left:none} }
+.card{width:min(480px,100%);border-radius:8px;background:var(--plate);box-shadow:var(--sb-edge),var(--sb-drop)}
+.card h3{margin:0;padding:14px 20px;font-size:15px;font-weight:500;line-height:1.4;box-shadow:inset 0 -1px 0 var(--sb-part),0 1px 0 var(--sb-part-hi)}
+.card .cb{padding:16px 20px}
+.card .cb input{width:100%;font:400 12px/1 var(--mono)}
+.card .lnk{font:400 12px/1.6 var(--mono);word-break:break-all;background:var(--sb-well);box-shadow:var(--sb-sunk);padding:10px 12px;border-radius:4px;user-select:all}
+.card .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding:12px 20px;box-shadow:inset 0 1px 0 var(--sb-part),0 -1px 0 var(--sb-part-hi)}
+.hint2{font-size:12px;color:var(--sb-fg2);margin-top:8px;line-height:1.7}
+.hint2:empty{display:none}
+/* 出错的一句:前面一盏红灯,字仍是正文色 */
+.err:not(:empty)::before,.hint2.err:not(:empty)::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--sb-lamp-fail);margin-right:6px;vertical-align:1px}
+@media (max-width:520px){ select{max-width:100%;width:100%} .top{gap:6px} button{padding:0 12px} .ptitle{max-width:100%;width:100%} #zoom [data-z]{display:none} }
 </style>
-<script>document.documentElement.dataset.theme=localStorage.getItem('sbot-theme')||'light'</script>
+<script>/* 主题与语言:与控制台同一套键和规则(没选过主题时跟随系统深浅色;没选过语言时,系统首选中文就中文,其他一律英文) */
+(function(){var d=document.documentElement,t='',l='';try{t=localStorage.getItem('sbot-theme')||'';l=localStorage.getItem('sbot-lang')||''}catch(e){}
+if(t!=='light'&&t!=='dark'){t='light';try{if(matchMedia('(prefers-color-scheme: dark)').matches)t='dark'}catch(e){}}d.dataset.theme=t;if(l!=='en'&&l!=='zh')l=/^zh/i.test(navigator.language||'')?'zh':'en';d.dataset.lang=l;d.lang=l==='en'?'en':'zh-CN'})()</script>
 </head>
 <body data-mode="boot">
-<section id="panel"><div class="pbox" id="pbox"></div></section>
+<section id="panel"><div class="brand"><!--__SBOT_MARK__--></div><div class="pbox" id="pbox"></div></section>
 <header class="top">
   <a class="back" id="back" href="/" hidden>控制台</a>
   <select id="tabs" aria-label="标签页"><option value="">读取标签页…</option></select>
@@ -110,9 +135,9 @@ body:not(.streaming) #zoom{display:none}
   <button id="mode" title="点按:手指 / 鼠标动作原样传给页面(能拖滑块)。点一下换成「滚动」">点按</button>
   <div id="zoom" title="画面缩放(手机上双指捏合)"><button data-z="out" aria-label="缩小" title="缩小">−</button><button id="zoomv" title="还原到适应宽度">100%</button><button data-z="in" aria-label="放大" title="放大">+</button></div>
   <button id="mklink" hidden title="生成一条只能打开一次的接管链接,发给群里要登录的人"><svg class="ic inl"><use href="#lu-link"/></svg>接管链接</button>
-  <button id="end" class="danger" hidden>结束接管</button>
+  <button id="end" class="primary" hidden>结束接管</button>
   <button class="iconbtn" id="theme" title="切换亮/暗主题" aria-label="切换主题"><svg class="ic"><use href="#lu-sun"/></svg></button>
-  <span class="st" id="st">连接中…</span>
+  <span class="st busy" id="st">连接中…</span>
   <span class="url" id="url"></span>
 </header>
 <main id="stage">
@@ -161,6 +186,51 @@ TOKEN=TOKEN||localStorage.getItem('sbot-token')||sessionStorage.getItem('sbot-to
    画面都出不来、什么都点不动(2026-09-10 真机复现,手机上没存过令牌所以一直正常)。票是当下最明确的意图,它说了算。 */
 if(ticket||TAKEOVER) TOKEN='';
 const ADMIN=!!TOKEN;
+/*i18n:start 英文界面:页面里的中文原样写在标签和 L(中文,英文) 里;EN_UI 翻静态标签,EN_ERR 翻服务端发来的报错 */
+const EN=document.documentElement.dataset.lang==='en';
+const L=(zh,en)=>EN?en:zh;
+const EN_UI={
+  '接管浏览器':'Take over the browser','控制台':'Console','标签页':'Tabs','读取标签页…':'Loading tabs…',
+  '重新读取标签页':'Reload tabs','新开标签页':'New tab','点按':'Tap',
+  '点按:手指 / 鼠标动作原样传给页面(能拖滑块)。点一下换成「滚动」':'Tap: finger and mouse actions go to the page as they are (sliders can be dragged). Click to switch to Scroll',
+  '画面缩放(手机上双指捏合)':'Zoom (pinch with two fingers on a phone)','缩小':'Zoom out','还原到适应宽度':'Fit to width','放大':'Zoom in',
+  '生成一条只能打开一次的接管链接,发给群里要登录的人':'Make a one-time takeover link for the person in the group who has to sign in',
+  '接管链接':'Takeover link','结束接管':'End takeover','切换亮/暗主题':'Switch light / dark theme','切换主题':'Switch theme','连接中…':'Connecting…',
+  '一指点、拖 = 操作页面;两指捏合缩放、两指拖动移动;打字用下面的输入框':'One finger taps and drags on the page; pinch to zoom, drag with two fingers to move; type in the box below',
+  '输入文字,回车 = 发到页面并按回车':'Type; Return sends it and presses Return','发送':'Send',
+  '回车':'Return','退格':'Backspace','上':'Up','下':'Down','左':'Left','右':'Right'
+};
+const EN_ERR=[
+  [/^机器人浏览器没有打开\(在控制台「设置」里打开\)$/,'The robot browser is off (turn it on in Settings in the console)'],
+  [/^机器人浏览器没有打开$/,'The robot browser is off'],
+  [/^浏览器没连上\(它可能没启动\)$/,'Cannot reach the browser (it may not be running)'],
+  [/^浏览器出错了:([\s\S]*)$/,(m,x)=>'Browser error: '+trErr(x)],
+  [/^浏览器出错了$/,'Browser error'],
+  [/^这个标签页已经不在了$/,'That tab is no longer open'],
+  [/^接管链接只能操作机器人已经打开的页面,不能新开网址$/,'A takeover link only works on pages the bot already has open, not on new addresses'],
+  [/^要打开的地址得是 http\(s\):\/\/ 开头$/,'The address must start with http:// or https://'],
+  [/^这条接管链接只对应一个页面$/,'This takeover link is for one page only'],
+  [/^只有管理员或本机能生成接管链接$/,'Only an admin or this computer can make a takeover link'],
+  [/^浏览器里没有匹配「([\s\S]*)」的标签页$/,(m,x)=>'No tab in the browser matches "'+x+'"'],
+  [/^有 (\S+) 个标签页都匹配「([\s\S]*)」,请写得更具体\(比如完整网址\)$/,(m,n,x)=>n+' tabs match "'+x+'"; be more specific (the full address, for example)'],
+  [/^浏览器里还没有打开的页面$/,'No pages are open in the browser yet'],
+  [/^浏览器里开着 (\S+) 个页面,请指明接管哪一个\(网址或标题片段\)$/,(m,n)=>'The browser has '+n+' pages open; say which one to hand over (part of its address or title)'],
+  [/^算不出控制台地址$/,'Cannot work out the console address'],
+  [/^这条接管链接已失效 —— 它只能用一次,而且只在发出后的几分钟内有效。请让机器人重新发一条。$/,'This takeover link no longer works: it opens only once, within a few minutes of being sent. Ask the bot to send a new one.'],
+  [/^缺 (id|events)$/,(m,x)=>'Missing '+x],
+  // 下面三句只在发卡命令那一侧出现,页面碰不到;一并列上,服务端的句子就全有英文
+  [/^缺 id 或 card$/,'Missing id or card'],
+  [/^只有管理员或本机能操作$/,'Only an admin or this computer can do this'],
+  [/^这张票不存在或已经用掉了$/,'That link does not exist or has been used']
+];
+function trErr(s){ s=String(s||''); if(!EN||!s)return s; for(const [rx,to] of EN_ERR){ if(rx.test(s)) return s.replace(rx,to) } return s }
+function trDom(){
+  if(!EN)return; document.title=EN_UI[document.title]||document.title;
+  const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT); for(let n;(n=w.nextNode());){ const k=n.nodeValue.trim(); if(EN_UI[k]) n.nodeValue=n.nodeValue.replace(k,EN_UI[k]) }
+  for(const el of document.querySelectorAll('[title],[aria-label],[placeholder]')) for(const a of ['title','aria-label','placeholder']){ const v=el.getAttribute(a); if(v&&EN_UI[v]) el.setAttribute(a,EN_UI[v]) }
+}
+trDom();
+/*i18n:end*/
 const $=(s)=>document.querySelector(s);
 const st=$('#st'),img=$('#frame'),stage=$('#stage'),hint=$('#hint'),tip=$('#tip'),sel=$('#tabs'),ptitle=$('#ptitle'),urlEl=$('#url'),txt=$('#txt'),pbox=$('#pbox');
 const H=()=>TOKEN?{'X-Sbot-Token':TOKEN}:{};
@@ -170,14 +240,14 @@ const esc=(s)=>String(s).replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'
 /* 整屏面板:icon + 标题 + 一句话 + (可选)动作 + 小字 */
 const panel=({icon='hand',grey=false,title,text,action='',note=''})=>{ setMode('panel'); pbox.innerHTML=`<div class="pico${grey?' grey':''}"><svg class="ic"><use href="#lu-${icon}"/></svg></div><h1>${title}</h1><p>${text}</p>${action}${note?`<div class="note">${note}</div>`:''}<div class="err" id="perr"></div>` };
 /* 群成员的会话到期(或被结束)⇒ 整屏说清楚,别露服务端那句「unauthorized — 重新打开控制台页面」(群成员没有控制台)。推流 401 与接口 401 两条路都走这里 */
-const expired=()=>{ stopStream(); panel({icon:'clock',grey:true,title:'这次接管已到期',text:'链接只在发出后的几分钟内有效。还需要的话,回群里让机器人重新发一条。'}) };
+const expired=()=>{ stopStream(); panel({icon:'clock',grey:true,title:L('这次接管已到期','This takeover has expired'),text:L('链接只在发出后的几分钟内有效。还需要的话,回群里让机器人重新发一条。','The link works only for a few minutes after it is sent. If you still need it, ask the bot in the group to send a new one.')}) };
 async function api(path,method='GET',obj){
   const r=await fetch(path,{method,headers:{...H(),...(obj?{'Content-Type':'application/json'}:{})},body:obj?JSON.stringify(obj):undefined,credentials:'same-origin'});
   const j=await r.json().catch(()=>({}));
-  if(r.status===401&&TAKEOVER&&!ADMIN){ expired(); throw new Error('接管已到期'); }
+  if(r.status===401&&TAKEOVER&&!ADMIN){ expired(); throw new Error(L('接管已到期','Takeover expired')); }
   // 存着的控制台令牌过期了:清掉再请人登录 —— 留着它下次进来还是同一句 unauthorized、画面都出不来
-  if(r.status===401&&ADMIN){ try{localStorage.removeItem('sbot-token');sessionStorage.removeItem('sbot-token')}catch{} stopStream(); panel({icon:'lock',grey:true,title:'这一页需要先登录',text:'控制台的登录已经过期。重新登录后再进来,或者用群里机器人发的链接打开。',action:'<a class="primary" href="/">去登录</a>'}); throw new Error('登录已过期'); }
-  if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+  if(r.status===401&&ADMIN){ try{localStorage.removeItem('sbot-token');sessionStorage.removeItem('sbot-token')}catch{} stopStream(); panel({icon:'lock',grey:true,title:L('这一页需要先登录','Sign in first'),text:L('控制台的登录已经过期。重新登录后再进来,或者用群里机器人发的链接打开。','Your console sign-in has expired. Sign in again and come back, or open the link the bot sent in the group.'),action:`<a class="key primary" href="/">${L('去登录','Sign in')}</a>`}); throw new Error(L('登录已过期','Sign-in expired')); }
+  if(!r.ok)throw new Error(trErr(j.error)||('HTTP '+r.status));
   return j;
 }
 /* 主题:与控制台共用同一个 localStorage 键,两边切换互相看得见 */
@@ -186,18 +256,20 @@ const paintTheme=()=>{themeBtn.innerHTML=`<svg class="ic"><use href="#${document
 themeBtn.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;localStorage.setItem('sbot-theme',t);paintTheme()};
 paintTheme();
 if(ADMIN){$('#back').hidden=false;$('#mklink').hidden=false}
-if(TAKEOVER&&!ADMIN){$('#end').hidden=false}
+/* 手里有一张新票时,先兑换它:浏览器里哪怕还留着上一次接管的 cookie,也不能直接接着显示上一次那一页(人会以为是这一张链接的页面,在错的页面上输入) */
+const FRESH=!!ticket&&!ADMIN;
+if(TAKEOVER&&!ADMIN&&!FRESH){$('#end').hidden=false}
 
-if(!ADMIN&&!TAKEOVER){
+if(!ADMIN&&(FRESH||!TAKEOVER)){
   if(ticket){
-    panel({icon:'hand',title:'机器人请你帮它一把',text:'它卡在一个需要真人的步骤 —— 登录、验证码、滑块或扫码。点下面开始,之后就在这一页上直接操作它的浏览器,做完回群里说一声。',action:'<button id="claim" class="primary">开始接管</button>',note:'链接只能用一次,几分钟内有效'});
+    panel({icon:'hand',title:L('机器人请你帮它一把','The bot needs a hand'),text:L('它卡在一个需要真人的步骤 —— 登录、验证码、滑块或扫码。点下面开始,之后就在这一页上直接操作它的浏览器,做完回群里说一声。','It is stuck on a step that needs a person: a sign-in, a code, a slider or a QR scan. Tap below to start, then work its browser right on this page. Say so in the group when you are done.'),action:`<button id="claim" class="primary">${L('开始接管','Start takeover')}</button>`,note:L('链接只能用一次,几分钟内有效','The link works once, for a few minutes')});
     $('#claim').onclick=async()=>{
-      const b=$('#claim'); b.disabled=true; b.textContent='正在连接…';
+      const b=$('#claim'); b.disabled=true; b.textContent=L('正在连接…','Connecting…');
       try{ await api('/api/browser/claim','POST',{k:ticket}); history.replaceState(null,'',location.pathname); location.reload(); }
-      catch(e){ b.disabled=false; b.textContent='开始接管'; $('#perr').textContent=e.message; }
+      catch(e){ b.disabled=false; b.textContent=L('开始接管','Start takeover'); $('#perr').textContent=e.message; }
     };
   } else {
-    panel({icon:'lock',grey:true,title:'这一页需要先登录',text:'从控制台登录后再进来,或者用群里机器人发的链接打开。',action:'<a class="primary" href="/">去登录</a>'});
+    panel({icon:'lock',grey:true,title:L('这一页需要先登录','Sign in first'),text:L('从控制台登录后再进来,或者用群里机器人发的链接打开。','Sign in to the console and come back, or open the link the bot sent in the group.'),action:`<a class="key primary" href="/">${L('去登录','Sign in')}</a>`});
   }
 }
 
@@ -206,23 +278,33 @@ let curId='',bound='';
 async function loadTargets(){
   let j; try{ j=await api('/api/browser/targets') }catch(e){ setSt(e.message,'bad'); return }
   setMode('live');
-  if(!j.ok){ setSt(j.error||'浏览器没连上','bad'); hint.hidden=false; hint.textContent=j.error||'浏览器没连上'; sel.innerHTML='<option value="">(没有标签页)</option>'; return }
+  if(!j.ok){ const m=trErr(j.error)||L('浏览器没连上','Cannot reach the browser'); setSt(m,'bad'); hint.hidden=false; hint.textContent=m; sel.innerHTML=`<option value="">${L('(没有标签页)','(no tabs)')}</option>`; return }
   bound=j.bound||'';
   if(j.mode==='takeover'){ $('#newtab').hidden=true; $('#reload').hidden=!!bound; } // 票不是「随便开网页」的许可(服务端同样拒);绑了单页连刷新列表都不需要
   // 绑了单页:不显示下拉,只显示页面标题 —— 群成员没有「选标签页」这件事
-  if(bound&&j.targets.length===1){ sel.hidden=true; ptitle.hidden=false; ptitle.textContent=j.targets[0].title||j.targets[0].url||'页面'; }
+  if(bound&&j.targets.length===1){ sel.hidden=true; ptitle.hidden=false; ptitle.textContent=j.targets[0].title||j.targets[0].url||L('页面','Page'); }
   else { sel.hidden=false; ptitle.hidden=true; }
   const remembered=sessionStorage.getItem('sbot-takeover-tab')||'';
-  sel.innerHTML=j.targets.length?j.targets.map(t=>`<option value="${t.id}">${esc((t.title||t.url||'(空白页)').slice(0,60))}</option>`).join(''):'<option value="">(没有标签页,点 + 新开)</option>';
+  sel.innerHTML=j.targets.length?j.targets.map(t=>`<option value="${t.id}">${esc((t.title||t.url||L('(空白页)','(blank page)')).slice(0,60))}</option>`).join(''):`<option value="">${L('(没有标签页,点 + 新开)','(no tabs; click + to open one)')}</option>`;
   const pick=j.targets.find(t=>t.id===remembered)||j.targets.find(t=>!/^about:blank$/.test(t.url))||j.targets[0];
-  if(pick){ sel.value=pick.id; if(pick.id!==curId) startStream(pick.id) } else { stopStream(); setSt('浏览器里没有标签页'); }
+  if(pick){ sel.value=pick.id; if(pick.id!==curId) startStream(pick.id) } else { stopStream(); setSt(L('浏览器里没有标签页','No tabs open in the browser')); }
 }
 sel.onchange=()=>{ if(sel.value) startStream(sel.value) };
 $('#reload').onclick=loadTargets;
-$('#newtab').onclick=async()=>{
-  const u=window.prompt('要打开的网址(http 或 https 开头)','https://');
-  if(!u)return;
-  try{ const r=await api('/api/browser/targets','POST',{url:u}); await loadTargets(); if(r.id){ sel.value=r.id; startStream(r.id) } }catch(e){ setSt(e.message,'bad') }
+/* 新开标签页:页面里的输入框,不用原生 prompt(桌面 App 的窗口里没有它,点了什么都不发生) */
+$('#newtab').onclick=()=>{
+  card.innerHTML=`<h3>${L('新开标签页','New tab')}</h3><div class="cb"><input id="nu" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${L('网址','Address')}"><div class="hint2 err" id="nerr"></div></div><div class="row"><button id="ncl">${L('取消','Cancel')}</button><button id="nok" class="primary">${L('打开','Open')}</button></div>`;
+  const inp=$('#nu'),err=$('#nerr'),ok=$('#nok');
+  inp.value='https://'; inp.placeholder=L('http 或 https 开头的网址','An address starting with http or https'); mask.hidden=false; inp.focus(); inp.setSelectionRange(inp.value.length,inp.value.length);
+  const go=async()=>{
+    const u=inp.value.trim();
+    if(!/^https?:\/\/\S/i.test(u)){ err.textContent=L('要打开的地址得是 http(s):// 开头','The address must start with http:// or https://'); inp.focus(); return }
+    ok.disabled=true; err.textContent='';
+    try{ const r=await api('/api/browser/targets','POST',{url:u}); closeCard(); await loadTargets(); if(r.id){ sel.value=r.id; startStream(r.id) } }
+    catch(e){ ok.disabled=false; err.textContent=e.message }
+  };
+  ok.onclick=go; $('#ncl').onclick=closeCard;
+  inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); go() } else if(e.key==='Escape'){ e.preventDefault(); closeCard() } });
 };
 
 /* ── 画面:服务端按 SSE 形状写,这里用 fetch 流式读(令牌走请求头,不进 URL) ── */
@@ -236,22 +318,22 @@ const W=()=>Math.min(STREAM_W_MAX,Math.max(320,Math.round(stage.clientWidth*Math
 function stopStream(keepView){ if(ac){ac.abort();ac=null} curId=''; if(!keepView){ img.removeAttribute('src'); document.body.classList.remove('streaming') } }
 async function startStream(id,{keepView=false}={}){
   stopStream(keepView); curId=id; if(!keepView){ zoom=1; tx=0; ty=0; applyView() } sessionStorage.setItem('sbot-takeover-tab',id); frames=0; meta={w:0,h:0};
-  hint.hidden=true; setSt('连接中…'); urlEl.textContent='';
+  hint.hidden=true; setSt(L('连接中…','Connecting…'),'busy'); urlEl.textContent='';
   api('/api/browser/targets/activate','POST',{id}).catch(()=>{}); // 机器旁边的人也能看到这一页(失败无所谓)
   const mine=new AbortController(); ac=mine;
   try{
     // q=45:手机上一帧约 12 KB,文字仍可读;想更清晰把它调高,代价是流量翻倍
     streamW=W(); const r=await fetch(`/api/browser/stream?id=${encodeURIComponent(id)}&w=${streamW}&q=45`,{headers:H(),signal:mine.signal,credentials:'same-origin'});
-    if(!r.ok){ const j=await r.json().catch(()=>({})); if(r.status===401&&TAKEOVER&&!ADMIN){ expired(); return } setSt(j.error||('连不上:'+r.status),'bad'); hint.hidden=false; hint.textContent=j.error||'连不上浏览器'; return }
+    if(!r.ok){ const j=await r.json().catch(()=>({})); if(r.status===401&&TAKEOVER&&!ADMIN){ expired(); return } setSt(trErr(j.error)||(L('连不上:','Cannot connect: ')+r.status),'bad'); hint.hidden=false; hint.textContent=trErr(j.error)||L('连不上浏览器','Cannot reach the browser'); return }
     const rd=r.body.getReader(),dec=new TextDecoder(); let buf='';
     while(true){
       const {value,done}=await rd.read(); if(done)break;
       buf+=dec.decode(value,{stream:true});
       let i; while((i=buf.indexOf('\n\n'))>=0){ onEvent(buf.slice(0,i)); buf=buf.slice(i+2) }
     }
-    if(ac===mine){ setSt('画面断了,重连中…','bad'); setTimeout(()=>{ if(ac===mine) startStream(id) },1500) }
+    if(ac===mine){ setSt(L('画面断了,重连中…','Picture lost, reconnecting…'),'bad'); setTimeout(()=>{ if(ac===mine) startStream(id) },1500) }
   }catch(e){
-    if(ac===mine&&!mine.signal.aborted){ setSt('画面断了:'+e.message,'bad'); setTimeout(()=>{ if(ac===mine) startStream(id) },2000) }
+    if(ac===mine&&!mine.signal.aborted){ setSt(L('画面断了:','Picture lost: ')+e.message,'bad'); setTimeout(()=>{ if(ac===mine) startStream(id) },2000) }
   }
 }
 function onEvent(chunk){
@@ -262,11 +344,11 @@ function onEvent(chunk){
     frames++; if(j.w&&j.h){meta.w=j.w;meta.h=j.h}
     img.src='data:image/jpeg;base64,'+j.b64; document.body.classList.add('streaming'); // 顶栏的缩放控件只在有画面时显示
     // 状态文案给人看:群成员只需要知道「可以动手了」;尺寸与帧数是排障信息,管理员才显示
-    setSt(ADMIN?`画面 ${meta.w}×${meta.h} · ${frames} 帧`:'可以操作了','ok');
+    setSt(ADMIN?L(`画面 ${meta.w}×${meta.h} · ${frames} 帧`,`Picture ${meta.w}×${meta.h} · ${frames} frame${frames===1?'':'s'}`):L('可以操作了','Ready: go ahead'),'ok');
     document.body.dataset.frames=String(frames); // headless 验证读这个
     if(!tipShown&&!ADMIN){ tipShown=true; tip.hidden=false; setTimeout(()=>tip.classList.add('fade'),4500); }
   } else if(ev==='meta'){ if(j.url) urlEl.textContent=j.url; if(j.title&&bound) ptitle.textContent=j.title; }
-  else if(ev==='error'){ setSt(j.error||'出错','bad') }
+  else if(ev==='error'){ setSt(trErr(j.error)||L('出错','Error'),'bad') }
 }
 
 /* ── 输入:坐标从帧图片换算成页面 CSS 像素;move 合并成 33ms 一批,down/up 立刻发且保持顺序 ── */
@@ -280,7 +362,7 @@ async function flush(){
   if(flushing||!curId)return; takeMoves();
   if(!q.length)return;
   flushing=true; const batch=q.splice(0,q.length);
-  try{ await api('/api/browser/input','POST',{id:curId,events:batch}) }catch(e){ setSt('输入没送到:'+e.message,'bad') }
+  try{ await api('/api/browser/input','POST',{id:curId,events:batch}) }catch(e){ setSt(L('输入没送到:','Input not delivered: ')+e.message,'bad') }
   finally{ flushing=false; if(q.length||pendingMoves.length) flush() }
 }
 const push=(ev)=>{ q.push(ev); flush() };
@@ -304,8 +386,10 @@ function zoomAt(f,cx,cy){ const z=Math.min(5,Math.max(1,zoom*f)),k=z/zoom; tx=cx
 zoomBox.addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b)return; const sw=stage.clientWidth/2,sh=stage.clientHeight/2; if(b.dataset.z==='in')zoomAt(1.5,sw,sh); else if(b.dataset.z==='out')zoomAt(1/1.5,sw,sh); else{ zoom=1; applyView() } });
 window.addEventListener('resize',()=>applyView());
 /* 模式:点按(一指 = 页面动作)· 滚动(一指上下 = 页面滚动)· 移动(一指 = 拖画面) */
-let mode='tap'; const MODES={tap:'点按',scroll:'滚动',pan:'移动'};
-const MODE_TITLES={tap:'点按:手指 / 鼠标动作原样传给页面(能拖滑块)。点一下换成「滚动」',scroll:'滚动:上下拖动变成页面滚动。点一下换成「移动」',pan:'移动:一指拖动放大后的画面、滚轮缩放。点一下换回「点按」'};
+let mode='tap'; const MODES={tap:L('点按','Tap'),scroll:L('滚动','Scroll'),pan:L('移动','Move')};
+const MODE_TITLES={tap:L('点按:手指 / 鼠标动作原样传给页面(能拖滑块)。点一下换成「滚动」','Tap: finger and mouse actions go to the page as they are (sliders can be dragged). Click to switch to Scroll'),
+  scroll:L('滚动:上下拖动变成页面滚动。点一下换成「移动」','Scroll: dragging up and down scrolls the page. Click to switch to Move'),
+  pan:L('移动:一指拖动放大后的画面、滚轮缩放。点一下换回「点按」','Move: drag the zoomed picture with one finger, wheel to zoom. Click to switch back to Tap')};
 $('#mode').onclick=()=>{ mode=mode==='tap'?'scroll':mode==='scroll'?'pan':'tap'; $('#mode').textContent=MODES[mode]; $('#mode').title=MODE_TITLES[mode]; $('#mode').classList.toggle('on',mode!=='tap') };
 /* 指针:ptrs 记着所有按着的手指。一指按下不立刻发 down —— 等 120ms 或手指动了才发:第二根手指在这窗口里落下就是捏合,页面不该收到一次点击 */
 const ptrs=new Map(); let down=false,drag=null,pend=null,gesture=null,pan=null,lastP=null;
@@ -365,7 +449,7 @@ $('#send').onclick=()=>{ sendText(); txt.focus() };
 txt.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); sendText(); push({t:'key',key:'Enter'}) } });
 for(const b of document.querySelectorAll('.keys button')) b.onclick=()=>{ push({t:'key',key:b.dataset.key}); };
 document.addEventListener('keydown',e=>{
-  if(!curId||e.target===txt||e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
+  if(!curId||!mask.hidden||e.target===txt||e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return; // 弹窗开着时按键不传给页面
   if(KEYS.has(e.key)){ e.preventDefault(); push({t:'key',key:e.key,shift:e.shiftKey,ctrl:e.ctrlKey,alt:e.altKey,meta:e.metaKey}) }
   else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey){ e.preventDefault(); push({t:'text',text:e.key}) }
 });
@@ -375,19 +459,25 @@ const mask=$('#mask'),card=$('#card');
 const closeCard=()=>{mask.hidden=true};
 mask.addEventListener('click',e=>{ if(e.target===mask) closeCard() });
 $('#mklink').onclick=async()=>{
+  // 链接只对应正在看的这一页:浏览器各群共用,拿到链接的人不该看到别的页面
+  if(!curId){ setSt(L('先选一个页面','Choose a page first'),'bad'); return }
   try{
-    const r=await api('/api/browser/link','POST',{});
-    card.innerHTML=`<h3>接管链接</h3><div class="lnk" id="lnk"></div><div class="hint2">发给需要登录的人。${r.minutes} 分钟内有效,<b>只能打开一次</b>;打开后在那边的页面上点、拖、输入,登录态会留在机器人的浏览器里。${r.reach==='public'?'':'<br>⚠ 这是局域网地址,出了局域网打不开(要给外面的人用,先在控制台设置里填公网地址)。'}</div><div class="row"><button id="cp" class="primary">复制</button><button id="cl">关闭</button></div>`;
+    const r=await api('/api/browser/link','POST',{tab:curId});
+    // 链接能在哪儿打开(reach)由服务端按控制台的访问设置算:public 处处能开;lan 只有同一网络;local 只有这台电脑自己
+    const where=r.reach==='public'?'':r.reach==='lan'
+      ?L('<br>⚠ 这是局域网地址,同一网络里的电脑和手机才打得开(要给外面的人用,在「管理员与控制台登录」里填「公网控制台地址」)。','<br>⚠ This is a LAN address: only computers and phones on the same network can open it (for anyone outside, fill in the “Public console URL” under “Administrators and console sign-in”).')
+      :L('<br>⚠ 控制台只在这台电脑上开着,这条链接只有这台电脑自己打得开(要给别人用,在「通用设置」里打开「局域网访问」,或在「管理员与控制台登录」里填「公网控制台地址」)。','<br>⚠ The console opens only on this computer, so only this computer can open the link (for others, turn on “LAN access” under General, or fill in the “Public console URL” under “Administrators and console sign-in”).');
+    card.innerHTML=`<h3>${L('接管链接','Takeover link')}</h3><div class="cb"><div class="lnk" id="lnk"></div><div class="hint2">${L(`发给需要登录的人。只对应现在这一页,${r.minutes} 分钟内有效,<b>只能打开一次</b>;打开后在那边的页面上点、拖、输入,登录态会留在机器人的浏览器里。`,`Send it to the person who has to sign in. It is for this page only, works for ${r.minutes} minutes and <b>opens only once</b>; on that page they tap, drag and type, and the sign-in stays in the bot’s browser.`)}${where}</div></div><div class="row"><button id="cp" class="primary">${L('复制','Copy')}</button><button id="cl">${L('关闭','Close')}</button></div>`;
     $('#lnk').textContent=r.url; mask.hidden=false;
-    $('#cp').onclick=async()=>{ try{ await navigator.clipboard.writeText(r.url); $('#cp').textContent='已复制' }catch{ $('#cp').textContent='长按上面的地址复制' } };
+    $('#cp').onclick=async()=>{ try{ await navigator.clipboard.writeText(r.url); $('#cp').textContent=L('已复制','Copied') }catch{ $('#cp').textContent=L('长按上面的地址复制','Press and hold the address above to copy') } };
     $('#cl').onclick=closeCard;
   }catch(e){ setSt(e.message,'bad') }
 };
 $('#end').onclick=async()=>{
   try{ await api('/api/browser/end','POST',{}) }catch{}
-  stopStream(); panel({icon:'check',title:'已结束接管',text:'这条链接不能再用了。要再来一次,回群里让机器人重新发一条。'});
+  stopStream(); panel({icon:'check',title:L('已结束接管','Takeover ended'),text:L('这条链接不能再用了。要再来一次,回群里让机器人重新发一条。','This link cannot be used again. To do it again, ask the bot in the group to send a new one.')});
 };
-if(ADMIN||TAKEOVER) loadTargets();
+if(ADMIN||(TAKEOVER&&!FRESH)) loadTargets();
 </script>
 </body>
 </html>

@@ -936,7 +936,13 @@ baseSkillEnv(chatId) {
       SBOT_RUNTIME_ENTRY: RUNTIME_ENTRY, SBOT_RUNTIME_VERSION: this.durableV2Version || '',
       ...(this.durableV2DataDir ? { SBOT_DATA_DIR: this.durableV2DataDir } : {}),
       SBOT_CHAT_ID: chatId, ...(this.wecomSocket && g?.platform === 'wecom' ? { SBOT_WECOM_SOCKET: this.wecomSocket } : {}),
-      ...(this.slackSocket && g?.platform === 'slack' ? { SBOT_SLACK_SOCKET: this.slackSocket } : {}), ...(g && g.platform ? { SBOT_PLATFORM: g.platform } : {}), TZ: this.tz, ...(this.cfg._path ? { SBOT_CONFIG: this.cfg._path } : {}), ...(this.uiLocalUrl ? { SBOT_UI_URL: this.uiLocalUrl } : {}) }
+      ...(this.slackSocket && g?.platform === 'slack' ? { SBOT_SLACK_SOCKET: this.slackSocket } : {}), ...(g && g.platform ? { SBOT_PLATFORM: g.platform } : {}), TZ: this.tz, ...(this.cfg._path ? { SBOT_CONFIG: this.cfg._path } : {}), ...(this.uiLocalUrl ? { SBOT_UI_URL: this.uiLocalUrl } : {}),
+      // The key the console takes a takeover link request from this machine with.
+      ...(this.uiLocalUrl && this.uiLocalKey?.() ? { SBOT_UI_KEY: this.uiLocalKey() } : {}),
+      // The robot browser's address, and the file `sintbot browser wake` reads,
+      // for the scripts a turn or a scheduled task writes.
+      ...(this.browserAvailable?.() && this.browserUrl?.() ? { SBOT_BROWSER_URL: this.browserUrl(),
+        ...(this.browserHandle?.() ? { SBOT_BROWSER_HANDLE: this.browserHandle() } : {}) } : {}) }
   }
 
 // What one turn adds to the group's skill variables: the Slack tools act in
@@ -3908,6 +3914,11 @@ classifyDurableV2UnresolvedTurn({ chatId, receiptId, turnToken, effectId,
         ...(platform.commandPrefix ? { commandPrefix: platform.commandPrefix } : {}),
         ...(!groupTools && platform.features?.mediaMarker === 'path' ? { mediaByPath: true } : {}),
         consoleEnabled: this.durableV2ConsoleEnabled === true,
+        // The robot browser (src/botbrowser.js), while it is on and its tool is
+        // installed: a takeover link needs the console's local address, and a
+        // Feishu group takes the card the command sends.
+        ...(this.browserAvailable?.() ? { browser: { takeover: this.durableV2ConsoleEnabled === true && !!this.uiLocalUrl,
+          send: group.platform === 'feishu', command, reach: this.takeoverReach?.() || 'local' } } : {}),
         pmem: this.projectMemory ? this.projectMemory(group.workdir,
           { full: policy.full, isCodex: provider.runner === 'codex' }) : null,
         unredactedPii: group.redactPii === false,

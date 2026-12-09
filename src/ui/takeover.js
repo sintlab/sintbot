@@ -53,9 +53,14 @@ function createTakeoverStore({ ttlMs = DEFAULT_TTL_MS, now = Date.now, onClaimed
       return { token, id, exp: at + life, ttlMs: life, targetId: String(targetId || '') }
     },
     // 用票换会话:过期 / 用过 / 不存在 ⇒ null。同一张票第二次来,哪怕是同一个人也不再放行(单次即用完)
-    consume(token, { ip = '' } = {}) {
+    // sid:请求带着的接管 cookie。票已经兑换过、换出来的正是这个还活着的会话 ⇒ 原样还给他(同一个人再点一次),不回调、不另开会话
+    consume(token, { ip = '' , sid: have = '' } = {}) {
       prune()
       const l = links.get(String(token || ''))
+      if (l && l.usedAt && have && l.sid === String(have) && sessions.has(l.sid)) {
+        const s = sessions.get(l.sid)
+        return { sid: l.sid, exp: s.exp, targetId: s.targetId || '', meta: s.meta, again: true }
+      }
       if (!l || l.usedAt) return null
       const sid = rand(); const at = now()
       l.usedAt = at; l.sid = sid
@@ -67,8 +72,22 @@ function createTakeoverStore({ ttlMs = DEFAULT_TTL_MS, now = Date.now, onClaimed
       if (l.meta && onClaimed) { try { onClaimed(l.meta) } catch {} }
       return { sid, exp: l.exp, targetId: l.targetId || '', meta: l.meta }
     },
-    // 给票挂元数据(群里那张卡):按 id 找,票本身不用再传回来
-    attach(id, meta) { const tok = byId.get(String(id || '')); const l = tok && links.get(tok); if (!l || l.usedAt) return false; l.meta = meta || null; return true },
+    // 给票挂元数据(群里那张卡):按 id 找,票本身不用再传回来。
+    // 卡发出去到挂上元数据之间有人已经点开了:照样挂上,并把卡补翻到现在的样子 —— 会话还在就「正在接管中」(结束时再翻),
+    // 已经结束了就直接「接管已结束」;否则卡会一直停在等人来的样子
+    attach(id, meta) {
+      const tok = byId.get(String(id || '')); const l = tok && links.get(tok); if (!l) return false
+      if (l.meta) return false
+      l.meta = meta || null
+      if (!l.usedAt || !l.meta) return true
+      const s = l.sid && sessions.get(l.sid)
+      if (s) {
+        s.meta = l.meta
+        if (onEnded && !s.timer) { s.timer = setTimeout(() => endSession(l.sid, 'expired'), Math.max(0, s.exp - now())); if (s.timer.unref) s.timer.unref() }
+        if (onClaimed) { try { onClaimed(l.meta) } catch {} }
+      } else if (onEnded) { try { onEnded(l.meta, { reason: 'ended' }) } catch {} }
+      return true
+    },
     hasSession(sid) { prune(); return sessions.has(String(sid || '')) },
     session(sid) { prune(); return sessions.get(String(sid || '')) || null },
     revokeSession(sid) { return endSession(String(sid || ''), 'ended') },

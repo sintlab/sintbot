@@ -24,6 +24,7 @@ const { runScriptTask, outputTail, DEFAULT_TIMEOUT_MS } = require('./schedulescr
 const { redact } = require('./core/redact')
 const { killChildTree } = require('./agent/winexec')
 const { chatLang, pick } = require('./chatlang')
+const { LIMITS } = require('./schedules')
 
 const SEND_TIMEOUT_MS = 5000
 const CONFIRM_MS = 5000
@@ -48,6 +49,11 @@ const HANDOFF_TAIL = { maxLines: 80, maxChars: 8000 }
 // leave one). Each becomes U+FFFD.
 const wellFormed = text => typeof text.toWellFormed === 'function' ? text.toWellFormed()
   : text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+// A text cut to the task's own limit, in characters, its end marked: a
+// redaction mark can be longer than what it replaces, and the core takes a
+// name, a command or what follows only within those limits.
+const CUT_MARK = '…（过长，后面已截掉）'
+const fit = (text, max) => { const chars = [...text]; return chars.length <= max ? text : chars.slice(0, max - [...CUT_MARK].length).join('') + CUT_MARK }
 // Lines of a failed hand-over that the conversation has already seen the
 // first line of: the line is posted, the turn is not started.
 const LINE_POSTED = new Set(['not-admitted', 'unusable-id'])
@@ -232,8 +238,11 @@ function createScheduleFire({ getGroup, getPlatform, route, receiptState, script
     log(`scheduled script ${task.id} ${failed ? 'failed' : 'ok'} (${result.outcome}${result.exitCode === null ? '' : ' ' + result.exitCode}) in ${Math.round((res.ms || 0) / 1000)}s`
       + (failed && res.error ? `: ${res.error}` : ''))
     // The list's detail and the notice share one tail: stack frames dropped,
-    // the project folder and home folder shortened, secrets redacted.
-    const tail = failed ? redact(outputTail(res, { sanitize: true, maxLines: 6, maxChars: 300 }), { pii: group.redactPii !== false }) : ''
+    // the project folder and home folder shortened, secrets redacted. All of
+    // the output is redacted before the tail is cut from it: a cut first
+    // could leave half a secret, or one without the label that marks it.
+    const tail = failed ? outputTail({ stdout: redact(outputTail(res, { sanitize: true, maxLines: Infinity, maxChars: Infinity }),
+      { pii: group.redactPii !== false }) }, { maxLines: 6, maxChars: 300 }) : ''
     const lang = langOf(task.chatId, group)
     const failedLine = `${pick(lang, '✗ 定时脚本没跑成功', '✗ Scheduled script failed')}`
       + `${pick(lang, '（', ' (')}${scriptReason(lang, res, result.exitCode)}${pick(lang, '）', ')')} · ${task.name}`
@@ -263,8 +272,8 @@ function createScheduleFire({ getGroup, getPlatform, route, receiptState, script
     const pii = { pii: getGroup(task.chatId)?.redactPii !== false }
     const whole = { ...run.res, stdout: redact(String(run.res.stdout || ''), pii), stderr: redact(String(run.res.stderr || ''), pii) }
     const tail = wellFormed(outputTail(whole, handoff ? HANDOFF_TAIL : ESCALATE_TAIL))
-    return { next, name: wellFormed(redact(task.name, pii)), command: wellFormed(redact(task.text, pii)), cause: run.cause, exitCode: run.exitCode,
-      signal: run.signal || null, tail, then: handoff ? wellFormed(redact(task.then, pii)) : null }
+    return { next, name: fit(wellFormed(redact(task.name, pii)), LIMITS.name), command: fit(wellFormed(redact(task.text, pii)), LIMITS.text),
+      cause: run.cause, exitCode: run.exitCode, signal: run.signal || null, tail, then: handoff ? fit(wellFormed(redact(task.then, pii)), LIMITS.text) : null }
   }
 
   // Hand a script's run to the conversation's agent: one visible line, then

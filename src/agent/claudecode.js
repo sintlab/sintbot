@@ -236,6 +236,8 @@ function runTurn({
   disallowedTools,
   plugins,
   pluginHome,
+  // The robot browser for this turn (src/botbrowser.js forTurn), or null.
+  browser = null,
   extraEnv,
   appendSystemPrompt,
   onEvent,
@@ -322,6 +324,15 @@ function runTurn({
       // The service says whose machine library this is (pluginHome, the
       // account's home); a caller that does not (a trial run, a test) gets the
       // executor's own loading, untouched.
+      // The robot browser's server: a file of its own next to the settings
+      // file, written first so the plugin plan below knows the turn carries
+      // it; a file that cannot be written costs the browser, not the turn.
+      let browserMcpConfig
+      if (browser?.mcpConfig && pluginHome) {
+        try { browserMcpConfig = require('../botbrowser').writeMcpConfig(require('node:path').join(pluginHome, '.sbot', 'mcp'), browser.mcpConfig) } catch (error) {
+          try { log('机器人浏览器这一轮没有接上: ' + ((error && error.message) || error)) } catch {}
+        }
+      }
       let settingsPath, pluginAllows = [], pluginDenies = []
       if (workdir && pluginHome) {
         // The settings a turn at a third-party endpoint carries (the core's
@@ -333,7 +344,8 @@ function runTurn({
         try {
           const { claudePluginFacts, noteSkippedPlugins, writeClaudeSettingsFile } = require('../plugins')
           const read = claudePluginFacts(workdir, plugins, pluginHome)
-          const plan = claudePluginPlan({ ...read.facts, checked: null })
+          // The robot browser's server takes the place of one of its name.
+          const plan = claudePluginPlan({ ...read.facts, checked: null, ...(browserMcpConfig ? { browser: true } : {}) })
           // 跳过连不上的服务要留一行带时间戳的日志(v0.11.61 口径),不能退成裸 stderr
           noteSkippedPlugins(plan.skipped, read.details, { log }, read.now)
           const settings = own ? { ...(plan.settings || {}), ...own } : plan.settings
@@ -347,7 +359,7 @@ function runTurn({
       }
       // The binary owns the permission, tool allow/deny and argument policy.
       // Node only resolves capability and writes the settings file of the plan.
-      const args = claudeBuildArgs({ steer, model, providerModel: provider.model, sessionId,
+      const args = claudeBuildArgs({ ...(browserMcpConfig ? { browserMcpConfig } : {}), steer, model, providerModel: provider.model, sessionId,
         runtimeCommand: extraEnv?.SBOT_RUNTIME_ENTRY ? require('../runtimefacts').runtimeCommand(extraEnv.SBOT_RUNTIME_ENTRY,
           undefined, { shell: require('../runtimefacts').agentShell('claude') }) : '',
         permissionMode, autocompactTokens, autocompactSupported,

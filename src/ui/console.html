@@ -386,6 +386,9 @@ p.hint{margin:0 0 8px}
 .hpill.ok{color:var(--ok)}.hpill.ok .led{background:var(--ok-dot);box-shadow:none}
 .hpill.warn{color:var(--warn-ink)}.hpill.warn .led{background:none;box-shadow:inset 0 0 0 1.5px var(--st-ask)}
 .hpill.fail{color:var(--fail)}.hpill.fail .led{background:none;box-shadow:inset 0 0 0 1.5px var(--st-fail)}
+.hpill.busy{color:var(--dim)}.hpill.busy .led{background:var(--st-busy);box-shadow:0 0 0 2.5px rgba(var(--signal-rgb),.17);animation:sb-lamp 1.8s ease-in-out infinite}
+.hpill.off{color:var(--dim)}
+.rb-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 10px}
 #ovHealth{container-type:inline-size}
 /* 一行态(.hcard.folded):40px 的条 —— 标题 · 各项读数(放不下就省略)· 汇总胶囊 · 展开箭头 */
 .card.hcard{padding:0}
@@ -5300,6 +5303,7 @@ function renderSettings(){
     ${S.runtimeCapabilities?pfOrder(langOf()).map(p=>platCards[p]()).join('\n    '):fxFeishuCard(fe)}
     ${!S.runtimeCapabilities||pfShown().includes('feishu')?fxFeishuAccessCard(fe):''}
     ${generalCard}
+    ${S.runtimeCapabilities&&S.hostPlatform==='darwin'?robotBrowserCard():''}
     ${!S.runtimeCapabilities?fxSlackCard(S.slack||null)+fxWecomCard(S.wecom||null):''}
     ${aboutCard}
     ${updateCard}
@@ -5350,6 +5354,7 @@ function renderSettings(){
   {const pl=S.platforms||{};if(S.setupMode&&(pl.feishu||pl.slack||pl.wecom)&&!window._sbRestartToast){window._sbRestartToast=1;toast(S.setupMode.supervised?'已接上聊天平台，后台服务几秒后自动重启并连上':'已接上聊天平台，在终端里重新运行 sintbot start --ui 即可连上','ok');}}
   bindWecomCard(); bindWecomAttachCard(); bindSlackAttachCard(); bindFeishuAttachCard();
   bindFxFolds();
+  if($('#robotBrowserCard'))loadRobotBrowser();
   const lo=$('#logoutBtn');if(lo)lo.onclick=async()=>{try{await api('/api/logout','POST',{});}catch{}dropToken();TOKEN='';location.reload();};
   const la=$('#logoutAllBtn');if(la)la.onclick=async()=>{try{const r=await api('/api/logout/all','POST',{});toast('已退出 '+(r.n||0)+' 个登录','ok');}catch(e){toast(e.message,'err');return;}dropToken();TOKEN='';setTimeout(()=>location.reload(),600);};
   $('#aSave').onclick=async()=>{const patch={maxConcurrent:+$('#aConc').value,maxTurnTimeMins:+$('#aWall').value,ackDelayMs:Math.round((+$('#aAck').value||0)*1000),timezone:$('#aTz').value.trim()};
@@ -5403,6 +5408,42 @@ function renderSettings(){
 /* 设置页的页内目录:条目取自各张卡的标题(卡片增减、平台卡出没都跟着变,不另维护一份清单)。
    窗口够宽时竖排在右侧空栏里并吸顶;窄一些就是标题下面一行可横向滚动的胶囊。点一项滚到那张卡,
    滚动时高亮当前所在的卡(滚的是 .pbody;窄窗整页滚动时是 window)。 */
+/* 机器人浏览器(src/botbrowser.js):给 AI 用的专用 Chrome,所有群共用、登录长期保留。卡上画什么由核心的
+   browser_step view 定(状态、灯、能不能开关、能不能打开),这里只把代码换成字。开关要等浏览器真的起来才算开。 */
+let RB=null,rbBusy=false;
+const RB_STATE={off:'已关闭','no-chrome':'没有找到 Google Chrome',busy:'正在准备',ready:'运行中',asleep:'休眠中',down:'没有响应',failed:'没有打开'};
+const RB_REASON={port:'能用的端口都被占用了，关掉占用的程序再试',start:'浏览器没有启动起来，稍后再试',
+  foreign:'端口被别的程序占着，用不了：关掉占用的程序，或把机器人浏览器关掉再打开（会换一个端口）',tool:'浏览器工具没有装上，检查网络后再试','data-dir':'SintBot 的数据目录不在你的用户目录里，机器人浏览器用不了'};
+function robotBrowserBody(v){
+  if(!v)return '<div class="hint"><span class="spin"></span></div>';
+  const st=RB_STATE[v.state]||v.state,why=(v.state==='failed'||v.state==='down')&&RB_REASON[v.reason]?RB_REASON[v.reason]:'';
+  return `<div class="rb-row"><label class="inline" style="gap:8px;cursor:pointer"><input type="checkbox" class="switch" id="rbSwitch" ${v.checked?'checked':''} ${v.canToggle&&!rbBusy?'':'disabled'}/> <span class="dim">打开机器人浏览器</span></label>
+      <span class="hpill ${v.light==='ok'?'ok':v.light==='error'?'fail':v.light==='busy'?'busy':'off'}"><span class="led"></span><span>${esc(st)}</span></span>
+      ${v.canOpen?`<a class="btn" id="rbOpen" href="/browser" target="_blank" rel="noopener" title="在新窗口里看它开着的页面，也可以在这里生成接管链接">${IC.ext}<span>打开浏览器</span></a>`:''}</div>
+    ${why?`<div class="hint" style="color:var(--fail)">${esc(why)}</div>`:''}
+    ${v.state==='no-chrome'?'<div class="hint">先在这台 Mac 上安装 Google Chrome，再打开这里。</div>':''}
+    ${v.state==='ready'?`<div class="kv"><span class="kk">本机端口</span><span class="vv mono">${esc(String(v.port))}</span></div><div class="kv"><span class="kk">版本</span><span class="vv mono">${esc(v.version)}</span></div>`:''}`;
+}
+function robotBrowserCard(){
+  return `<div class="card" style="grid-column:1/-1" id="robotBrowserCard"><div class="lbl">机器人浏览器</div>
+    <div class="card-desc">给 AI 专用的浏览器：登录状态长期保留，各个群共用；AI 用浏览器时自动启动，闲置一阵自动关掉。遇到登录、验证码、扫码时，群里会收到接管卡（Slack 和本机对话里是一条链接），点开就能在手机或电脑上替它操作。</div>
+    <div class="hint" style="margin:6px 0 4px">接管链接在哪儿能打开：接了飞书、填了「公网控制台地址」（在「管理员与控制台登录」里）并打开「公网飞书登录」时，在哪都能打开；没有公网地址、只打开了「局域网访问」（在「通用设置」里）时，链接是局域网地址，只有和这台电脑连着同一个网络（比如同一个 Wi-Fi）的手机和电脑能打开；两样都没有时，群里收不到接管链接，请你在这台电脑上操作。</div>
+    <div class="hint" style="margin:0 0 12px">它和你自己的 Chrome 是同一个程序：它开着、你自己的 Chrome 没开时，点 Dock 上的 Chrome 或从别的应用打开链接，会进到它里面。它只在 AI 用浏览器时开着；急用自己的 Chrome 时，先在这里把它关掉。</div>
+    <div id="rbBody">${robotBrowserBody(RB)}</div>
+    <div class="hint" style="margin-top:10px">用这台 Mac 上的 Google Chrome 另开一份独立资料，不碰你自己的 Chrome 和里面的账号；约占 0.5 GB 内存。打开后，各群的浏览器工具都连到它，代替你自己给 Claude Code 或 Codex 装的 chrome-devtools 浏览器工具。只登录工作需要的账号。</div></div>`;
+}
+function drawRobotBrowser(){
+  const el=$('#rbBody');if(!el)return;el.innerHTML=robotBrowserBody(RB);applyI18n&&applyI18n(el);
+  const sw=$('#rbSwitch');if(!sw)return;
+  sw.onchange=async()=>{const want=sw.checked;
+    if(!want&&!await askConfirm('关闭机器人浏览器？浏览器会正常退出，登录状态留在它的资料里，下次打开还在。',{ok:'关掉浏览器'})){sw.checked=true;return;}
+    rbBusy=true;RB={...(RB||{}),checked:want,state:'busy',light:'busy',canToggle:false,canOpen:false};drawRobotBrowser();
+    try{RB=await api('/api/robot-browser','POST',{enabled:want});
+      toast(RB.state==='ready'?'机器人浏览器已打开':RB.state==='off'?'机器人浏览器已关闭':(RB_REASON[RB.reason]||RB_STATE[RB.state]||''),RB.state==='ready'||RB.state==='off'?'ok':'err');}
+    catch(e){toast(e.message,'err');try{RB=await api('/api/robot-browser');}catch{}}
+    finally{rbBusy=false;drawRobotBrowser();}};
+}
+async function loadRobotBrowser(){try{RB=await api('/api/robot-browser');}catch{RB=null;const el=$('#robotBrowserCard');if(el)el.remove();return;}drawRobotBrowser();}
 function settingsCards(){return $$('#settings>.grid>.card');}
 function markSettingsToc(i){const toc=$('#setToc');if(!toc)return;
   $$('.stoc-i',toc).forEach(b=>{const on=+b.dataset.sec===i;if(b.classList.contains('on')===on)return;b.classList.toggle('on',on);
@@ -6791,6 +6832,7 @@ const I18N_EN=[
   ["失败","Failed"],
   ["空轮","Empty turn"],
   ["运行中","Running"],
+  ["休眠中","Asleep"],
   ["收尾中","Wrapping up"],
   ["运行中 · 无会话","Running · no session"],
   ["空闲 · 无会话","Idle · no session"],
@@ -7985,6 +8027,30 @@ const I18N_EN=[
   // 1.4.30 settings
   ["界面", "Interface"],
   ["通用设置","General"],
+  ["机器人浏览器","Robot browser"],
+  ["给 AI 专用的浏览器：登录状态长期保留，各个群共用；AI 用浏览器时自动启动，闲置一阵自动关掉。遇到登录、验证码、扫码时，群里会收到接管卡（Slack 和本机对话里是一条链接），点开就能在手机或电脑上替它操作。","A browser for the AI only: sign-ins kept, shared by every conversation; it starts when the AI uses it and closes after a while unused. When a page needs a sign-in, a code or a QR scan, the group gets a takeover card (a link in Slack and in a local conversation) to open on a phone or computer and do that step."],
+  ["接管链接在哪儿能打开：接了飞书、填了「公网控制台地址」（在「管理员与控制台登录」里）并打开「公网飞书登录」时，在哪都能打开；没有公网地址、只打开了「局域网访问」（在「通用设置」里）时，链接是局域网地址，只有和这台电脑连着同一个网络（比如同一个 Wi-Fi）的手机和电脑能打开；两样都没有时，群里收不到接管链接，请你在这台电脑上操作。","Where takeover links open: with Feishu connected, a “Public console URL” (under “Administrators and console sign-in”) and Public Feishu sign-in on, anywhere; with no public URL and “LAN access” on (under General), the link is a LAN address that only phones and computers on the same network as this computer (the same Wi-Fi, say) can open; with neither, the group gets no takeover link, so do that step on this computer."],
+  ["它和你自己的 Chrome 是同一个程序：它开着、你自己的 Chrome 没开时，点 Dock 上的 Chrome 或从别的应用打开链接，会进到它里面。它只在 AI 用浏览器时开着；急用自己的 Chrome 时，先在这里把它关掉。","It is the same program as your own Chrome: while it is open and yours is not, clicking Chrome in the Dock or opening a link from another app lands in it. It is open only while the AI uses the browser; when you need your own Chrome right away, turn it off here first."],
+  ["用这台 Mac 上的 Google Chrome 另开一份独立资料，不碰你自己的 Chrome 和里面的账号；约占 0.5 GB 内存。打开后，各群的浏览器工具都连到它，代替你自己给 Claude Code 或 Codex 装的 chrome-devtools 浏览器工具。只登录工作需要的账号。","It runs this Mac's Google Chrome with a profile of its own and never touches your own Chrome or its accounts; it takes about 0.5 GB of memory. Once on, every conversation's browser tool reaches it, in place of a chrome-devtools browser tool you added to Claude Code or Codex yourself. Sign in only to accounts the work needs."],
+  ["打开机器人浏览器","Robot browser on"],
+  ["已关闭","Off"],
+  ["没有找到 Google Chrome","Google Chrome not found"],
+  ["正在准备","Getting ready"],
+  ["没有响应","Not answering"],
+  ["没有打开","Did not open"],
+  ["能用的端口都被占用了，关掉占用的程序再试","Every port it can use is taken; close what uses them and try again"],
+  ["SintBot 的数据目录不在你的用户目录里，机器人浏览器用不了","SintBot's data folder is outside your home folder, so the robot browser cannot run"],
+  ["关掉浏览器","Turn off"],
+  ["浏览器没有启动起来，稍后再试","The browser did not start; try again shortly"],
+  ["端口被别的程序占着，用不了：关掉占用的程序，或把机器人浏览器关掉再打开（会换一个端口）","Another program holds its port, so it cannot be used: close that program, or turn the robot browser off and on again (it takes another port)"],
+  ["浏览器工具没有装上，检查网络后再试","The browser tool did not install; check the network and try again"],
+  ["先在这台 Mac 上安装 Google Chrome，再打开这里。","Install Google Chrome on this Mac first, then turn this on."],
+  ["本机端口","Local port"],
+  ["打开浏览器","Open browser"],
+  ["在新窗口里看它开着的页面，也可以在这里生成接管链接","See its open pages in a new window; a takeover link can be made there too"],
+  ["关闭机器人浏览器？浏览器会正常退出，登录状态留在它的资料里，下次打开还在。","Turn the robot browser off? It quits normally; its sign-ins stay in its profile for the next time."],
+  ["机器人浏览器已打开","Robot browser is on"],
+  ["机器人浏览器已关闭","Robot browser is off"],
   ["界面语言","Interface language"],
   ["已设代理","Proxy set"],
   ["仅本机访问","This Mac only"],

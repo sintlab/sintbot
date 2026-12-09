@@ -98,11 +98,14 @@ function placeShared(platform, bin, target, shared) {
   fs.renameSync(tmp, shared)
 }
 
+// `names` / `packages` / `minFree`: another set installed the same way (the
+// robot browser's tool, src/botbrowser.js); by default the two executors.
 function createRunnerInstaller({ env = process.env, home, run = runNpm, probe = installdeps.probeCli,
-  isInstalled = () => false, log = () => {}, free = freeBytes, platform = process.platform } = {}) {
+  isInstalled = () => false, log = () => {}, free = freeBytes, platform = process.platform,
+  names: ownNames = NAMES, packages = installdeps.PACKAGES, minFree = MIN_FREE_BYTES } = {}) {
   const prefix = toolsRoot(env, home)
   const bin = path.join(prefix, 'bin')
-  const state = Object.fromEntries(NAMES.map(name => [name, { phase: 'idle', reason: '', version: '', tail: '' }]))
+  const state = Object.fromEntries(ownNames.map(name => [name, { phase: 'idle', reason: '', version: '', tail: '' }]))
   let registryPick = null
   const childEnv = () => {
     const out = {}
@@ -134,9 +137,9 @@ function createRunnerInstaller({ env = process.env, home, run = runNpm, probe = 
       const own = path.join(prefix, 'pkg', name)
       fs.mkdirSync(own, { recursive: true, mode: 0o755 })
       fs.mkdirSync(bin, { recursive: true, mode: 0o755 })
-      if (free(prefix) < MIN_FREE_BYTES) { s.phase = 'failed'; s.reason = 'disk'; log(`${name} not installed: less than 2 GB free`); return }
+      if (free(prefix) < minFree) { s.phase = 'failed'; s.reason = 'disk'; log(`${name} not installed: not enough free disk space`); return }
       const { registry } = await pickRegistry()
-      const args = installdeps.installArgs(installdeps.PACKAGES[name], registry)
+      const args = installdeps.installArgs(packages[name], registry)
       // `install -g` into this executor's own prefix: the binary lands in <own>/bin.
       args.splice(2, 0, '--prefix', own)
       args.push('--no-audit', '--no-fund')
@@ -161,10 +164,10 @@ function createRunnerInstaller({ env = process.env, home, run = runNpm, probe = 
     prefix, bin,
     // Starts the executors that are missing and not already installing or
     // installed. They run side by side (each has its own prefix).
-    ensure(names = NAMES) {
+    ensure(names = ownNames) {
       const started = []
       for (const name of names) {
-        if (!NAMES.includes(name)) continue
+        if (!ownNames.includes(name)) continue
         const s = state[name]
         if (s.phase === 'installing' || s.phase === 'queued' || s.phase === 'done') continue
         if (isInstalled(name)) { s.phase = 'present'; continue }
@@ -178,10 +181,10 @@ function createRunnerInstaller({ env = process.env, home, run = runNpm, probe = 
     // An install cut short (the service restarted mid-way) leaves its own
     // prefix without the shared link: started again at the next service start.
     resume() {
-      return this.ensure(NAMES.filter(name => fs.existsSync(path.join(prefix, 'pkg', name)) &&
+      return this.ensure(ownNames.filter(name => fs.existsSync(path.join(prefix, 'pkg', name)) &&
         !fs.existsSync(layout(platform, bin, path.join(prefix, 'pkg', name), name).shared)))
     },
-    snapshot: () => Object.fromEntries(NAMES.map(name => [name, { phase: state[name].phase, reason: state[name].reason, version: state[name].version }])),
+    snapshot: () => Object.fromEntries(ownNames.map(name => [name, { phase: state[name].phase, reason: state[name].reason, version: state[name].version }])),
     idle: () => Promise.all([...running]),
   }
 }

@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.5.16",
+    "date": "2026-12-09",
+    "name": "Robot browser (macOS)",
+    "items": [
+      {
+        "t": "Robot browser",
+        "d": "Turned on in the console's \"Settings\", it gives every conversation's Claude Code and Codex a browser tool that drives a Chrome of its own on this Mac: the Google Chrome installed on the Mac with a profile of its own, never your own Chrome or its accounts. Its sign-ins are kept and shared by every conversation. It is not running most of the time: the first use of the browser starts it, it closes after 15 minutes unused, and the next start brings back its pages and sign-ins. It is the same program as your own Chrome: while it is open and yours is not, clicking Chrome in the Dock or opening a link from another app lands in it. Off by default; Mac only."
+      },
+      {
+        "t": "Hand a sign-in or a code to someone in the group",
+        "d": "When a page needs a person (a sign-in, a code, a slider, a QR scan), a Feishu group gets a takeover card with a picture of the page; a member opens it and works that page from a phone or a computer, and the card shows when someone is on it, when they are done or when the link has expired. In Slack and local conversations it is a link. A link is for one page only and opens once, within a few minutes. With a \"Public console URL\" and \"Public Feishu sign-in\" on, it opens anywhere; with \"LAN access\" only, it opens only on phones and computers on the same network as this computer, and the card says so; with neither, you do that step on this computer. The takeover page has the console's look and follows its language and theme."
+      },
+      {
+        "t": "Two fixes to scheduled scripts",
+        "d": "The lines a failed script posts in the conversation now come from its whole output with secrets redacted first, so the end of a long secret no longer shows. When a run is handed to the model, a command or a \"What follows a handoff\" that redaction makes longer than allowed is shortened, marked as cut, and handed over, instead of stopping every scheduled task on this computer."
+      }
+    ]
+  },
+  {
     "version": "1.5.15",
     "date": "2026-12-08",
     "name": "Script tasks can hand over to the model; networking with API keys only",

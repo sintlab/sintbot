@@ -76,6 +76,7 @@ const MODELNAME_SRC = '(' + require('../core/modelname').modelDisplayName.toStri
 const { knownModelNames } = require('../core/modelname')
 const LIVE_ACTIVITY_JS = fs.readFileSync(path.join(__dirname, 'liveactivity-client.js'), 'utf8')
 const BROWSER_HTML = path.join(__dirname, 'browser.html') // 接管浏览器页(自包含单文件,群成员凭一次性链接也能进)
+const brandkit = require('./brandkit') // 接管页的配色、字体与标志:和控制台、接入页同一份,发页面时注入
 const takeover = require('./takeover') // 接管链接的票据与 cookie(纯逻辑)
 const dashboard = require('./dashboard') // 「需要你处理」收件箱 + 活动流的账本回填(纯逻辑)
 const { createBrowserRoutes } = require('./browserroutes') // /api/browser/* 的实现;这里只裁决谁能进
@@ -236,7 +237,7 @@ function bindNoticeText(workdir, platform = 'feishu', cmd = '/help', chatId = ''
   return `✓ ${here}已绑定项目「${path.basename(String(workdir || '')) || '(未命名)'}」\n${platform === 'wecom' ? '@我 派单(只有 @ 我的消息我才收得到)' : slackDm ? '直接发消息派单' : platform === 'slack' ? '在频道里 @我 派单(不 @ 我的消息不处理)' : '直接发消息或 @我 派单'};${cmd} 查看命令`
 }
 
-function createUiServer({ configPath, identityDir = null, pluginHome = null, getLiveState = null, getConnHealth = null, onConfigChange = null, onHostChange = null, control = null, updater = null, host = '127.0.0.1', log = () => {}, issuesPath = null, sessionsPath = null, auditPath = null, ledgerPath = null, inboxDismissPath = null, fetchImpl = null, cdpImpl = null, onTakeoverClaim = null, onTakeoverExpire = null, onTakeoverEnd = null, takeoverNow = null, wecomExec = null, verifyFile = null, setupMode = null, cronRecoveryEnabled = false, runtimePolicy = null, cronTools = null, wecomAttach = null, feishuAttach = null, getWecomChats = null, slackAttach = null, getSlackChats = null, publicReachOptions = null, codexCli = null, claudeCli = null, schedules = null, firstUse = null, systemFacts = null, probeProxy = null, machineFacts = null } = {}) {
+function createUiServer({ configPath, identityDir = null, pluginHome = null, getLiveState = null, getConnHealth = null, onConfigChange = null, onHostChange = null, control = null, updater = null, host = '127.0.0.1', log = () => {}, issuesPath = null, sessionsPath = null, auditPath = null, ledgerPath = null, inboxDismissPath = null, fetchImpl = null, cdpImpl = null, onTakeoverClaim = null, onTakeoverExpire = null, onTakeoverEnd = null, takeoverNow = null, robotBrowser = null, localKey: localKeyGiven = null, wecomExec = null, verifyFile = null, setupMode = null, cronRecoveryEnabled = false, runtimePolicy = null, cronTools = null, wecomAttach = null, feishuAttach = null, getWecomChats = null, slackAttach = null, getSlackChats = null, publicReachOptions = null, codexCli = null, claudeCli = null, schedules = null, firstUse = null, systemFacts = null, probeProxy = null, machineFacts = null } = {}) {
   // Legacy scheduling rules are injected by its compatibility wrapper only.
   // The durable console cannot acquire those rules through this base module.
   const unsupportedCron = () => { throw new Error('当前控制台未接入定时任务') }
@@ -1219,15 +1220,23 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
 
   // 接管浏览器(src/ui/browserroutes.js + takeover.js):一次性链接的票据在这一层签发与核验,/api/browser/* 的实现在路由对象里。
   // 三种人:管理员(令牌)· 群成员(接管 cookie,只认 /api/browser/* 且不能签票)· 本机环回进程(群 agent 跑命令签票)。
+  // 本机签票要带这个进程的口令(X-Sbot-Local):只交给本机的轮次(SBOT_UI_KEY)。公网隧道终点在本机、又不带反代头时,
+  // 环回和「没有反代头」都挡不住外面的人,口令挡得住。
+  const localKey = typeof localKeyGiven === 'string' && localKeyGiven.length >= 16 ? localKeyGiven : crypto.randomBytes(16).toString('hex')
+  const localKeyOk = (given) => { const a = Buffer.from(String(given || '')), b = Buffer.from(localKey); return a.length === b.length && crypto.timingSafeEqual(a, b) }
   const takeoverStore = takeover.createTakeoverStore({ onClaimed: onTakeoverClaim, onExpired: onTakeoverExpire, onEnded: onTakeoverEnd, ...(takeoverNow ? { now: takeoverNow } : {}) }) // takeoverNow 只给测试拨钟
   const browserRoutes = createBrowserRoutes({
     readRaw, audit, log, cdp: cdpImpl || require('../cdp'), sendJSON, body,
     takeover: { ...takeover, mint: (o) => takeoverStore.mint(o), consume: (k, o) => takeoverStore.consume(k, o), attach: (id, m) => takeoverStore.attach(id, m), revokeSession: (sid) => takeoverStore.revokeSession(sid) },
-    publicBase: () => feishuLoginInfo().publicUrl || '',
+    // 公网地址只在「公网飞书登录」开着时才用:关着时那个地址多半没人在接(隧道没开),链接要退到局域网 / 本机
+    publicBase: () => { const f = feishuLoginInfo(); return f.enabled && f.publicUrl ? f.publicUrl : '' },
     // 只绑环回时局域网地址根本连不上(对抗审查 🟡4)⇒ 不给,让签票退成 127.0.0.1 并标 reach:'local'
     lanBase: () => { const a = server.address(); const ip = lanIPv4()[0]; return !loopbackBind && a && ip ? `http://${ip}:${a.port}` : '' },
-    localBase: () => { const a = server.address(); return a ? `http://127.0.0.1:${a.port}` : '' },
+    // 本机地址跟着控制台实际监听的那一个:只监听 ::1 时 127.0.0.1 上没人接
+    localBase: () => { const a = server.address(); return a ? `http://${a.address === '::1' ? '[::1]' : '127.0.0.1'}:${a.port}` : '' },
     secureFor: (req) => String(req.headers['x-forwarded-proto'] || '') === 'https',
+    // The release's robot browser (src/botbrowser.js); null keeps the configured address.
+    ...(robotBrowser ? { browserUrl: () => robotBrowser.url() } : {}),
   })
   let wecomJob = { phase: 'idle', notice: '' }, wecomAbort = null
   let slackJob = { phase: 'idle', notice: '' }, slackAbort = null
@@ -1255,7 +1264,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       const localNoProxy = isLocalNoProxy(req)
       // ⚠ 还要带 X-Sbot-Local 头:自定义头逼出 CORS 预检,而控制台不答预检 ⇒ 本机网页的跨站 POST(no-cors text/plain)到不了签票
       //   (文件头钉的不变量:环回绑定不是安全边界)。本机进程(群 agent 的 sbot browser link)加个头不费事。对抗审查 🟡3。
-      const viaLocalMint = isMintPath && localNoProxy && String(req.headers['x-sbot-local'] || '') === '1'
+      const viaLocalMint = isMintPath && localNoProxy && localKeyOk(req.headers['x-sbot-local'])
       // 桌面壳(或本机的其它监控)只想知道「现在有没有活在跑」:只给计数,不给任何群名、内容或配置,
       // 门槛与上面的签票接口相同 —— 本机环回、不带反代头、带 X-Sbot-Local。
       const viaLocalShell = p === '/api/shell/activity' && req.method === 'GET' && localNoProxy && String(req.headers['x-sbot-local'] || '') === '1'
@@ -1511,10 +1520,30 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       if (req.method === 'GET' && p === '/browser') {
         const injectTok = pageToken(req)
         const viaCookie = !!takeoverSess
-        return fs.readFile(BROWSER_HTML, 'utf8', (e, html) => e ? (res.writeHead(500), res.end('browser.html missing')) : (res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }), res.end(html.replace(/__SBOT_TOKEN__/g, injectTok).replace(/__SBOT_TAKEOVER__/g, viaCookie ? '1' : ''))))
+        // 品牌变量、字体、标志在这里注入(页面里只留两个占位),和控制台、接入页取自同一份,规范改了不用另改这页
+        const brandCss = `:root{${brandkit.TOKENS_BASE}\n${brandkit.TOKENS_LIGHT}}\n:root[data-theme="dark"]{${brandkit.TOKENS_DARK}}\n${brandkit.brandFonts(log)}`
+        const brandMark = brandkit.MARK + brandkit.MARK_REVERSED + brandkit.WORDMARK
+        return fs.readFile(BROWSER_HTML, 'utf8', (e, html) => e ? (res.writeHead(500), res.end('browser.html missing')) : (res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }), res.end(html.replace('/*__SBOT_BRAND__*/', () => brandCss).replace('<!--__SBOT_MARK__-->', () => brandMark).replace(/__SBOT_TOKEN__/g, injectTok).replace(/__SBOT_TAKEOVER__/g, viaCookie ? '1' : ''))))
+      }
+      // The robot browser (src/botbrowser.js): what Settings shows, and the switch.
+      if (p === '/api/robot-browser' && robotBrowser) {
+        if (req.method === 'GET') return sendJSON(res, 200, await robotBrowser.view())
+        if (req.method === 'POST') {
+          const input = await body(req)
+          if (typeof input?.enabled !== 'boolean') return sendJSON(res, 400, { error: 'enabled must be true or false' })
+          try { await robotBrowser.setEnabled(input.enabled) } catch (error) {
+            return sendJSON(res, error?.code === 'no-chrome' ? 409 : 500, { error: error?.message || String(error), code: error?.code || '' })
+          }
+          audit.append({ kind: 'robot-browser', enabled: input.enabled, ip: (req.socket && req.socket.remoteAddress) || '', ts: Date.now() })
+          return sendJSON(res, 200, await robotBrowser.view())
+        }
       }
       if (p.startsWith('/api/browser/')) {
         const ip = (req.socket && req.socket.remoteAddress) || ''
+        // 机器人浏览器平时休眠:要用它的接口先把它叫醒(领票、结束、挂卡不用)。叫不醒时 url() 为空,路由照常报「没打开」
+        if (robotBrowser && typeof robotBrowser.wake === 'function' && !['/api/browser/claim', '/api/browser/end', '/api/browser/link/attach'].includes(p)) {
+          try { await robotBrowser.wake() } catch (e) { log('robot browser wake failed: ' + (e && e.message)) }
+        }
         const handled = await browserRoutes.handle(req, res, url, { p, authedAdmin: authed(req, url), takeoverSid: viaTakeover ? takeoverSid : '', takeoverTarget: viaTakeover ? (takeoverSess.targetId || '') : '', takeoverExp: viaTakeover ? (takeoverSess.exp || 0) : 0, localMint: viaLocalMint, ip, xff: String(req.headers['x-forwarded-for'] || '') })
         if (handled) return
       }
@@ -3321,7 +3350,21 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
   return {
     server,
     listen(port, host, cb) { server.listen(port, host, cb) },
+    // Where a takeover link made now opens from (the same roots /api/browser/link
+    // picks): 'public', 'lan', or 'local' when only this computer can open it.
+    takeoverReach() {
+      try {
+        const f = feishuLoginInfo()
+        if (f.enabled && f.publicUrl) return 'public'
+        const a = server.address()
+        return !loopbackBind && a && lanIPv4()[0] ? 'lan' : 'local'
+      } catch { return 'local' }
+    },
     rebind: rebindHost,
+    // 本机签票的口令(交给本机轮次的 SBOT_UI_KEY),与此刻开着的接管页数(机器人浏览器据此不休眠)
+    localKey: () => localKey,
+    // 开着的接管页、没用掉的接管链接、正在接管的会话:有这些时机器人浏览器不休眠(链接绑着的页重启后就没了)
+    browserActive: () => { const st = takeoverStore.stats(); return browserRoutes.active() + st.unused + st.sessions },
     // let a daemon push turn events into the console's activity feed
     pushEvent(type, data) {
       if (type === 'turn') recordActivity(data) // also buffer it for replay (下一步 ②)

@@ -20,17 +20,24 @@
 const IDLE_CLOSE_MS = 30_000 // 没人看也没人输入 30 秒才关 CDP 会话:切标签页 / 断线重连都在这窗口内,免得反复建连
 const MAX_EVENTS = 200 // 一次输入请求最多 200 个事件:接管页 33ms 合并一次移动,正常一批只有几条;更多的是失控重放
 
-function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('../cdp'), takeover, sendJSON, body, publicBase = () => '', lanBase = () => '', localBase = () => '', secureFor = () => false } = {}) {
+// browserUrl: the robot browser's address while it is on, or null (the release;
+// src/botbrowser.js). Without it, the configured or the default address.
+function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('../cdp'), takeover, sendJSON, body, publicBase = () => '', lanBase = () => '', localBase = () => '', secureFor = () => false, browserUrl = null } = {}) {
   const registry = new Map() // targetId -> { session, target, refs, idle, cast: null | { subs:Set, stop, params } }
   const pendingAcquire = new Map() // targetId -> Promise(entry):两个人同时点同一标签页,只建一条会话(对抗审查 🟡2)
   const inputCount = new Map() // `${who}|${sid}|${targetId}` -> n(推流结束时随审计带走)
   const sidStreams = new Map() // 接管会话 sid -> Set<结束这路推流的函数>:会话作废 / 到期时把它的推流一起断掉
 
   const cfgBrowser = () => { try { return (readRaw().browser || {}) } catch { return {} } }
-  const cdpUrl = () => String(cfgBrowser().cdpUrl || cdp.DEFAULT_CDP_URL).replace(/\/+$/, '')
+  const cdpUrl = () => {
+    if (typeof browserUrl !== 'function') return String(cfgBrowser().cdpUrl || cdp.DEFAULT_CDP_URL).replace(/\/+$/, '')
+    const url = browserUrl()
+    if (!url) throw Object.assign(new Error('机器人浏览器没有打开'), { code: 'ROBOT_BROWSER_OFF' })
+    return url
+  }
   const ttlMs = () => { const m = Number(cfgBrowser().takeoverMinutes); return m > 0 ? m * 60_000 : takeover.DEFAULT_TTL_MS }
   // 到页面 / 群里的错误一律说人话:连不上是最常见的一种;其余原样给一句短的,但不带协议名与端点路径(cdp.js 已按此措辞)
-  const human = (e) => { const m = String((e && e.message) || e || ''); if (/ECONNREFUSED|超时|ETIMEDOUT/.test(m)) return '浏览器没连上(它可能没启动)'; return m ? `浏览器出错了:${m.slice(0, 120)}` : '浏览器出错了' }
+  const human = (e) => { if (e && e.code === 'ROBOT_BROWSER_OFF') return '机器人浏览器没有打开(在控制台「设置」里打开)'; const m = String((e && e.message) || e || ''); if (/ECONNREFUSED|超时|ETIMEDOUT/.test(m)) return '浏览器没连上(它可能没启动)'; return m ? `浏览器出错了:${m.slice(0, 120)}` : '浏览器出错了' }
 
   async function acquire(id) {
     const e = registry.get(id)
@@ -110,25 +117,42 @@ function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('..
     if (p === '/api/browser/link' && req.method === 'POST') {
       // 谁能签:管理员(已登录)或本机环回(群 agent)。接管者自己(只有 cookie)到不了这里 —— server 的门只给 /api/browser/link 放行前两种
       if (!ctx.authedAdmin && !ctx.localMint) return json(403, { error: '只有管理员或本机能生成接管链接' })
+      // No link to a browser that is off: it would open on nothing.
+      try { cdpUrl() } catch (e) { return json(409, { error: human(e) }) }
       const { minutes, tab } = await body(req)
       const ttl = Number(minutes) > 0 ? Number(minutes) * 60_000 : ttlMs()
-      // tab:网址 / 标题片段 ⇒ 把票绑在那个标签页上(agent 知道自己卡在哪个页面,不知道 id)。给了却没匹配上要说清,别静默签一张全开的票
-      let targetId = ''; let hit = null
+      // tab:标签页 id,或网址 / 标题片段 ⇒ 票绑在那一个标签页上(agent 知道自己卡在哪个页面,不知道 id)。
+      // 每张票都只绑一页:机器人浏览器各群共用,一张不绑页的票会让拿到的人看到、操作别的群登着的页面。
+      // 没给 tab 时只有一个页面才绑它;给了却没匹配上、或匹配上不止一个,都说清楚,不签
+      let targets; try { targets = await cdp.listTargets(cdpUrl()) } catch (e) { return json(502, { error: human(e) }) }
       const want = String(tab || '').trim().toLowerCase()
+      let hit = null
       if (want) {
-        let targets; try { targets = await cdp.listTargets(cdpUrl()) } catch (e) { return json(502, { error: human(e) }) }
         // id 比较也走小写:want 已经小写化,而 Chrome 的标签页 id 是大写十六进制 —— 严格相等等于按 id 永远绑不上(2026-09-15 实测只能用网址片段)
-        hit = targets.find((t) => String(t.id).toLowerCase() === want) || targets.find((t) => `${t.url} ${t.title}`.toLowerCase().includes(want))
-        if (!hit) return json(400, { error: `浏览器里没有匹配「${String(tab).slice(0, 60)}」的标签页` })
-        targetId = hit.id
+        // 再看网址整句相等(给了完整网址就不该被另一个带参数的同站页面算成「不止一个」),最后才是片段
+        hit = targets.find((t) => String(t.id).toLowerCase() === want) || null
+        if (!hit) {
+          const same = targets.filter((t) => String(t.url).toLowerCase() === want)
+          const hits = same.length ? same : targets.filter((t) => `${t.url} ${t.title}`.toLowerCase().includes(want))
+          if (!hits.length) return json(400, { error: `浏览器里没有匹配「${String(tab).slice(0, 60)}」的标签页` })
+          if (hits.length > 1) return json(400, { error: `有 ${hits.length} 个标签页都匹配「${String(tab).slice(0, 60)}」,请写得更具体(比如完整网址)` })
+          hit = hits[0]
+        }
+      } else if (targets.length === 1) {
+        hit = targets[0]
+      } else if (!targets.length) {
+        return json(409, { error: '浏览器里还没有打开的页面' })
+      } else {
+        return json(400, { error: `浏览器里开着 ${targets.length} 个页面,请指明接管哪一个(网址或标题片段)` })
       }
+      const targetId = hit.id
       const m = takeover.mint({ by: who, ttl, targetId })
       // 链接的根:公网 > 局域网 > 只绑本机时退成 127.0.0.1(那条链接只有这台电脑自己打得开 —— 要说清,别让 agent 把死链接发进群)
       const reach = publicBase() ? 'public' : (lanBase() ? 'lan' : 'local')
       const base = publicBase() || lanBase() || localBase()
       if (!base) return json(500, { error: '算不出控制台地址' })
-      audit.append({ kind: 'takeover-mint', by: who, ip: ctx.ip, exp: m.exp, target: targetId || null, reach, ts: Date.now() })
-      return json(200, { ok: true, id: m.id, url: takeover.takeoverUrl(base, m.token), exp: m.exp, minutes: Math.round(m.ttlMs / 60_000), public: reach === 'public', reach, target: targetId || null, pageTitle: hit ? hit.title : '', pageUrl: hit ? hit.url : '' })
+      audit.append({ kind: 'takeover-mint', by: who, ip: ctx.ip, exp: m.exp, target: targetId, reach, ts: Date.now() })
+      return json(200, { ok: true, id: m.id, url: takeover.takeoverUrl(base, m.token), exp: m.exp, minutes: Math.round(m.ttlMs / 60_000), public: reach === 'public', reach, target: targetId, pageTitle: hit.title, pageUrl: hit.url })
     }
     if (p === '/api/browser/link/attach' && req.method === 'POST') {
       if (!ctx.authedAdmin && !ctx.localMint) return json(403, { error: '只有管理员或本机能操作' })
@@ -140,7 +164,8 @@ function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('..
     if (p === '/api/browser/claim' && req.method === 'POST') {
       // 票换 cookie。只有页面上点了「开始接管」才会到这里 —— 链接预览 / 安全扫描那种裸 GET 抓不走票(对抗审查 🟡6)
       const { k } = await body(req)
-      const got = takeover.consume(String(k || ''), { ip: ctx.ip })
+      // 同一个人再点一次已经兑换过的链接(关了标签页又点):cookie 还是那次的会话、会话还在 ⇒ 照常放行,不说「已失效」
+      const got = takeover.consume(String(k || ''), { ip: ctx.ip, sid: ctx.takeoverSid || '' })
       audit.append({ kind: 'takeover-use', ok: !!got, ip: ctx.ip, xff: ctx.xff, ts: Date.now() })
       if (!got) return json(410, { error: '这条接管链接已失效 —— 它只能用一次,而且只在发出后的几分钟内有效。请让机器人重新发一条。' })
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': takeover.setCookieHeader(got.sid, { maxAgeSec: (got.exp - Date.now()) / 1000, secure: secureFor(req) }), 'Cache-Control': 'no-store' })
@@ -228,7 +253,9 @@ function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('..
 
   function close() { for (const [id, e] of registry) { try { if (e.idle) clearTimeout(e.idle); e.session.close() } catch {} registry.delete(id) } }
 
-  return { handle, close, endTakeoverStreams, cdpUrl, _registry: registry }
+  // Pages streaming from the browser now (the robot browser stays awake while any is open).
+  const active = () => { let n = 0; for (const e of registry.values()) if (e.refs > 0) n++; return n }
+  return { handle, close, endTakeoverStreams, cdpUrl, active, _registry: registry }
 }
 
 module.exports = { createBrowserRoutes, IDLE_CLOSE_MS, MAX_EVENTS }

@@ -66,7 +66,7 @@ function itemEvent(method, item) {
 function runTurn(opts = {}) {
   const {
     bin = 'codex', prompt, provider = {}, model, effort: wantEffort, speed, workdir, sessionId,
-    permissionMode, autocompactTokens, appendSystemPrompt, reteach, codexApp, codexProjectDocFallback, extraEnv,
+    permissionMode, autocompactTokens, appendSystemPrompt, reteach, codexApp, codexProjectDocFallback, extraEnv, browser = null,
     onEvent, onDurableEvent, onSteerReady, onSteerLanded, onTurnAccepted, onSpawnFailed, onPreStartFailure, signal, log = () => {},
     softStopGraceMs = 10000, spawnFn = spawn,
   } = opts
@@ -82,6 +82,8 @@ function runTurn(opts = {}) {
     const args = ['app-server', '-c', 'approval_policy=never']
     if (Number.isSafeInteger(provider.contextWindowTokens) && provider.contextWindowTokens > 0) args.push('-c', `model_context_window=${provider.contextWindowTokens}`)
     if (autocompactTokens > 0) args.push('-c', `model_auto_compact_token_limit=${autocompactTokens}`)
+    // The robot browser's server (src/botbrowser.js forTurn): the core's -c values.
+    for (const value of Array.isArray(browser?.overrides) ? browser.overrides : []) args.push('-c', value)
     const { file, spawnArgs, fallback } = resolveSpawn(bin, args)
     if (fallback) log(`配置的 agent 路径 '${bin}' 不存在,本轮改用 ${fallback}`)
     let child

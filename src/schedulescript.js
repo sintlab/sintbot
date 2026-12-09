@@ -8,6 +8,8 @@ const { spawn: nodeSpawn } = require('node:child_process')
 const IS_WIN = process.platform === 'win32'
 const DEFAULT_TIMEOUT_MS = 15 * 60_000 // a script that hangs is ended after this long unless its task sets a limit
 const MAX_OUTPUT = 64 * 1024 // per stream; only the end is kept: the failure detail and a handed-over run read the last lines
+// In place of a line longer than all that is kept: what is left of it starts part-way through.
+const OVERLONG_LINE = '[one line of output over 64 KiB, left out]'
 const STDIO_GRACE_MS = 1500 // after exit, how long the pipes may stay open (a background process it started still holds stdout)
 const KILL_GRACE_MS = 2000 // after the timeout kill, how long to wait for close before settling anyway
 
@@ -28,7 +30,11 @@ function runScriptTask({ command, cwd, env, timeoutMs = DEFAULT_TIMEOUT_MS, spaw
     const t0 = now()
     let stdout = '', stderr = '', settled = false, timedOut = false, timer = null, graceTimer = null, exited = null
     // A rolling tail: output past the limit pushes the oldest out, so the end is what remains.
-    const cap = (s, add) => (s + add).slice(-MAX_OUTPUT)
+    const cut = { stdout: false, stderr: false }
+    const cap = (s, add, which) => { const all = s + add; if (all.length <= MAX_OUTPUT) return all; cut[which] = true; return all.slice(-MAX_OUTPUT) }
+    // A stream that was cut starts part-way through a line: that part is
+    // dropped, as half a secret would not be recognised to be redacted.
+    const whole = (s, which) => { if (!cut[which]) return s; const i = s.indexOf('\n'); return i < 0 ? OVERLONG_LINE : s.slice(i + 1) }
     let child
     const destroyStreams = () => { try { child && child.stdout && child.stdout.destroy() } catch {} ; try { child && child.stderr && child.stderr.destroy() } catch {} }
     const finish = (r) => {
@@ -37,7 +43,7 @@ function runScriptTask({ command, cwd, env, timeoutMs = DEFAULT_TIMEOUT_MS, spaw
       if (timer) clearTimeout(timer)
       if (graceTimer) clearTimeout(graceTimer)
       destroyStreams()
-      resolve({ code: null, signal: null, error: null, ...r, timedOut, stdout, stderr, ms: now() - t0, cwd })
+      resolve({ code: null, signal: null, error: null, ...r, timedOut, stdout: whole(stdout, 'stdout'), stderr: whole(stderr, 'stderr'), ms: now() - t0, cwd })
     }
     try {
       // detached (POSIX): the child leads its own process group, so a timeout's kill(-pid) ends the shell and the script together; Windows uses taskkill /T.
@@ -51,8 +57,8 @@ function runScriptTask({ command, cwd, env, timeoutMs = DEFAULT_TIMEOUT_MS, spaw
       if (IS_WIN) { try { spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }) } catch {} ; return }
       try { process.kill(-child.pid, 'SIGKILL') } catch { try { child.kill('SIGKILL') } catch {} }
     }
-    if (child.stdout) child.stdout.on('data', (d) => { stdout = cap(stdout, String(d)) })
-    if (child.stderr) child.stderr.on('data', (d) => { stderr = cap(stderr, String(d)) })
+    if (child.stdout) child.stdout.on('data', (d) => { stdout = cap(stdout, String(d), 'stdout') })
+    if (child.stderr) child.stderr.on('data', (d) => { stderr = cap(stderr, String(d), 'stderr') })
     child.on('error', (e) => finish({ error: (e && e.message) || String(e) }))
     child.on('exit', (code, signal) => {
       exited = { code, signal }
@@ -85,4 +91,4 @@ function outputTail(res, { maxLines = 8, maxChars = 600, sanitize = false } = {}
   return out
 }
 
-module.exports = { runScriptTask, outputTail, DEFAULT_TIMEOUT_MS }
+module.exports = { runScriptTask, outputTail, DEFAULT_TIMEOUT_MS, OVERLONG_LINE }

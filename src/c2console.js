@@ -39,6 +39,12 @@ const READ_PATHS = ['/api/wecom/chats', '/api/wecom/attach', '/api/feishu/attach
   // The first-use card (src/firstuse.js): reads the local record only.
   '/api/first-use',
   START_PATH, CALLBACK_PATH]
+// The robot browser (src/botbrowser.js), only in a run that has one (a Mac):
+// Settings' card and switch, and taking over its pages (src/ui/browserroutes.js;
+// a link is made by an admin or by a turn on this machine, a member claims it once).
+const BROWSER_READ_PATHS = ['/api/robot-browser', '/api/browser/targets', '/api/browser/stream']
+const BROWSER_WRITE_PATHS = ['/api/robot-browser', '/api/browser/targets', '/api/browser/targets/activate', '/api/browser/link',
+  '/api/browser/link/attach', '/api/browser/claim', '/api/browser/input', '/api/browser/end']
 const WRITE_PATHS = ['/api/wecom/attach', '/api/wecom/attach/cancel', '/api/wecom/attach/retry',
   // The first-use card's source, close and clear: one local file, no journal, no network.
   '/api/first-use',
@@ -156,6 +162,8 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
   // Conversations that reached the service without being connected
   // (src/c2multigroupservice.js unconfiguredChats), most recent first.
   getUnconfigured = () => [],
+  // The robot browser (src/botbrowser.js), or null where this run has none.
+  robotBrowser = null,
   log = () => {} } = {}) {
   for (const callback of [getBindings, getCapacity, getConfig, getHeld, assertWriterLock,
     validateConfig, applyConfig, beforeWrite, appliedResets, now, isServing, isFrozen, getUnconfigured, log]) {
@@ -179,7 +187,8 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     groupCommands: GROUP_COMMANDS,
     reason: '此操作尚未接入当前版本的持久处理流程，未执行。',
     summary: '实时状态、认证管理、停止任务、空闲群开新会话、支持忙时跟进的控制台插话、绑定新群、群的模型切换（Codex / Claude Code；任务进行中改的下个任务起生效）、空闲群的项目目录修改、模型的添加与设置，以及后台运行时的软件升级已接入；项目目录等其余设置在该群有任务或未结记录时不能修改，这时也不能开新会话；改模型的型号、后端或端点时，用它的群须空闲，并会开始新的一段对话。插话会把这句话（标着「管理员」）和回复都发进群，群忙时按该群的忙时跟进设置尝试加入当前任务，关闭或暂不支持时排队；确认模型读取后才显示已加入；静默插话和不回复的插话暂不支持。定时任务已接入：到点在会话里发一行并按普通消息处理、只发一句话，或在项目目录运行一条命令；同一次至多触发一次，错过的不补。可以移除群项目、解散飞书群：群里须没有任务在进行，暂停或出故障的群也能移除，它的记录归档保留、不会重发。移除模型和画布暂不可用。',
-    allowed: { GET: READ_PATHS, POST: WRITE_PATHS, DELETE: DELETE_PATHS } })
+    allowed: { GET: robotBrowser ? [...READ_PATHS, ...BROWSER_READ_PATHS] : READ_PATHS,
+      POST: robotBrowser ? [...WRITE_PATHS, ...BROWSER_WRITE_PATHS] : WRITE_PATHS, DELETE: DELETE_PATHS } })
   function held() {
     if (assertWriterLock() !== true) throw new Error('服务写入权限已失效，操作未执行')
   }
@@ -494,6 +503,10 @@ function createC2Console(options = {}) {
     schedules: options.schedules || null,
     onHostChange: options.onHostChange, codexCli: options.codexCli || null, claudeCli: options.claudeCli || null,
     getLiveState: facade.getLiveState, control: facade.control, runtimePolicy: facade,
+    // The robot browser (src/botbrowser.js) and the takeover card's states, when this run has them.
+    robotBrowser: options.robotBrowser || null,
+    onTakeoverClaim: options.onTakeoverClaim || null, onTakeoverExpire: options.onTakeoverExpire || null,
+    onTakeoverEnd: options.onTakeoverEnd || null,
     firstUse: options.firstUse || null,
     // The bot's name and picture are kept in the data directory (src/botidentity.js).
     identityDir: stateDir,

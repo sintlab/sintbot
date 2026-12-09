@@ -120,9 +120,11 @@ function buildPrompt(prompt, appendSystemPrompt, isResume, reteach = false) {
 // stream does not reveal the effective tier, so verification only happens on the
 // App Server route. Added host-side like model_context_window; the core-built argv
 // ends with the stdin marker `-`, which must stay last, so the pair goes before it.
-function buildArgs({ sessionId, model, workdir, permissionMode, reasoningEffort, autocompactTokens, contextWindowTokens, speed }) {
+function buildArgs({ sessionId, model, workdir, permissionMode, reasoningEffort, autocompactTokens, contextWindowTokens, speed, browserOverrides = [] }) {
   const args = codexBuildArgs({ sessionId, model, workdir, permissionMode, reasoningEffort, autocompactTokens })
   if (Number.isSafeInteger(contextWindowTokens) && contextWindowTokens > 0) args.unshift('-c', `model_context_window=${contextWindowTokens}`)
+  // The robot browser's server (src/botbrowser.js forTurn): the core's -c values, first.
+  for (const value of [...browserOverrides].reverse()) args.unshift('-c', value)
   const tier = ['-c', `service_tier=${speed === 'fast' ? 'fast' : 'default'}`]
   if (args[args.length - 1] === '-') args.splice(args.length - 1, 0, ...tier)
   else args.push(...tier)
@@ -240,7 +242,8 @@ function runOnce(opts, effort) {
     // so no collision with codex's own env. read-only sandbox can't run the command anyway.
     if (extraEnv) Object.assign(env, extraEnv)
 
-    const args = buildArgs({ sessionId, model: model || provider.model, workdir, permissionMode, reasoningEffort: effort, autocompactTokens, contextWindowTokens: provider.contextWindowTokens, speed })
+    const args = buildArgs({ sessionId, model: model || provider.model, workdir, permissionMode, reasoningEffort: effort, autocompactTokens, contextWindowTokens: provider.contextWindowTokens, speed,
+      browserOverrides: Array.isArray(opts.browser?.overrides) ? opts.browser.overrides : [] })
     const { file, spawnArgs, fallback } = resolveSpawn(bin, args)
     if (fallback) log(`配置的 agent 路径 '${bin}' 不存在,本轮改用 ${fallback} —— 请把配置改回正确路径`) // 与 claude runner 同一条兜底
     const child = spawnFn(file, spawnArgs, {

@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '76fd8b9eda1c3bab1d6a4e987b18376603c0d3c5aa4e04f93fe77112c426a3e9'
+const EXPECTED_SHA256 = '7176d8ea47e565267bd0644eea9778054d2df716e8678e325816adccf703d60e'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 57) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 58) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1196,6 +1196,32 @@ function endpointStep(input) {
   return value
 }
 
+// The robot browser (ABI 58): how it starts, which port it takes, how a turn's
+// executor reaches it, when it goes to sleep and what the console shows. The host finds the program,
+// starts and stops it and reads what listens; every rule is the core's.
+const BROWSER_STATES = Object.freeze(['off', 'no-chrome', 'busy', 'ready', 'asleep', 'down', 'failed'])
+const BROWSER_LIGHTS = Object.freeze(['off', 'busy', 'ok', 'error'])
+function browserStep(input) {
+  const value = coreJson('browser_step', input, 'decide the robot browser')
+  const strings = list => Array.isArray(list) && list.every(item => typeof item === 'string' && item)
+  const type = isObject(input) ? input.type : ''
+  const ok = !isObject(value) ? false
+    : type === 'launch' ? (value.ok === true ? strings(value.args) && Number.isSafeInteger(value.waitMs) && value.waitMs > 0
+      : value.ok === false && ['no-chrome', 'data-dir'].includes(value.reason))
+    : type === 'port' ? value.port === null || (Number.isSafeInteger(value.port) && value.port >= 1024 && value.port <= 65535)
+    : type === 'tools' ? (input.runner === 'codex' ? strings(value.overrides)
+      : isObject(value.mcpConfig) && isObject(value.mcpConfig.mcpServers))
+    : type === 'view' ? typeof value.show === 'boolean' && BROWSER_STATES.includes(value.state) && BROWSER_LIGHTS.includes(value.light) &&
+      typeof value.reason === 'string' && typeof value.canToggle === 'boolean' && typeof value.canOpen === 'boolean' &&
+      typeof value.checked === 'boolean' && typeof value.carry === 'boolean' &&
+      (value.port === null || Number.isSafeInteger(value.port)) && typeof value.version === 'string'
+    : type === 'idle' ? typeof value.sleep === 'boolean' && (value.afterMs === null || (Number.isSafeInteger(value.afterMs) && value.afterMs >= 0)) &&
+      !(value.sleep && value.afterMs !== null)
+    : false
+  if (!ok) throw new Error('SintBot binary core returned an invalid browser decision')
+  return value
+}
+
 // Which MCP servers a Claude Code conversation leaves out, from what its
 // panel has checked: the listed servers, the project's own, the saved
 // selection, the servers whose probe is down and, when the panel is being
@@ -1361,4 +1387,4 @@ function modelDefaults(runner) {
   return value
 }
 
-module.exports = { ...entries, terminalClosure: guarded(terminalClosure), claudeEventRole: guarded(claudeEventRole), agentsStep: guarded(agentsStep), agentsView: guarded(agentsView), quotaNotice: guarded(quotaNotice), failureNotice: guarded(failureNotice), queueNotice: guarded(queueNotice), brainChange: guarded(brainChange), modelDefaults: guarded(modelDefaults), claudePluginPlan: guarded(claudePluginPlan), identityView: guarded(identityView), idleCompactHold: guarded(idleCompactHold), contextView: guarded(contextView), proxyView: guarded(proxyView), endpointStep: guarded(endpointStep), scheduleStep: guarded(scheduleStep), unfinishedStep: guarded(unfinishedStep), firstUseStep: guarded(firstUseStep), briefStep: guarded(briefStep), groupsView: guarded(groupsView), usageView: guarded(usageView), machineView: guarded(machineView), resumeCheck: guarded(resumeCheck), classifyErrorCode: guarded(classifyErrorCode), engineStep, resetBinaryCore, HUMAN_BY_KIND: HUMAN, slackManifestShapeOk }
+module.exports = { ...entries, terminalClosure: guarded(terminalClosure), claudeEventRole: guarded(claudeEventRole), agentsStep: guarded(agentsStep), agentsView: guarded(agentsView), quotaNotice: guarded(quotaNotice), failureNotice: guarded(failureNotice), queueNotice: guarded(queueNotice), brainChange: guarded(brainChange), modelDefaults: guarded(modelDefaults), claudePluginPlan: guarded(claudePluginPlan), identityView: guarded(identityView), idleCompactHold: guarded(idleCompactHold), contextView: guarded(contextView), proxyView: guarded(proxyView), endpointStep: guarded(endpointStep), browserStep: guarded(browserStep), scheduleStep: guarded(scheduleStep), unfinishedStep: guarded(unfinishedStep), firstUseStep: guarded(firstUseStep), briefStep: guarded(briefStep), groupsView: guarded(groupsView), usageView: guarded(usageView), machineView: guarded(machineView), resumeCheck: guarded(resumeCheck), classifyErrorCode: guarded(classifyErrorCode), engineStep, resetBinaryCore, HUMAN_BY_KIND: HUMAN, slackManifestShapeOk }

@@ -15,7 +15,7 @@ param([switch]$DryRun, [switch]$NoService)
 function Install-SintBot {
   param([switch]$DryRun, [switch]$NoService)
   $ErrorActionPreference = 'Stop'
-  $Version = '1.5.15'
+  $Version = '1.5.16'
   $NodeVersion = '22.23.5'
   $NodeSha256 = '4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3'
   $MinBuild = 17763

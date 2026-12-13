@@ -298,6 +298,11 @@ function createBotBrowser({ stateDir, home = os.homedir(), env = process.env, pl
   let chain = Promise.resolve()
   const serial = fn => { const next = chain.then(fn, fn); chain = next.catch(() => {}); return next }
   let activeCount = () => 0
+  // What runs just before it is closed as unused (the day's look at kept
+  // sign-ins, src/botbrowsersites.js).
+  let beforeSleep = async () => {}
+  // The service's own work on it now (borrow): it is not closed meanwhile.
+  let borrowed = 0
   let idleTimer = null
 
   const settings = () => { const s = getConfig()?.robotBrowser; return isObj(s) ? s : {} }
@@ -425,7 +430,7 @@ function createBotBrowser({ stateDir, home = os.homedir(), env = process.env, pl
     try { loaded = jobNow().loaded } catch {}
     let active = 0
     try { active = Math.max(0, Math.floor(Number(activeCount()) || 0)) } catch {}
-    return { type: 'idle', loaded, busy: state.busy, idleMs: Math.max(0, Math.round(now() - job.lastUse(files.use))), active }
+    return { type: 'idle', loaded, busy: state.busy || borrowed > 0, idleMs: Math.max(0, Math.round(now() - job.lastUse(files.use))), active }
   }
   function schedule(ms) {
     if (idleTimer) { timers.clear(idleTimer); idleTimer = null }
@@ -437,8 +442,11 @@ function createBotBrowser({ stateDir, home = os.homedir(), env = process.env, pl
     if (!enabled()) return
     try {
       const d = browserStep(idleFacts())
-      if (d.sleep) await sleep()
-      else schedule(d.afterMs)
+      if (d.sleep) {
+        // sleep() asks the core again: a use that came meanwhile keeps it open.
+        try { await beforeSleep() } catch (error) { log(`robot browser: the look before closing failed: ${error?.message || error}`) }
+        await sleep()
+      } else schedule(d.afterMs)
     } catch (error) { log(`robot browser idle check failed: ${error?.message || error}`); schedule(LOOK_MS) }
   }
   // Closes it once the core says it has gone unused long enough. The marker
@@ -461,13 +469,13 @@ function createBotBrowser({ stateDir, home = os.homedir(), env = process.env, pl
   // proved it is ours, the use is written and the proof is not run again.
   const PROVEN_MS = 2_000
   let proven = 0
-  async function wake() {
+  async function wake({ use = true } = {}) {
     if (!enabled() || !savedPort()) return { ok: false, reason: 'off' }
     if (state.running && !state.foreign && now() - proven < PROVEN_MS && fs.existsSync(files.handle)) {
-      job.touch(files.use, now())
+      if (use) job.touch(files.use, now())
       return { ok: true, url: job.urlOf(savedPort()), version: state.version }
     }
-    const r = await job.wake(files.handle, { exec, probe, wait, now })
+    const r = await job.wake(files.handle, { exec, probe, wait, now, use })
     proven = r.ok ? now() : 0
     state.foreign = r.reason === 'foreign'
     if (r.ok) {
@@ -476,6 +484,23 @@ function createBotBrowser({ stateDir, home = os.homedir(), env = process.env, pl
       schedule(LOOK_MS)
     }
     return r
+  }
+
+  // Wakes it for the service's own short work. The wake is not a use: the
+  // time of its last use is never written here, so the idle rule closes it
+  // after as if it had not been woken, and a use anyone writes meanwhile (a
+  // tool call's wake, a takeover page) stands and keeps it open. While the
+  // work runs this process does not close it. `work(url, used)`: `used()`
+  // tells that someone else began to use it. { ok, reason? }.
+  async function borrow(work) {
+    const before = job.lastUse(files.use)
+    borrowed++
+    try {
+      const r = await wake({ use: false })
+      if (!r.ok) return r
+      await work(r.url, () => job.lastUse(files.use) !== before)
+      return { ok: true }
+    } finally { borrowed--; void checkIdle() }
   }
 
   // Turns the robot browser on: the tool, a port, the job and its handle,
@@ -591,6 +616,8 @@ function createBotBrowser({ stateDir, home = os.homedir(), env = process.env, pl
     url: () => (enabled() && savedPort() && !state.foreign ? job.urlOf(savedPort()) : null),
     // How many takeover pages hold it now (the console tells).
     setActive: fn => { if (typeof fn === 'function') activeCount = fn },
+    setBeforeSleep: fn => { if (typeof fn === 'function') beforeSleep = fn },
+    borrow, lastUse: () => job.lastUse(files.use),
     stop: () => { if (idleTimer) { timers.clear(idleTimer); idleTimer = null } },
     idle: () => chain,
   }

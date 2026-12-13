@@ -76,7 +76,7 @@ const CURRENCY_SIGN = { CNY: '¥', RMB: '¥', USD: '$' }
 const trimNumber = n => (Math.round(n * 100) / 100).toString()
 function formatBalance(balance) {
   if (!balance || typeof balance.amount !== 'number' || !Number.isFinite(balance.amount)) return null
-  // Points, not money (ModelFold): no currency sign, no forced decimals.
+  // Points, not money: no currency sign, no forced decimals.
   if (balance.currency === 'credits') return trimNumber(balance.amount)
   const sign = CURRENCY_SIGN[String(balance.currency || '').toUpperCase()]
   return sign ? `${sign}${balance.amount.toFixed(2)}` : `${balance.amount.toFixed(2)} ${balance.currency || ''}`.trim()
@@ -138,14 +138,14 @@ async function probeDeepseek(base, key, io) {
   return usageParse('deepseek', 'balance', r.status, r.body, io.now())
 }
 
-// ModelFold: one call, either header works; it costs no quota and is not logged
-// on their side, limited to 60 per 10 minutes (the 5-minute cache stays well under).
-async function probeModelfold(base, key, io) {
+// A points account: one call, either header works; it costs no quota and is rate
+// limited (the 5-minute cache stays well under the limit).
+async function probePoints(base, key, io) {
   const r = await request(`${quotaHost(base)}/v1/account/balance`, { Authorization: `Bearer ${key}` }, io)
-  return usageParse('modelfold', 'balance', r.status, r.body, io.now())
+  return usageParse('points', 'balance', r.status, r.body, io.now())
 }
 
-const PROBES = { glm: probeGlm, minimax: probeMinimax, deepseek: probeDeepseek, modelfold: probeModelfold }
+const PROBES = { glm: probeGlm, minimax: probeMinimax, deepseek: probeDeepseek, points: probePoints }
 
 const keyHash = (key) => crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 16)
 

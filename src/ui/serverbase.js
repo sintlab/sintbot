@@ -237,7 +237,7 @@ function bindNoticeText(workdir, platform = 'feishu', cmd = '/help', chatId = ''
   return `✓ ${here}已绑定项目「${path.basename(String(workdir || '')) || '(未命名)'}」\n${platform === 'wecom' ? '@我 派单(只有 @ 我的消息我才收得到)' : slackDm ? '直接发消息派单' : platform === 'slack' ? '在频道里 @我 派单(不 @ 我的消息不处理)' : '直接发消息或 @我 派单'};${cmd} 查看命令`
 }
 
-function createUiServer({ configPath, identityDir = null, pluginHome = null, getLiveState = null, getConnHealth = null, onConfigChange = null, onHostChange = null, control = null, updater = null, host = '127.0.0.1', log = () => {}, issuesPath = null, sessionsPath = null, auditPath = null, ledgerPath = null, inboxDismissPath = null, fetchImpl = null, cdpImpl = null, onTakeoverClaim = null, onTakeoverExpire = null, onTakeoverEnd = null, takeoverNow = null, robotBrowser = null, localKey: localKeyGiven = null, wecomExec = null, verifyFile = null, setupMode = null, cronRecoveryEnabled = false, runtimePolicy = null, cronTools = null, wecomAttach = null, feishuAttach = null, getWecomChats = null, slackAttach = null, getSlackChats = null, publicReachOptions = null, codexCli = null, claudeCli = null, schedules = null, firstUse = null, systemFacts = null, probeProxy = null, machineFacts = null } = {}) {
+function createUiServer({ configPath, identityDir = null, pluginHome = null, getLiveState = null, getConnHealth = null, onConfigChange = null, onHostChange = null, control = null, updater = null, host = '127.0.0.1', log = () => {}, issuesPath = null, sessionsPath = null, auditPath = null, ledgerPath = null, inboxDismissPath = null, fetchImpl = null, cdpImpl = null, onTakeoverClaim = null, onTakeoverExpire = null, onTakeoverEnd = null, takeoverNow = null, robotBrowser = null, robotSites = null, localKey: localKeyGiven = null, wecomExec = null, verifyFile = null, setupMode = null, cronRecoveryEnabled = false, runtimePolicy = null, cronTools = null, wecomAttach = null, feishuAttach = null, getWecomChats = null, slackAttach = null, getSlackChats = null, publicReachOptions = null, codexCli = null, claudeCli = null, schedules = null, firstUse = null, systemFacts = null, probeProxy = null, machineFacts = null } = {}) {
   // Legacy scheduling rules are injected by its compatibility wrapper only.
   // The durable console cannot acquire those rules through this base module.
   const unsupportedCron = () => { throw new Error('当前控制台未接入定时任务') }
@@ -921,6 +921,9 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       model: p.model || '',
       runner: p.runner || '', // 'codex' → GPT via Codex CLI (subscription login, no key); else Claude Code
       baseUrl: p.baseUrl || '',
+      // A card of an entry no longer offered: the page has no hostname to know it by. By the card's own endpoint
+      // only, as the page itself went (an endpoint set in the card's env never reached the page).
+      ...(providerRegistry.keptAs({ runner: p.runner, baseUrl: p.baseUrl }) ? { registry: providerRegistry.keptAs({ runner: p.runner, baseUrl: p.baseUrl }) } : {}),
       loggedIn: !p.baseUrl,
       // What the card reaches (the core's code): 'subscription' | 'official' | 'endpoint' | 'own-settings'; '' when not decided.
       route: cardKind(p),
@@ -980,6 +983,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     // 各平台连接健康度(仅 daemon 运行时有):路由器出 { feishu: 快照, wecom: 快照 } 字典 → 概览一行一个平台 + 完整块给前端。
     const conn = getConnHealth ? getConnHealth() : null
     const connRows = connHealthRows(conn)
+    const robotLine = robotSites ? await robotSites.healthLine().catch(() => null) : null
     const rows = [
       ...(v ? [{ status: v.ok ? 'ok' : 'fail', label: 'Claude CLI', detail: v.ok ? v.version : v.error }] : []),
       ...(cv ? [{ status: cv.ok ? 'ok' : 'fail', label: 'Codex CLI', detail: cv.ok ? `${cv.version} · GPT 订阅` : cv.error }] : []),
@@ -988,6 +992,8 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           + (badProv.length ? `；${badProv.join('、')} 没登录或验证失败` : '') },
       { status: usableGroups ? 'ok' : 'warn', label: '可用群项目', detail: usableGroups ? `${usableGroups} 个已绑定` : '还没有群项目：在「群 · 项目」里添加' },
       ...connRows,
+      // The robot browser, while it is on: the core's line (a code and names; the page words it).
+      ...(robotLine ? [{ status: robotLine.status, label: '机器人浏览器', detail: '', code: robotLine.code, names: robotLine.names }] : []),
       // 平台凭据:最近一次预检失败才出一行(通过 / 没预检过不占地方;daemon 在跑时上面的连接行已经说明了连没连上)
       ...[['feishu', '飞书凭据', verify.feishuFp(cfg.feishu)], ['slack', 'Slack 凭据', verify.slackFp(cfg.slack)]].flatMap(([, label, fp]) => {
         const v = fp ? verify.lookup(fp, vopts) : null
@@ -1225,6 +1231,15 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
   const localKey = typeof localKeyGiven === 'string' && localKeyGiven.length >= 16 ? localKeyGiven : crypto.randomBytes(16).toString('hex')
   const localKeyOk = (given) => { const a = Buffer.from(String(given || '')), b = Buffer.from(localKey); return a.length === b.length && crypto.timingSafeEqual(a, b) }
   const takeoverStore = takeover.createTakeoverStore({ onClaimed: onTakeoverClaim, onExpired: onTakeoverExpire, onEnded: onTakeoverEnd, ...(takeoverNow ? { now: takeoverNow } : {}) }) // takeoverNow 只给测试拨钟
+  // What Settings shows for the robot browser: its view, and the sign-ins kept watch of.
+  async function robotView() {
+    const view = await robotBrowser.view()
+    if (!robotSites) return view
+    try { const kept = await robotSites.list(); return { ...view, sites: kept.rows, refreshMs: kept.refreshMs } } catch (error) {
+      log('ui: robot browser sign-ins unavailable: ' + ((error && error.message) || String(error)))
+      return view
+    }
+  }
   const browserRoutes = createBrowserRoutes({
     readRaw, audit, log, cdp: cdpImpl || require('../cdp'), sendJSON, body,
     takeover: { ...takeover, mint: (o) => takeoverStore.mint(o), consume: (k, o) => takeoverStore.consume(k, o), attach: (id, m) => takeoverStore.attach(id, m), revokeSession: (sid) => takeoverStore.revokeSession(sid) },
@@ -1259,7 +1274,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       // ② 签票接口另认「本机环回且不带反代头」的请求(群 agent 跑 sbot browser link 时没有令牌)。伪造反代头只会让自己失去这条资格,方向安全。
       const takeoverSid = takeover.cookieValue(req.headers.cookie)
       const takeoverSess = takeoverSid ? takeoverStore.session(takeoverSid) : null
-      const isMintPath = p === '/api/browser/link' || p === '/api/browser/link/attach'
+      const isMintPath = p === '/api/browser/link' || p === '/api/browser/link/attach' || p === '/api/robot-browser/sites'
       const viaTakeover = p.startsWith('/api/browser/') && !isMintPath && !!takeoverSess
       const localNoProxy = isLocalNoProxy(req)
       // ⚠ 还要带 X-Sbot-Local 头:自定义头逼出 CORS 预检,而控制台不答预检 ⇒ 本机网页的跨站 POST(no-cors text/plain)到不了签票
@@ -1526,8 +1541,23 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         return fs.readFile(BROWSER_HTML, 'utf8', (e, html) => e ? (res.writeHead(500), res.end('browser.html missing')) : (res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }), res.end(html.replace('/*__SBOT_BRAND__*/', () => brandCss).replace('<!--__SBOT_MARK__-->', () => brandMark).replace(/__SBOT_TOKEN__/g, injectTok).replace(/__SBOT_TAKEOVER__/g, viaCookie ? '1' : ''))))
       }
       // The robot browser (src/botbrowser.js): what Settings shows, and the switch.
+      // The sign-ins kept watch of (src/botbrowsersites.js): a turn on this
+      // machine keeps, lists and drops them with its key (`sintbot browser
+      // site`); the console lists and drops.
+      if (p === '/api/robot-browser/sites' && robotSites && req.method === 'POST') {
+        const input = await body(req)
+        const action = String(input?.action || '')
+        if (action === 'list') return sendJSON(res, 200, { ok: true, sites: (await robotSites.list()).rows })
+        if (action !== 'add' && action !== 'remove') return sendJSON(res, 400, { error: 'action must be add, remove or list' })
+        let result
+        try {
+          result = action === 'add' ? await robotSites.add(input?.url, { chat: typeof input?.chat === 'string' ? input.chat : '' }) : robotSites.remove(input?.url)
+        } catch (error) { return sendJSON(res, 500, { error: error?.message || String(error) }) }
+        if (result.ok) audit.append({ kind: 'robot-browser-site', action, name: result.name || '', ip: (req.socket && req.socket.remoteAddress) || '', ts: Date.now() })
+        return sendJSON(res, 200, result)
+      }
       if (p === '/api/robot-browser' && robotBrowser) {
-        if (req.method === 'GET') return sendJSON(res, 200, await robotBrowser.view())
+        if (req.method === 'GET') return sendJSON(res, 200, await robotView())
         if (req.method === 'POST') {
           const input = await body(req)
           if (typeof input?.enabled !== 'boolean') return sendJSON(res, 400, { error: 'enabled must be true or false' })
@@ -1535,7 +1565,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
             return sendJSON(res, error?.code === 'no-chrome' ? 409 : 500, { error: error?.message || String(error), code: error?.code || '' })
           }
           audit.append({ kind: 'robot-browser', enabled: input.enabled, ip: (req.socket && req.socket.remoteAddress) || '', ts: Date.now() })
-          return sendJSON(res, 200, await robotBrowser.view())
+          return sendJSON(res, 200, await robotView())
         }
       }
       if (p.startsWith('/api/browser/')) {

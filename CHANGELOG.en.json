@@ -1,5 +1,28 @@
 [
   {
+    "version": "1.5.17",
+    "date": "2026-12-13",
+    "name": "Sign-in checks for the robot browser",
+    "items": [
+      {
+        "t": "Sites that must stay signed in are checked once a day",
+        "d": "For a site the robot browser must stay signed in to, sign in and then tell the AI in a conversation (for example \"add this site to the sign-in check\"); it keeps the address. From then on the sign-in is looked at once a day after 5 in the morning (in the time zone shown in the console's header): a lost sign-in is told once in the conversation that added it, and after signing in again, asking the AI to add the site once more brings its state back at once. So that no window comes up in the middle of the day, the browser is started for this only between 5 and 8; when the computer is asleep through those hours, the check runs that day as the browser closes after a use. Up to 20 sites."
+      },
+      {
+        "t": "The robot browser's state in the overview and in Settings",
+        "d": "The health check in the console's overview has a \"Robot browser\" line: when it is on but did not start it gives the reason, and when sign-ins are lost it names the sites. The robot browser card in \"Settings\" refreshes by itself and lists the sites kept, the state of each and the time of the last check; a site can be dropped there. The card's text is cut to three paragraphs."
+      },
+      {
+        "t": "Two fixes to the takeover page",
+        "d": "When the browser cannot be reached, the takeover page says so within seconds instead of waiting on. A tab left open by a check that was cut short when the service stopped is closed before the next check, and only that tab."
+      },
+      {
+        "t": "Presets under \"Add model\"",
+        "d": "The preset list now holds subscription sign-ins, the model vendors' own official endpoints and \"Custom\". For any other service that speaks the Anthropic API, choose \"Custom\" and enter its address and key. Model cards added earlier are not affected and work as before."
+      }
+    ]
+  },
+  {
     "version": "1.5.16",
     "date": "2026-12-09",
     "name": "Robot browser (macOS)",

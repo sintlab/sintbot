@@ -7,6 +7,10 @@
 // run (SBOT_UI_KEY, given to its turns), or an admin, may make one. Anywhere
 // else (Slack, a local conversation) the link is printed and the turn puts
 // it in its reply.
+// `sintbot browser site add|remove|list`: an address that opens only while
+// signed in is kept, and looked at once a day (src/botbrowsersites.js); a
+// sign-in that is gone is told once to the conversation that asked. Asked of
+// the console like a link, with the same key.
 // `sintbot browser wake`: the robot browser runs only while it is used; a
 // script that drives it starts it first and gets its address
 // (src/botbrowserjob.js, the handle in SBOT_BROWSER_HANDLE).
@@ -16,7 +20,10 @@ const path = require('node:path')
 const { parseArgs } = require('node:util')
 
 const USAGE = 'Usage: sintbot browser link [--tab <part of the page address or title>] [--send] [--minutes <n>] [--json]\n' +
-  '       sintbot browser wake [--json]\n'
+  '       sintbot browser wake [--json]\n' +
+  '       sintbot browser site add <address of a page that opens only while signed in>\n' +
+  '       sintbot browser site remove <address>\n' +
+  '       sintbot browser site list [--json]\n'
 
 class BrowserLinkError extends Error {}
 const refuse = message => { throw new BrowserLinkError(message) }
@@ -26,13 +33,13 @@ const refuse = message => { throw new BrowserLinkError(message) }
 // would leave this machine with it), no redirect followed. Shaped as much of
 // fetch as is used here. The wait outlasts the browser's own start (a link
 // is made only once it answers).
-function localFetch(url, { method = 'GET', headers = {}, body = '' } = {}) {
+function localFetch(url, { method = 'GET', headers = {}, body = '', timeoutMs = 45_000 } = {}) {
   const http = require('node:http')
   return new Promise((resolve, reject) => {
     let u
     try { u = new URL(url) } catch { return reject(new Error('bad console address')) }
     if (u.protocol !== 'http:' || !['127.0.0.1', '[::1]', 'localhost'].includes(u.hostname)) return reject(new Error('the console address is not on this machine'))
-    const req = http.request(u, { method, headers: { ...headers, 'Content-Length': Buffer.byteLength(body) }, agent: false, timeout: 45_000 }, res => {
+    const req = http.request(u, { method, headers: { ...headers, 'Content-Length': Buffer.byteLength(body) }, agent: false, timeout: timeoutMs }, res => {
       let text = ''
       res.setEncoding('utf8')
       res.on('data', c => { text += c })
@@ -91,6 +98,28 @@ async function sendCard(link, { env, feishuContext, feishu, cdp, log }) {
   return { chatId, sent, withImage: !!imgKey }
 }
 
+// Asks the console to keep, drop or list the sign-ins kept watch of.
+async function sites(base, key, payload, fetchImpl = localFetch) {
+  let resp
+  try {
+    // Keeping an address starts the browser and waits for its page: longer than a link takes.
+    resp = await fetchImpl(base + '/api/robot-browser/sites', { method: 'POST', timeoutMs: SITE_WAIT_MS,
+      headers: { 'Content-Type': 'application/json', 'X-Sbot-Local': key }, body: JSON.stringify(payload) })
+  } catch (error) {
+    if (payload.action === 'add' && /timeout/i.test(String(error?.message || ''))) refuse('页面打开得太慢，还没有结果；稍后运行 site list 看有没有登记上')
+    refuse(`连不上控制台(${base}):${error?.message || error}`)
+  }
+  const out = await resp.json().catch(() => ({}))
+  if (!resp.ok) refuse(out.error || `控制台返回 HTTP ${resp.status}`)
+  return out
+}
+const SITE_WAIT_MS = 120_000
+const SITE_WHY = {
+  url: '这不是一个 http 或 https 开头的页面地址',
+  full: '登记的站点已经满了，先用 site remove 取消不用的',
+  load: '这个页面没有打开，没有登记；稍后再试',
+}
+
 // What a script is told when the browser cannot be woken.
 const WAKE_WHY = {
   off: '机器人浏览器没有打开(在控制台「设置」里打开)',
@@ -110,6 +139,30 @@ async function runBrowserAction(argv, { env = process.env, out = process.stdout,
     if (values.json) { out.write(JSON.stringify(r.ok ? { ok: true, url: r.url } : { ok: false, reason: r.reason }) + '\n'); return r.ok ? 0 : 1 }
     if (!r.ok) refuse(WAKE_WHY[r.reason] || WAKE_WHY.start)
     out.write(r.url + '\n')
+    return 0
+  }
+  if (action === 'site') {
+    const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { json: { type: 'boolean' } } })
+    const [verb, address] = positionals
+    if (!['add', 'remove', 'list'].includes(verb) || (verb !== 'list' && !address) || positionals.length > (verb === 'list' ? 1 : 2)) refuse(USAGE)
+    const base = String(env.SBOT_UI_URL || '').replace(/\/+$/, '')
+    const key = String(env.SBOT_UI_KEY || '')
+    if (!base || !key) refuse('这台电脑的控制台没有开启，登录检查用不了')
+    const r = await sites(base, key, { action: verb, ...(verb === 'list' ? {} : { url: address }),
+      ...(verb === 'add' && env.SBOT_CHAT_ID ? { chat: String(env.SBOT_CHAT_ID) } : {}) }, fetchImpl)
+    if (values.json) { out.write(JSON.stringify(r) + '\n'); return r.ok ? 0 : 1 }
+    if (!r.ok) refuse(SITE_WHY[r.reason] || WAKE_WHY[r.reason] || WAKE_WHY.start)
+    if (verb === 'list') {
+      if (!r.sites.length) { out.write('还没有登记的站点\n'); return 0 }
+      const tz = env.TZ || undefined
+      for (const site of r.sites) {
+        const at = site.atMs ? new Date(site.atMs).toLocaleString('zh-CN', { timeZone: tz, hour12: false }) : '还没检查过'
+        out.write(`${site.state === 'out' ? '掉了' : '登着'}\t${site.name}\t上次检查 ${at}\t${site.url}\n`)
+      }
+      return 0
+    }
+    if (verb === 'remove') { out.write(r.removed ? '已取消登记\n' : '没有登记过这个地址\n'); return 0 }
+    out.write(`已登记：${r.name}\n打开后落在 ${r.base}\n以后每天早上检查一次，登录掉了会在这里提醒一次。如果上面不是登录后的页面，说明此刻没有登录：登录后再登记一次。\n`)
     return 0
   }
   if (action !== 'link') refuse(`${action} is not a browser action\n${USAGE}`)

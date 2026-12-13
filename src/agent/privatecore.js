@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '7176d8ea47e565267bd0644eea9778054d2df716e8678e325816adccf703d60e'
+const EXPECTED_SHA256 = '576b7ad2582868519d28ac09e16854d9ab4e94c440b27c410e36f5e4d00775d6'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 58) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 60) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1197,7 +1197,9 @@ function endpointStep(input) {
 }
 
 // The robot browser (ABI 58): how it starts, which port it takes, how a turn's
-// executor reaches it, when it goes to sleep and what the console shows. The host finds the program,
+// executor reaches it, when it goes to sleep and what the console shows; and
+// (ABI 59) which sign-ins are kept watch of, when they are looked at and what
+// a look says. The host finds the program,
 // starts and stops it and reads what listens; every rule is the core's.
 const BROWSER_STATES = Object.freeze(['off', 'no-chrome', 'busy', 'ready', 'asleep', 'down', 'failed'])
 const BROWSER_LIGHTS = Object.freeze(['off', 'busy', 'ok', 'error'])
@@ -1217,6 +1219,21 @@ function browserStep(input) {
       (value.port === null || Number.isSafeInteger(value.port)) && typeof value.version === 'string'
     : type === 'idle' ? typeof value.sleep === 'boolean' && (value.afterMs === null || (Number.isSafeInteger(value.afterMs) && value.afterMs >= 0)) &&
       !(value.sleep && value.afterMs !== null)
+    // ABI 59: the day's look at kept sign-ins.
+    : type === 'watch' ? (value.ok === false ? ['url', 'full', 'load'].includes(value.reason)
+      : value.ok === true && typeof value.url === 'string' && !!value.url &&
+        (input.landed === null ? true : typeof value.base === 'string' && !!value.base && typeof value.name === 'string' && !!value.name))
+    : type === 'check' ? typeof value.run === 'boolean' && typeof value.wake === 'boolean' && !(value.wake && !value.run) &&
+      (value.afterMs === null || (Number.isSafeInteger(value.afterMs) && value.afterMs > 0))
+    : type === 'verdict' ? ['in', 'out'].includes(value.state) && typeof value.seen === 'boolean' &&
+      (value.notice === null || (isObject(value.notice) && typeof value.notice.title === 'string' && !!value.notice.title &&
+        typeof value.notice.body === 'string' && !!value.notice.body))
+    : type === 'sites' ? (value.health === null || (isObject(value.health) && ['ok', 'warn', 'fail'].includes(value.health.status) &&
+        typeof value.health.code === 'string' && !!value.health.code && Array.isArray(value.health.names) &&
+        value.health.names.every(name => typeof name === 'string'))) &&
+      Array.isArray(value.rows) && value.rows.every(row => isObject(row) && typeof row.url === 'string' && typeof row.name === 'string' &&
+        ['in', 'out'].includes(row.state) && (row.atMs === null || Number.isSafeInteger(row.atMs))) &&
+      Number.isSafeInteger(value.refreshMs) && value.refreshMs > 0
     : false
   if (!ok) throw new Error('SintBot binary core returned an invalid browser decision')
   return value

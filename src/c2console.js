@@ -43,7 +43,7 @@ const READ_PATHS = ['/api/wecom/chats', '/api/wecom/attach', '/api/feishu/attach
 // Settings' card and switch, and taking over its pages (src/ui/browserroutes.js;
 // a link is made by an admin or by a turn on this machine, a member claims it once).
 const BROWSER_READ_PATHS = ['/api/robot-browser', '/api/browser/targets', '/api/browser/stream']
-const BROWSER_WRITE_PATHS = ['/api/robot-browser', '/api/browser/targets', '/api/browser/targets/activate', '/api/browser/link',
+const BROWSER_WRITE_PATHS = ['/api/robot-browser', '/api/robot-browser/sites', '/api/browser/targets', '/api/browser/targets/activate', '/api/browser/link',
   '/api/browser/link/attach', '/api/browser/claim', '/api/browser/input', '/api/browser/end']
 const WRITE_PATHS = ['/api/wecom/attach', '/api/wecom/attach/cancel', '/api/wecom/attach/retry',
   // The first-use card's source, close and clear: one local file, no journal, no network.
@@ -504,7 +504,7 @@ function createC2Console(options = {}) {
     onHostChange: options.onHostChange, codexCli: options.codexCli || null, claudeCli: options.claudeCli || null,
     getLiveState: facade.getLiveState, control: facade.control, runtimePolicy: facade,
     // The robot browser (src/botbrowser.js) and the takeover card's states, when this run has them.
-    robotBrowser: options.robotBrowser || null,
+    robotBrowser: options.robotBrowser || null, robotSites: options.robotSites || null,
     onTakeoverClaim: options.onTakeoverClaim || null, onTakeoverExpire: options.onTakeoverExpire || null,
     onTakeoverEnd: options.onTakeoverEnd || null,
     firstUse: options.firstUse || null,

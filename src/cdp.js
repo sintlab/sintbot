@@ -115,6 +115,20 @@ class CdpSession {
   close() { this.connected = false; try { this.ws && this.ws.close() } catch {} ; this._failAll(new Error('已关闭')) }
 }
 
+// How long the browser may take to accept a connection: one that answers on
+// its port and then never completes the connection would hold the caller for
+// ever.
+const CONNECT_WAIT_MS = 5_000
+// Connects `session`, or gives up after `ms` (code ETIMEDOUT, a browser that
+// cannot be reached) and closes the attempt.
+function connectWithin(session, ms = CONNECT_WAIT_MS) {
+  let timer = null
+  const late = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error('the browser did not accept the connection in time'), { code: 'ETIMEDOUT' })), ms)
+  })
+  return Promise.race([session.connect(), late]).catch(error => { try { session.close() } catch {} throw error }).finally(() => clearTimeout(timer))
+}
+
 // —— 截屏推流 ——
 // 帧只在页面重绘时才来(静止页面零流量),所以开流后先补一张 captureScreenshot 当首帧,免得人盯着空白。
 // ack 放在 onFrame 之后:消费方(SSE 写入)慢了,浏览器就攒着不发下一帧 —— 天然背压,不用自己丢帧。
@@ -147,12 +161,12 @@ async function seedFrame(session, { maxWidth = 640, maxHeight = 1280, quality = 
 }
 
 // 给 CLI 用:截某个标签页一张缩略图(接管卡片上的「卡在哪个页面」)。连一次、截一张、关掉;失败抛错由调用方决定要不要图。
-async function captureTarget(cdpUrl, targetId, { maxWidth = 640, quality = 60, WebSocketImpl = null } = {}) {
+async function captureTarget(cdpUrl, targetId, { maxWidth = 640, quality = 60, WebSocketImpl = null, connectMs = CONNECT_WAIT_MS } = {}) {
   const targets = await listTargets(cdpUrl)
   const t = targets.find((x) => x.id === targetId)
   if (!t) throw new Error('这个标签页已经不在了')
   const session = new CdpSession(t.wsUrl, { WebSocketImpl })
-  await session.connect()
+  await connectWithin(session, connectMs)
   try {
     let data = null
     await seedFrame(session, { maxWidth, maxHeight: maxWidth * 2, quality }, (f) => { data = f.data })
@@ -251,4 +265,4 @@ function pointerToCss({ px, py, imgW, imgH, cssW, cssH }) {
   return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }
 }
 
-module.exports = { DEFAULT_CDP_URL, httpJSON, versionInfo, listTargets, newTarget, activateTarget, closeTarget, CdpSession, startScreencast, seedFrame, captureTarget, inputToCdp, dispatchInputs, trimEvents, pointerToCss, KEYS, MAX_TEXT }
+module.exports = { DEFAULT_CDP_URL, httpJSON, versionInfo, listTargets, newTarget, activateTarget, closeTarget, CdpSession, CONNECT_WAIT_MS, connectWithin, startScreencast, seedFrame, captureTarget, inputToCdp, dispatchInputs, trimEvents, pointerToCss, KEYS, MAX_TEXT }

@@ -1,4 +1,5 @@
 'use strict'
+const crypto = require('node:crypto')
 // Key-route model providers: Anthropic-compatible endpoints that Claude Code reaches with an API key.
 // This list is the single source for every place that needs to know one of them: the console's Add model
 // presets, logos and per-group model lists (src/modelcatalog.js), the live model-list probe, the quota line
@@ -35,7 +36,10 @@
 //              Documented models come first in their family. Without live the list is shown whole.
 //   test       how the dialog's Verify key checks a key: 'trial' = one short Claude Code turn (the wizard's call)
 //   wizard     also offered by the terminal wizard (with keyEnv, billing); docs = listed in docs/models.md
-//   bare       listed in the Add model presets and nowhere else: no wizard, no docs, no notices; the page shows its name only
+//   retired    offered nowhere (no preset, no name, no wizard, no docs): only cards saved earlier are still taken
+//              for it. Its one region names no address: digests = SHA-256 of the hostnames it is known by, path =
+//              the stored endpoint's path, displayPath = the path the console shows in its place; the endpoint,
+//              the display form and the quota host are built on the card's own hostname (regionOn).
 //   recommended  the one start recommended without a subscription: the wizard offers it first (the model
 //              library shows only configured cards; it is added from the Add model presets like the rest)
 
@@ -147,17 +151,20 @@ const PROVIDERS = Object.freeze([
     test: 'trial', wizard: true, docs: true,
   },
   {
-    // Listed in the Add model presets only (user, 11-20): its name and nothing else.
-    id: 'modelfold',
-    preset: 'ModelFold (modelfold)',
-    name: { zh: 'ModelFold', en: 'ModelFold' },
+    // Offered nowhere: no preset, no wizard, no docs, no name. Cards saved while it was a preset keep working as
+    // they did. Such a card is known by a digest of its endpoint's hostname (SHA-256), so no name and no address is
+    // written here: its endpoint, the form the console shows and the quota host are all read from the card's own
+    // address. The second digest is a reserved name (kept-card.test) the tests use.
+    id: 'retired-1',
+    retired: true,
     logo: null,
-    regions: [{ region: 'intl', baseUrl: 'https://modelfold.ai/p/sintbot/anthropic', display: 'https://modelfold.ai/anthropic', hosts: ['modelfold.ai'], list: ['{base}/v1/models'], quota: { kind: 'modelfold', host: 'https://modelfold.ai' } }],
+    regions: [{ region: 'intl', hosts: [], digests: ['29f7ed15f3023a3f106a1bccc6e2c38bdb5a6b3e705f1bb5585869106aedb191', '2bb1839c4fe41bf95ad118e4539bbda837051982a4742984d618476c940532b8'],
+      path: '/p/sintbot/anthropic', displayPath: '/anthropic', list: ['{base}/v1/models'], quota: { kind: 'points' } }],
     auth: 'auth-token',
     model: 'claude-sonnet-5-5', small: 'claude-haiku-5-5', vision: true, effort: null,
     // All four model variables: background tasks ask for the Haiku tier and fail without it.
     env: { ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5', ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-5-5', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5' },
-    // Its live list has some 340 entries of every kind. Shown (user, 11-20): the whole Claude family, then the main GPT
+    // Its live list carries models of every kind. Shown (user, 11-20): the whole Claude family, then the main GPT
     // and Gemini models = their two newest generations in the list, without the small, audio, open-weight, codex,
     // preview and compatibility variants, at most 8 each. The generic drop pattern applies to all three.
     live: { drop: 'audio|guard|safeguard|search|summarize|extract|apply|-free$|tts|mt2|omni|vision-exp|realtime|embed|rerank|moderation',
@@ -168,14 +175,14 @@ const PROVIDERS = Object.freeze([
       } },
     // Tested 2026-11-20: claude-sonnet-5-5 (main, a real Claude Code turn) and claude-haiku-5-5 (small and sub-agent, a
     // bearer /v1/messages call). The other documented ids are not tested yet. The tested two come first.
-    list: { url: 'https://modelfold.ai/llms.txt', read: '2026-11-20', models: [
+    list: { url: null, read: '2026-11-20', models: [
       { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', tier: 'main', context: null, vision: true, note: 'tested 2026-11-20' },
       { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', tier: 'small', context: null, vision: true, note: 'tested 2026-11-20' },
       { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', tier: 'main', context: null, vision: true, note: 'not tested yet' },
       { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', tier: 'main', context: null, vision: true, note: 'not tested yet' },
       { id: 'claude-opus-5', label: 'Claude Opus 5', tier: 'main', context: null, vision: true, note: 'not tested yet' },
     ] },
-    test: 'trial', wizard: false, docs: false, bare: true,
+    test: 'trial', wizard: false, docs: false,
   },
 ].map(deepFreeze))
 
@@ -186,16 +193,32 @@ function deepFreeze(o) {
 
 const hostOf = (url) => { try { return new URL(String(url || '')).hostname.toLowerCase() } catch { return '' } }
 
-// The entry and region a stored endpoint belongs to (exact hostname match), or null.
+// A retired entry's region as it stands on one card's hostname: the same fields a listed region has.
+const onHost = new Map()
+function regionOn(region, host) {
+  if (!onHost.has(host)) {
+    const origin = `https://${host}`
+    onHost.set(host, deepFreeze({ region: region.region, baseUrl: origin + region.path, display: origin + region.displayPath, hosts: [host],
+      list: region.list, quota: region.quota ? { ...region.quota, host: origin } : null }))
+  }
+  return onHost.get(host)
+}
+// The entry and region a stored endpoint belongs to (exact hostname match, by name or by digest), or null.
 function forBase(baseUrl) {
   const host = hostOf(baseUrl)
   if (!host) return null
-  for (const entry of PROVIDERS) for (const region of entry.regions) if (region.hosts.includes(host)) return { entry, region }
+  let digest = ''
+  for (const entry of PROVIDERS) for (const region of entry.regions) {
+    if (region.hosts.includes(host)) return { entry, region }
+    if (region.digests && region.digests.includes(digest || (digest = crypto.createHash('sha256').update(host).digest('hex')))) return { entry, region: regionOn(region, host) }
+  }
   return null
 }
 // A model card's provider: by its endpoint (baseUrl, or one set in its env), never by the card's name.
 const forCard = (p) => (p && p.runner !== 'codex' ? forBase(p.baseUrl || (p.env && p.env.ANTHROPIC_BASE_URL)) : null)
 const byId = (id) => PROVIDERS.find((e) => e.id === id) || null
+// The retired entry a saved card is still taken for ('' for any other card): the console cannot tell by itself.
+const keptAs = (p) => { const hit = forCard(p); return hit && hit.entry.retired ? hit.entry.id : '' }
 const primary = (entry) => entry.regions.find((r) => !r.legacy)
 
 // The documented models of one tier (main = what a group picks; small = the card's small / sub-agent model).
@@ -374,12 +397,15 @@ function mergeFamilies(entry, ids, names, lead) {
 
 // ── consumers ──
 // What the console page needs (injected into console.html at serve time; no secrets, no list URLs).
+// A retired entry carries no preset, name or address: the page knows its cards by the `registry` the service puts
+// on them, and shows their endpoint by the entry's path pair.
 function clientView() {
   return PROVIDERS.map((e) => {
     const p = primary(e)
-    return { id: e.id, preset: e.preset, name: e.name, logo: e.logo, baseUrl: p.baseUrl,
+    return { id: e.id, ...(e.retired ? { retired: true, displayPaths: e.regions.map((r) => [r.path, r.displayPath]) } : { preset: e.preset, name: e.name }), logo: e.logo,
+      ...(e.retired ? {} : { baseUrl: p.baseUrl }),
       displays: e.regions.filter((r) => r.display).map((r) => [r.baseUrl, r.display]),
-      hosts: [...new Set(e.regions.flatMap((r) => r.hosts))], bare: !!e.bare,
+      hosts: [...new Set(e.regions.flatMap((r) => r.hosts))],
       model: e.model, small: e.small, vision: e.vision, effort: e.effort, env: { ...e.env }, recommended: !!e.recommended,
       models: choicesOf(e).map((m) => ({ id: m.id, label: m.label })) }
   })
@@ -396,4 +422,4 @@ function wizardInfo() {
   return out
 }
 
-module.exports = { PROVIDERS, forBase, forCard, byId, primary, modelsOf, displayBase, quotaFor, listUrls, normaliseModelList, modelNamesOf, probeModels, mergeLive, familyOf, choicesOf, versionOf, clientView, wizardInfo, hostOf }
+module.exports = { PROVIDERS, forBase, forCard, byId, keptAs, primary, modelsOf, displayBase, quotaFor, listUrls, normaliseModelList, modelNamesOf, probeModels, mergeLive, familyOf, choicesOf, versionOf, clientView, wizardInfo, hostOf }

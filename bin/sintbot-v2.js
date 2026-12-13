@@ -293,6 +293,17 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       writeConfig: mutate => configControl.writeConfig(mutate), consolePort: uiEnabled ? uiPort : null,
       log: message => process.stderr.write(`Robot browser · ${message}\n`) })
     : null
+  // The day's look at the sign-ins kept in it (src/botbrowsersites.js): a
+  // sign-in that is gone is told once to the conversation that asked for it.
+  const botSites = botBrowser
+    ? require('../src/botbrowsersites').createBrowserSites({ browser: botBrowser, stateDir, getConfig: () => cfg,
+      writeConfig: mutate => configControl.writeConfig(mutate),
+      chatLang: chatId => chatLang(cfg.groups?.[chatId], chatPlatform(cfg, chatId)),
+      notify: (chatId, notice) => require('../src/botbrowsersites').sendNotice({ platform: liveTransport?.platform, cfg, chatId, notice,
+        held: service?.held, lang: chatLang(cfg.groups?.[chatId], chatPlatform(cfg, chatId)),
+        log: message => process.stderr.write(`Robot browser · ${message}\n`) }),
+      log: message => process.stderr.write(`Robot browser · ${message}\n`) })
+    : null
   // The console's own address on this machine: a turn's takeover command
   // asks it for a link (SBOT_UI_URL). By the name it listens on: a console
   // on `localhost` may be listening on ::1 only.
@@ -843,7 +854,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
         lastSealFailure: () => require('../src/c2consoleseal').lastSealFailure(stateDir),
         getUnconfigured: () => service.unconfiguredChats(), firstUse,
         // The robot browser's card in Settings, and its takeover page.
-        robotBrowser: botBrowser,
+        robotBrowser: botBrowser, robotSites: botSites,
         // A takeover card in a Feishu group follows its link: claimed, ended, expired.
         ...require('../src/takeoverflip').takeoverCardHooks({ getConfig: () => cfg,
           log: message => process.stderr.write(`Console · ${message}\n`) }),
@@ -899,7 +910,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
     if (schedules?.start()) process.stderr.write('SintBot scheduled tasks started\n')
     // A robot browser that is on gets its job written for this release (it
     // starts on the first tool call, not now); never waited on.
-    void botBrowser?.ensure()
+    void botBrowser?.ensure().then(() => botSites?.start())
     // Groups hear about a version change once, as a notice card. A console
     // upgrade to this version that cannot connect every group is rolled back
     // by the switch process, so that start announces nothing and leaves the

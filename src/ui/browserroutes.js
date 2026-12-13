@@ -19,10 +19,14 @@
 
 const IDLE_CLOSE_MS = 30_000 // 没人看也没人输入 30 秒才关 CDP 会话:切标签页 / 断线重连都在这窗口内,免得反复建连
 const MAX_EVENTS = 200 // 一次输入请求最多 200 个事件:接管页 33ms 合并一次移动,正常一批只有几条;更多的是失控重放
+// Works on any session, the injected one too.
+const { connectWithin, CONNECT_WAIT_MS } = require('../cdp')
 
 // browserUrl: the robot browser's address while it is on, or null (the release;
 // src/botbrowser.js). Without it, the configured or the default address.
-function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('../cdp'), takeover, sendJSON, body, publicBase = () => '', lanBase = () => '', localBase = () => '', secureFor = () => false, browserUrl = null } = {}) {
+// connectMs: how long a page's connection may take before it counts as a
+// browser that cannot be reached.
+function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('../cdp'), takeover, sendJSON, body, publicBase = () => '', lanBase = () => '', localBase = () => '', secureFor = () => false, browserUrl = null, connectMs = CONNECT_WAIT_MS } = {}) {
   const registry = new Map() // targetId -> { session, target, refs, idle, cast: null | { subs:Set, stop, params } }
   const pendingAcquire = new Map() // targetId -> Promise(entry):两个人同时点同一标签页,只建一条会话(对抗审查 🟡2)
   const inputCount = new Map() // `${who}|${sid}|${targetId}` -> n(推流结束时随审计带走)
@@ -37,7 +41,7 @@ function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('..
   }
   const ttlMs = () => { const m = Number(cfgBrowser().takeoverMinutes); return m > 0 ? m * 60_000 : takeover.DEFAULT_TTL_MS }
   // 到页面 / 群里的错误一律说人话:连不上是最常见的一种;其余原样给一句短的,但不带协议名与端点路径(cdp.js 已按此措辞)
-  const human = (e) => { if (e && e.code === 'ROBOT_BROWSER_OFF') return '机器人浏览器没有打开(在控制台「设置」里打开)'; const m = String((e && e.message) || e || ''); if (/ECONNREFUSED|超时|ETIMEDOUT/.test(m)) return '浏览器没连上(它可能没启动)'; return m ? `浏览器出错了:${m.slice(0, 120)}` : '浏览器出错了' }
+  const human = (e) => { if (e && e.code === 'ROBOT_BROWSER_OFF') return '机器人浏览器没有打开(在控制台「设置」里打开)'; const m = String((e && e.message) || e || ''); if ((e && e.code === 'ETIMEDOUT') || /ECONNREFUSED|超时|ETIMEDOUT/.test(m)) return '浏览器没连上(它可能没启动)'; return m ? `浏览器出错了:${m.slice(0, 120)}` : '浏览器出错了' }
 
   async function acquire(id) {
     const e = registry.get(id)
@@ -48,7 +52,9 @@ function createBrowserRoutes({ readRaw, audit, log = () => {}, cdp = require('..
       const t = targets.find((x) => x.id === id)
       if (!t) throw new Error('这个标签页已经不在了')
       const session = new cdp.CdpSession(t.wsUrl)
-      await session.connect()
+      // A browser that answers its list and then never completes the
+      // connection is one that cannot be reached, not a page that waits.
+      await connectWithin(session, connectMs)
       const entry = { session, refs: 1, idle: null, target: t, cast: null }
       registry.set(id, entry)
       session.onClose(() => { if (registry.get(id) === entry) registry.delete(id); if (entry.cast) for (const s of entry.cast.subs) { try { s.end() } catch {} } })

@@ -142,10 +142,13 @@ function releaseClosing(file) {
 // starts nothing. { ok: true, url, version } or { ok: false, reason }: 'off'
 // (no handle: the browser is not on), 'foreign' (something else holds its
 // port), 'start' (it did not answer in time).
-async function wake(handleFile, { exec = run, probe = versionAt, wait = pause, now = Date.now } = {}) {
+// `use: false` (the service's own short work, in the process that closes
+// it): the time of the last use is left alone, so a use written meanwhile is
+// always someone else's.
+async function wake(handleFile, { exec = run, probe = versionAt, wait = pause, now = Date.now, use = true } = {}) {
   const h = readHandle(handleFile)
   if (!h) return { ok: false, reason: 'off' }
-  touch(h.use, now())
+  if (use) touch(h.use, now())
   const closeDone = async () => { for (let waited = 0; closingHeld(h.closing, now) && waited < CLOSING_WAIT_MS; waited += 250) await wait(250) }
   await closeDone()
   let seen = await whoAnswers(h, { exec, probe })
@@ -165,7 +168,7 @@ async function wake(handleFile, { exec = run, probe = versionAt, wait = pause, n
     const now2 = jobOf(h.label, h.dataDir, exec)
     if (waited > 0 && now2.loaded && now2.ours && !now2.pid) { try { exec('launchctl', ['kickstart', `gui/${uid()}/${h.label}`]) } catch {} }
     seen = await whoAnswers(h, { exec, probe })
-    if (seen.who === 'ours') { touch(h.use, now()); return { ok: true, url: urlOf(h.port), version: seen.version } }
+    if (seen.who === 'ours') { if (use) touch(h.use, now()); return { ok: true, url: urlOf(h.port), version: seen.version } }
     if (waited >= h.waitMs) return { ok: false, reason: seen.who === 'foreign' ? 'foreign' : 'start' }
     await wait(300)
   }

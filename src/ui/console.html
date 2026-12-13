@@ -1983,8 +1983,15 @@ function healthText(h){return h.fails?`${h.fails} 失败 · ${h.warns} 警告`:h
 let healthUserOpen=false; try{healthUserOpen=localStorage.getItem('sbot-health-open')==='1';}catch(e){}
 function healthAbnormal(h){return !!(h&&(h.fails||h.warns));}
 function healthFoldOpen(h){return healthAbnormal(h)||healthUserOpen;}
+/* 健康行的说明:带 code 的行(机器人浏览器,核心给代码和站点名)在这里换成字,其余行用服务端给的句子 */
+const HEALTH_CODE={ready:'运行中',asleep:'休眠中，用到时自动启动',busy:'正在准备','no-chrome':'没有找到 Google Chrome',tool:'浏览器工具没有装上',
+  port:'能用的端口都被占用了',start:'没有启动起来',foreign:'端口被别的程序占着','data-dir':'数据目录不在你的用户目录里',failed:'没有打开',down:'没有响应'};
+function healthDetail(r){
+  if(!r||!r.code)return (r&&r.detail)||'';
+  if(r.code==='signed-out'){const n=r.names||[];return `${n.length} 个站点的登录掉了：${n.slice(0,3).join('、')}${n.length>3?' 等':''}`;}
+  return HEALTH_CODE[r.code]||r.code;}
 function healthSumHtml(h){const conn=new Set(Object.values(CONN_LABEL)),rows=((h&&h.rows)||[]);   // 连接行排最前:会变的是它们,放不下被省略的应当是版本号
-  return rows.filter(r=>conn.has(r.label)).concat(rows.filter(r=>!conn.has(r.label))).map(r=>`<span class="hfact"><span class="k">${esc(r.label)}</span> ${esc(r.detail)}</span>`).join('');}
+  return rows.filter(r=>conn.has(r.label)).concat(rows.filter(r=>!conn.has(r.label))).map(r=>`<span class="hfact"><span class="k">${esc(r.label)}</span> ${esc(healthDetail(r))}</span>`).join('');}
 function syncHealthFold(){
   const c=$('#ovHealth'); if(!c||!c.classList.contains('hcard')||!S||!S.health)return;
   const open=healthFoldOpen(S.health);
@@ -2158,7 +2165,7 @@ function renderOverview(){
       :`<div class="chead"><div class="lbl">健康</div>
       <span class="hpill ${healthClass(h)}" id="ovHealthPill"><span class="led"></span><span id="ovHealthTxt">${healthText(h)}</span></span></div>`}
       <div class="hrows" id="ovHrows">${h.rows.map(r=>`<div class="hrow" data-hk="${esc(r.label)}"><span class="dot ${r.status}"></span>
-        <span class="k">${esc(r.label)}</span><span class="v" title="${esc(r.detail)}">${esc(r.detail)}</span></div>`).join('')}</div>
+        <span class="k">${esc(r.label)}</span><span class="v" title="${esc(healthDetail(r))}">${esc(healthDetail(r))}</span></div>`).join('')}</div>
     </div>
     ${S.runtimeCapabilities?`<div id="ovQuotaWrap">${quotaCardHtml()}</div>`:''}
     ${S.runtimeCapabilities?'':`<div class="grid" style="gap:16px">
@@ -2915,10 +2922,11 @@ const PRESETS={
   // 此前控制台只能**编辑**已有的 codex provider、建不出新的,文档教的是手改配置文件。
   'GPT via Codex (codex)':{name:'codex',runner:'codex',toolQuality:'high'},
   // vision:false = 清单里就把「纯文本模型」标好(如 GLM-5.3)—— 此前控制台建的 provider 一律漏标,浏览器截图直达模型 400 崩整轮。
-  ...Object.fromEntries(PROVIDER_REGISTRY.map(r=>[r.preset,{name:r.id,baseUrl:r.baseUrl,model:r.model,...(r.vision===false?{vision:false}:{}),env:{...r.env},registry:r.id}])),
+  ...Object.fromEntries(PROVIDER_REGISTRY.filter(r=>r.preset).map(r=>[r.preset,{name:r.id,baseUrl:r.baseUrl,model:r.model,...(r.vision===false?{vision:false}:{}),env:{...r.env},registry:r.id}])),
   '自定义':{},
 };
 // 一张卡 / 一个预设属于清单里的哪一家:只按端点主机名认,不按卡名(卡名是自己起的)。认不出 = 自定义端点。
+// 清单里不再提供的那种(没有预设、没有名字):页面认不出主机名,由服务在卡上标 registry。
 function keyRouteOf(p){
   if(!p||p.runner==='codex')return null;
   if(p.registry)return PROVIDER_REGISTRY.find(r=>r.id===p.registry)||null;
@@ -2926,10 +2934,14 @@ function keyRouteOf(p){
   return host?PROVIDER_REGISTRY.find(r=>r.hosts.includes(host))||null:null;
 }
 // 页面上显示的端点:清单里登记了显示地址的,把存的前缀换成显示地址(存的配置不变);其余原样。
-function displayBase(url){
-  url=String(url||'');const r=keyRouteOf({baseUrl:url});
+// 清单里不再提供的那种没有登记地址:主机名取卡自己存的,只把登记的那段路径换成显示的写法(p = 这张卡)。
+function displayBase(url,p){
+  url=String(url||'');const r=keyRouteOf(p||{baseUrl:url});
   const d=r&&(r.displays||[]).find(([stored])=>url.startsWith(stored));
-  return d?d[1]+url.slice(d[0].length):url;
+  if(d)return d[1]+url.slice(d[0].length);
+  let o='';try{const u=new URL(url);if(u.protocol==='https:'&&!u.port)o='https://'+u.hostname;}catch{}
+  const s=o&&r?(r.displayPaths||[]).find(([stored])=>url.startsWith(o+stored)):null;
+  return s?o+s[1]+url.slice((o+s[0]).length):url;
 }
 // 模型卡与「添加模型」预设的小 logo(#brand-sprite,20px):Codex → OpenAI,没有端点的 Claude Code 卡 → Claude 订阅,
 // 清单里的按它登记的 logo;认不出的端点(自定义、旧的火山卡)、「自定义」预设与没登记 logo 的用中性的芯片图标。
@@ -3010,12 +3022,12 @@ function renderProviders(){
     return `<div class="card pcard${p.preset?' is-preset':''}${p.hidden?' is-hidden':(!p.configured?' is-unconfig':'')}" data-prov="${esc(p.name)}">
       <div class="ph"><div class="pn">${p.preset?'':`<span class="drag" draggable="true" title="拖动排序">${IC.grip}</span>`}${modelLogo(modelLogoId(p))}${esc(p.name)}${p.runner==='codex'?'<span class="cli-tag codex" title="执行器：Codex，用 ChatGPT 订阅登录">Codex CLI</span>':'<span class="cli-tag claude" title="执行器：Claude Code">Claude Code CLI</span>'}</div>
         <div class="inline" style="gap:8px">${chip}<button class="iconbtn cfg" data-act="edit" title="配置模型" aria-label="配置模型">${IC.settings}</button></div></div>
-      ${keyRouteOf(p)?`<div class="phost mono" data-i18n-skip title="${esc(displayBase(p.baseUrl))}">${esc((()=>{try{return new URL(displayBase(p.baseUrl)).host;}catch{return displayBase(p.baseUrl);}})())}</div>`:''}
+      ${keyRouteOf(p)?`<div class="phost mono" data-i18n-skip title="${esc(displayBase(p.baseUrl,p))}">${esc((()=>{try{return new URL(displayBase(p.baseUrl,p)).host;}catch{return displayBase(p.baseUrl,p);}})())}</div>`:''}
       ${p.baseUrl&&!keyRouteOf(p)?`<div class="kv"><span class="kk">型号</span><span class="vv mono" title="${esc(p.model||'')}">${esc(p.model?(modelName(p.model)||p.model):'—')}</span></div>
       <div class="kv"><span class="kk">${p.contextWindow?.source==='official'?'模型上限':'当前窗口'}</span><span class="vv" title="${esc(providerWindowText(p,true))} · 只读，不会改变模型容量">${esc(providerWindowText(p))}</span></div>`:`<div class="kv"><span class="kk">型号与深度</span><span class="vv" title="型号与思考深度按群在「群 · 项目」里选">按群选 · ${providerGroupCount(p.name)} 个群在用</span></div>`}
       ${p.runner==='codex'?`<div class="kv"><span class="kk">窗口设置</span><span class="vv">${p.contextWindowTokens?esc(fmtContextTokens(p.contextWindowTokens)):'执行器默认'}</span></div>`:''}
       <div class="kv"><span class="kk">${p.runner==='codex'?'压缩阈值':'压缩窗口'}</span><span class="vv" title="${esc(providerCompactText(p))} · 逐模型设置 · ${p.runner==='codex'?'Codex 可能按当前窗口提前压缩':'Claude Code 会在窗口填满前压缩，实际不超过模型窗口'}">${esc(providerCompactText(p))}</span></div>
-      <div class="kv"><span class="kk">连接方式</span><span class="vv${p.runner!=='codex'&&p.baseUrl?' mono':''}" title="${esc(p.runner==='codex'?'经本机 Codex 运行，用 ChatGPT 订阅登录':(p.baseUrl?displayBase(p.baseUrl):(p.route==='own-settings'?'这台 Mac 的 Claude Code 自己配置了端点，这张卡的请求发到那里，不用 Claude 订阅登录':'用本机 Claude Code 的登录，不用填端点和 API Key')))}">${esc(p.runner==='codex'?'ChatGPT 订阅登录':(p.baseUrl?displayBase(p.baseUrl).replace('https://',''):(p.route==='own-settings'?'本机 Claude Code 的端点':'Claude 订阅登录')))}</span></div>
+      <div class="kv"><span class="kk">连接方式</span><span class="vv${p.runner!=='codex'&&p.baseUrl?' mono':''}" title="${esc(p.runner==='codex'?'经本机 Codex 运行，用 ChatGPT 订阅登录':(p.baseUrl?displayBase(p.baseUrl,p):(p.route==='own-settings'?'这台 Mac 的 Claude Code 自己配置了端点，这张卡的请求发到那里，不用 Claude 订阅登录':'用本机 Claude Code 的登录，不用填端点和 API Key')))}">${esc(p.runner==='codex'?'ChatGPT 订阅登录':(p.baseUrl?displayBase(p.baseUrl,p).replace('https://',''):(p.route==='own-settings'?'本机 Claude Code 的端点':'Claude 订阅登录')))}</span></div>
       ${p.vision===false?'<div class="kv"><span class="kk">识图</span><span class="vv" title="纯文本模型：发给它的图片（群里的图、网页截图、读取的图片文件）会换成一句占位文字，整轮不会因此报错中断">不支持 · 图片换成占位文字</span></div>':''}
       ${usage[p.name]?`<div class="kv"><span class="kk" style="flex:none">${esc(usage[p.name].label)}${usageRefreshBtn(false)}</span><span class="vv wrap" title="${esc(usage[p.name].value)}${(usage[p.name].label==='订阅额度'||usage[p.name].label==='subscription usage')?'。百分比是已用比例，括号里是距重置的时间；和这台 Mac 上直接用的 Claude Code 共用同一份订阅额度':''}">${esc(usage[p.name].value)}</span></div>`:''}
       ${(cs&&cs.usageText)?`<div class="kv"><span class="kk" style="flex:none">订阅额度${usageRefreshBtn(true)}</span><span class="vv wrap" title="百分比是已用比例，括号里是距重置的时间；和这台 Mac 上直接用的 Codex 共用同一份订阅额度，周期以官方为准">${esc(cs.usageText)}</span></div>`:''}
@@ -3136,7 +3148,7 @@ function openKeyRouteModal(name,opts){
   const env=edit?{...(p.env||{})}:{...(pr.env||{})};
   const small=env.ANTHROPIC_DEFAULT_HAIKU_MODEL||r.small||'';
   const effDef=env.CLAUDE_CODE_EFFORT_LEVEL||'';
-  const shown=displayBase(base), locked=shown!==base;
+  const shown=displayBase(base,edit?p:pr), locked=shown!==base;
   const keyPh=edit?(p.keyStatus==='set'?'已设置 · 留空保持':p.keyStatus==='env'?'env:'+esc(p.keyRef)+' · 留空保持':'粘贴 key'):'粘贴 Key（只保存在本机）';
   const presetSel=edit?'':`<div class="field"><label class="f">预设（自动填好端点、型号和调优参数）</label><select id="amPreset">${Object.keys(PRESETS).map(k=>`<option value="${esc(k)}" data-logo="${esc(modelLogoId(PRESETS[k]))}" ${presetKey===k?'selected':''}>${esc(k)}</option>`).join('')}</select></div>`;
   const envRows=Object.entries(env).filter(([k])=>!/TOKEN|KEY|SECRET/i.test(k)).map(([k,v])=>`<div><span>${esc(k)}</span>=<span>${esc(v)}</span></div>`).join('');
@@ -5422,18 +5434,42 @@ function robotBrowserBody(v){
       ${v.canOpen?`<a class="btn" id="rbOpen" href="/browser" target="_blank" rel="noopener" title="在新窗口里看它开着的页面，也可以在这里生成接管链接">${IC.ext}<span>打开浏览器</span></a>`:''}</div>
     ${why?`<div class="hint" style="color:var(--fail)">${esc(why)}</div>`:''}
     ${v.state==='no-chrome'?'<div class="hint">先在这台 Mac 上安装 Google Chrome，再打开这里。</div>':''}
-    ${v.state==='ready'?`<div class="kv"><span class="kk">本机端口</span><span class="vv mono">${esc(String(v.port))}</span></div><div class="kv"><span class="kk">版本</span><span class="vv mono">${esc(v.version)}</span></div>`:''}`;
+    ${v.state==='ready'?`<div class="kv"><span class="kk">本机端口</span><span class="vv mono">${esc(String(v.port))}</span></div><div class="kv"><span class="kk">版本</span><span class="vv mono">${esc(v.version)}</span></div>`:''}
+    ${robotSitesHtml(v)}`;
+}
+/* 登录检查:站点由群里的 AI 登记,这里只显示和取消;状态和上次检查时间来自服务端 */
+function robotSitesHtml(v){
+  if(!v.checked||!Array.isArray(v.sites))return '';
+  return `<div class="kv"><span class="kk">登录检查</span><span class="vv dim wrap">${v.sites.length?'每天早上 5 到 8 点检查一次，错过了就等当天浏览器用完关闭时再查；登录掉了会在登记它的群里提醒一次':'在群里让 AI 登记要长期保持登录的站点，之后每天早上检查一次'}</span></div>
+    ${v.sites.map(x=>`<div class="kv rb-site"><span class="kk mono" data-i18n-skip title="${esc(x.url)}">${esc(x.name)}</span>
+      <span class="vv inline" style="gap:10px"><span class="dot ${x.state==='out'?'warn':'ok'}"></span><span>${x.state==='out'?'登录掉了':'登着'}</span>${x.atMs?`<span class="dim"><span>上次检查</span> <span data-i18n-skip>${esc(fmtWhen(x.atMs))}</span></span>`:''}
+      <button class="btn" data-rbsite="${esc(x.url)}" data-rbname="${esc(x.name)}">取消检查</button></span></div>`).join('')}`;
 }
 function robotBrowserCard(){
   return `<div class="card" style="grid-column:1/-1" id="robotBrowserCard"><div class="lbl">机器人浏览器</div>
-    <div class="card-desc">给 AI 专用的浏览器：登录状态长期保留，各个群共用；AI 用浏览器时自动启动，闲置一阵自动关掉。遇到登录、验证码、扫码时，群里会收到接管卡（Slack 和本机对话里是一条链接），点开就能在手机或电脑上替它操作。</div>
-    <div class="hint" style="margin:6px 0 4px">接管链接在哪儿能打开：接了飞书、填了「公网控制台地址」（在「管理员与控制台登录」里）并打开「公网飞书登录」时，在哪都能打开；没有公网地址、只打开了「局域网访问」（在「通用设置」里）时，链接是局域网地址，只有和这台电脑连着同一个网络（比如同一个 Wi-Fi）的手机和电脑能打开；两样都没有时，群里收不到接管链接，请你在这台电脑上操作。</div>
-    <div class="hint" style="margin:0 0 12px">它和你自己的 Chrome 是同一个程序：它开着、你自己的 Chrome 没开时，点 Dock 上的 Chrome 或从别的应用打开链接，会进到它里面。它只在 AI 用浏览器时开着；急用自己的 Chrome 时，先在这里把它关掉。</div>
-    <div id="rbBody">${robotBrowserBody(RB)}</div>
-    <div class="hint" style="margin-top:10px">用这台 Mac 上的 Google Chrome 另开一份独立资料，不碰你自己的 Chrome 和里面的账号；约占 0.5 GB 内存。打开后，各群的浏览器工具都连到它，代替你自己给 Claude Code 或 Codex 装的 chrome-devtools 浏览器工具。只登录工作需要的账号。</div></div>`;
+    <div class="card-desc">给 AI 专用的 Chrome：用一份独立资料，不碰你自己的 Chrome 和账号；各群共用，登录长期保留，用时自动启动、闲置自动关闭。只登录工作需要的账号。</div>
+    <div class="hint" style="margin:6px 0 4px">遇到登录、验证码、扫码时，群里会收到接管链接，在手机或电脑上点开就能替它操作。填了「公网控制台地址」并打开「公网飞书登录」时在哪都能打开；只打开「局域网访问」时要和这台电脑在同一个网络；都没有时收不到链接，请在这台电脑上操作。</div>
+    <div class="hint" style="margin:0 0 12px">它开着、你自己的 Chrome 没开时，点 Dock 上的 Chrome 会进到它里面；急用自己的 Chrome 时先在这里关掉。</div>
+    <div id="rbBody">${robotBrowserBody(RB)}</div></div>`;
+}
+let rbTimer=null;
+/* 设置页开着时自己刷新:间隔由服务端给;页面不可见、正在开关时这一拍不取;内容没变不重画 */
+function rbSchedule(){
+  clearTimeout(rbTimer);rbTimer=null;
+  if(!$('#robotBrowserCard')||!RB||!RB.refreshMs)return;
+  rbTimer=setTimeout(async()=>{rbTimer=null;const card=$('#robotBrowserCard');if(!card)return;
+    if(!rbBusy&&!document.hidden&&card.offsetParent!==null){
+      try{const next=await api('/api/robot-browser');if(rbBusy)return;
+        if(JSON.stringify(next)!==JSON.stringify(RB)){RB=next;drawRobotBrowser();return;}}catch{}}
+    rbSchedule();},RB.refreshMs);
 }
 function drawRobotBrowser(){
   const el=$('#rbBody');if(!el)return;el.innerHTML=robotBrowserBody(RB);applyI18n&&applyI18n(el);
+  rbSchedule();
+  $$('[data-rbsite]',el).forEach(b=>b.onclick=async()=>{
+    if(!await askConfirm(`不再检查「${b.dataset.rbname}」的登录？`,{ok:'取消检查'}))return;
+    try{await api('/api/robot-browser/sites','POST',{action:'remove',url:b.dataset.rbsite});RB=await api('/api/robot-browser');drawRobotBrowser();}
+    catch(e){toast(e.message,'err');}});
   const sw=$('#rbSwitch');if(!sw)return;
   sw.onchange=async()=>{const want=sw.checked;
     if(!want&&!await askConfirm('关闭机器人浏览器？浏览器会正常退出，登录状态留在它的资料里，下次打开还在。',{ok:'关掉浏览器'})){sw.checked=true;return;}
@@ -8028,11 +8064,23 @@ const I18N_EN=[
   ["界面", "Interface"],
   ["通用设置","General"],
   ["机器人浏览器","Robot browser"],
-  ["给 AI 专用的浏览器：登录状态长期保留，各个群共用；AI 用浏览器时自动启动，闲置一阵自动关掉。遇到登录、验证码、扫码时，群里会收到接管卡（Slack 和本机对话里是一条链接），点开就能在手机或电脑上替它操作。","A browser for the AI only: sign-ins kept, shared by every conversation; it starts when the AI uses it and closes after a while unused. When a page needs a sign-in, a code or a QR scan, the group gets a takeover card (a link in Slack and in a local conversation) to open on a phone or computer and do that step."],
-  ["接管链接在哪儿能打开：接了飞书、填了「公网控制台地址」（在「管理员与控制台登录」里）并打开「公网飞书登录」时，在哪都能打开；没有公网地址、只打开了「局域网访问」（在「通用设置」里）时，链接是局域网地址，只有和这台电脑连着同一个网络（比如同一个 Wi-Fi）的手机和电脑能打开；两样都没有时，群里收不到接管链接，请你在这台电脑上操作。","Where takeover links open: with Feishu connected, a “Public console URL” (under “Administrators and console sign-in”) and Public Feishu sign-in on, anywhere; with no public URL and “LAN access” on (under General), the link is a LAN address that only phones and computers on the same network as this computer (the same Wi-Fi, say) can open; with neither, the group gets no takeover link, so do that step on this computer."],
-  ["它和你自己的 Chrome 是同一个程序：它开着、你自己的 Chrome 没开时，点 Dock 上的 Chrome 或从别的应用打开链接，会进到它里面。它只在 AI 用浏览器时开着；急用自己的 Chrome 时，先在这里把它关掉。","It is the same program as your own Chrome: while it is open and yours is not, clicking Chrome in the Dock or opening a link from another app lands in it. It is open only while the AI uses the browser; when you need your own Chrome right away, turn it off here first."],
-  ["用这台 Mac 上的 Google Chrome 另开一份独立资料，不碰你自己的 Chrome 和里面的账号；约占 0.5 GB 内存。打开后，各群的浏览器工具都连到它，代替你自己给 Claude Code 或 Codex 装的 chrome-devtools 浏览器工具。只登录工作需要的账号。","It runs this Mac's Google Chrome with a profile of its own and never touches your own Chrome or its accounts; it takes about 0.5 GB of memory. Once on, every conversation's browser tool reaches it, in place of a chrome-devtools browser tool you added to Claude Code or Codex yourself. Sign in only to accounts the work needs."],
+  ["给 AI 专用的 Chrome：用一份独立资料，不碰你自己的 Chrome 和账号；各群共用，登录长期保留，用时自动启动、闲置自动关闭。只登录工作需要的账号。","A Chrome for the AI only: it uses a profile of its own and never touches your own Chrome or its accounts. Every conversation shares it, sign-ins are kept, and it starts when needed and closes when idle. Sign in only to accounts the work needs."],
+  ["遇到登录、验证码、扫码时，群里会收到接管链接，在手机或电脑上点开就能替它操作。填了「公网控制台地址」并打开「公网飞书登录」时在哪都能打开；只打开「局域网访问」时要和这台电脑在同一个网络；都没有时收不到链接，请在这台电脑上操作。","When a page needs a sign-in, a code or a QR scan, the group gets a takeover link to open on a phone or computer and do that step. With a “Public console URL” and Public Feishu sign-in on, it opens anywhere; with only “LAN access” on, the device must be on the same network as this computer; with neither, no link is sent, so do that step on this computer."],
+  ["它开着、你自己的 Chrome 没开时，点 Dock 上的 Chrome 会进到它里面；急用自己的 Chrome 时先在这里关掉。","While it is open and your own Chrome is not, clicking Chrome in the Dock lands in it; when you need your own Chrome right away, turn it off here first."],
   ["打开机器人浏览器","Robot browser on"],
+  ["登录检查","Sign-in check"],
+  ["每天早上 5 到 8 点检查一次，错过了就等当天浏览器用完关闭时再查；登录掉了会在登记它的群里提醒一次","Checked once a day, between 5 and 8 in the morning; if that is missed, when the browser closes after a use that day. A lost sign-in is told once in the conversation that added it"],
+  ["在群里让 AI 登记要长期保持登录的站点，之后每天早上检查一次","Ask the AI in a conversation to add the sites that must stay signed in; they are then checked once a day, in the morning"],
+  ["登着","Signed in"],
+  ["登录掉了","Signed out"],
+  ["上次检查","Last checked"],
+  ["取消检查","Stop checking"],
+  ["休眠中，用到时自动启动","Asleep; it starts when used"],
+  ["浏览器工具没有装上","The browser tool is not installed"],
+  ["能用的端口都被占用了","Every port it can use is taken"],
+  ["没有启动起来","It did not start"],
+  ["端口被别的程序占着","Another program holds its port"],
+  ["数据目录不在你的用户目录里","The data folder is outside your home folder"],
   ["已关闭","Off"],
   ["没有找到 Google Chrome","Google Chrome not found"],
   ["正在准备","Getting ready"],
@@ -8430,6 +8478,8 @@ const I18N_EN_RX=[
   [/^(\d+) 个还在跑$/,"$1 still running"],
   [/^1 项健康检查没通过$/,"1 health check failing"],
   [/^(\d+) 项健康检查没通过$/,"$1 health checks failing"],
+  [/^(\d+) 个站点的登录掉了：(.+?)( 等)?$/,(m,n,w,more)=>n+(n==='1'?' sign-in lost: ':' sign-ins lost: ')+w.split('、').join(', ')+(more?' and more':'')],
+  [/^不再检查「(.+)」的登录？$/,'Stop checking the sign-in at "$1"?'],
   [/^(\d+) 个能用$/,"$1 usable"],
   [/^(\d+) 个能用（含 Codex）$/,"$1 usable (Codex included)"],
   [/^(\d+) 个已绑定$/,"$1 bound"],

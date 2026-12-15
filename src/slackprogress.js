@@ -152,10 +152,13 @@ function unsupportedType(error) {
  *   lang          'zh' | 'en': the words of a frame with nothing to show
  *   remember      (ts) => void: marks the message as the bot's own (loop guard)
  *   deleteMessage (channel, ts) => Promise<boolean>
+ *   ledger        { opened(channel, ts), closed(channel, ts) } or null: the
+ *                 messages still open, so a start after a force-kill can
+ *                 take down what it left (src/slackprogressledger.js)
  *   state         shared state (tests); defaults to the process's
  */
 function openSlackProgress({ call, channel, threadTs = null, lang = 'en', log = () => {}, remember = () => {},
-  deleteMessage = null, state = processState, now = Date.now, defer = setImmediate, initial = null, retryMs = FINAL_RETRY_MS } = {}) {
+  deleteMessage = null, ledger = null, state = processState, now = Date.now, defer = setImmediate, initial = null, retryMs = FINAL_RETRY_MS } = {}) {
   if (typeof call !== 'function' || typeof channel !== 'string' || !channel) return null
   let ts = null
   let seq = 0
@@ -179,7 +182,11 @@ function openSlackProgress({ call, channel, threadTs = null, lang = 'en', log = 
     try {
       const response = await call(first ? 'chat.postMessage' : 'chat.update', body, { retries: 0, retry429: final ? 1 : 0 })
       if (first) {
-        if (response && typeof response.ts === 'string' && response.ts) { ts = response.ts; try { remember(ts) } catch {} }
+        if (response && typeof response.ts === 'string' && response.ts) {
+          ts = response.ts
+          try { remember(ts) } catch {}
+          try { ledger?.opened(channel, ts) } catch {}
+        }
         // Accepted without an id: nothing to update or delete later.
         else { dead = true; once('Slack progress message: posted without an id; not updated further') }
       }
@@ -250,18 +257,23 @@ function openSlackProgress({ call, channel, threadTs = null, lang = 'en', log = 
       closed = true
       pending = null
       const end = OUTCOMES.has(outcome) ? outcome : 'done'
+      // Crossed out of the ledger once it is gone or shows how the turn
+      // ended; one that could not be closed stays for the next start.
+      const forget = () => { try { if (ts) ledger?.closed(channel, ts) } catch {} }
       finished = (async () => {
         try { await running } catch {}
-        if (!ts || dead) return
+        if (!ts) return
+        if (dead) { forget(); return }
         const last = DELETED.has(end) ? null : normalizeFrame(frame, { lang, closing: true })
         if (!last || isEmpty(last)) {
           try {
-            if (deleteMessage) await deleteMessage(channel, ts)
-            else { try { remember(ts) } catch {} await call('chat.delete', { channel, ts }, { retries: 1 }) }
+            if (deleteMessage) { if (await deleteMessage(channel, ts) !== false) forget() }
+            else { try { remember(ts) } catch {} await call('chat.delete', { channel, ts }, { retries: 1 }); forget() }
           } catch (error) { once(`Slack progress message not deleted (${(error && error.code) || error})`) }
           return
         }
-        await send(last, { final: true })
+        try { ledger?.finishing(channel, ts) } catch {}
+        if (await send(last, { final: true })) forget()
       })().catch(() => {})
       return finished
     },

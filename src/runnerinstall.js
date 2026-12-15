@@ -196,18 +196,23 @@ function createRunnerInstaller({ env = process.env, home, run = runNpm, probe = 
 // custom executable, and SINTBOT_SETUP_NO_INSTALL=1 are left to the caller's error.
 function createRunnerHeal({ assert, present, installer, env = process.env, log = () => {}, checkOnly = false }) {
   const tried = new Set()
+  // Executors a check found missing and let through: every conversation that
+  // uses one passes the same way, as the start installs it once for them all.
+  const deferred = new Set()
   let own = null
   return async function ensureRunnable(provider, cfg) {
     try { return assert(provider, cfg) } catch (error) {
       const name = provider?.runner
       const bin = name === 'codex' ? provider.bin : cfg?.agent?.bin
-      if (!NAMES.includes(name) || (bin && bin !== name) || env.SINTBOT_SETUP_NO_INSTALL === '1' || tried.has(name)) throw error
+      if (!NAMES.includes(name) || (bin && bin !== name) || env.SINTBOT_SETUP_NO_INSTALL === '1') throw error
+      if (deferred.has(name)) return null
+      if (tried.has(name)) throw error
       tried.add(name)
       if (present(name)) throw error
       // A check before an upgrade installs nothing, and does not refuse the new
       // version for what its start puts right: refusing would bring back the old
       // version, which cannot start without the executor either.
-      if (checkOnly) { log(`${name} is missing; the service installs it when it starts`); return null }
+      if (checkOnly) { deferred.add(name); log(`${name} is missing; the service installs it when it starts`); return null }
       log(`${name} is missing; installing it before the service starts`)
       own ||= installer()
       own.ensure([name])

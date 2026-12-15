@@ -10,6 +10,30 @@ const DEFAULT_TIMEOUT_MS = 15 * 60_000 // a script that hangs is ended after thi
 const MAX_OUTPUT = 64 * 1024 // per stream; only the end is kept: the failure detail and a handed-over run read the last lines
 // In place of a line longer than all that is kept: what is left of it starts part-way through.
 const OVERLONG_LINE = '[one line of output over 64 KiB, left out]'
+// The redaction knows a private key by both its lines: one whose opening line
+// was pushed out of the kept end would go out as it is. So each stream keeps
+// track of whether the place it was cut lies inside a key, and when it does,
+// what is left of that key (up to its closing line, or all of what is kept
+// when none follows) is replaced with the same mark the redaction leaves.
+const KEY_LINE = /-----(BEGIN|END) [A-Z ]*PRIVATE KEY-----/g
+const KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/
+const KEY_LEFT_OUT = '‹redacted:private-key›'
+const KEY_LINE_MAX = 200 // a key line that starts before a cut is read whole up to this length
+// Whether position `at` of `text` is inside a key, given whether its start
+// was. A key line that starts before `at` counts even when `at` cuts it: what
+// is left of a cut line is dropped, so the key goes on without its opening
+// line, or what follows a cut closing line is outside the key.
+function insideKeyAt(text, at, inside) {
+  KEY_LINE.lastIndex = 0
+  const head = text.slice(0, at + KEY_LINE_MAX)
+  let m
+  while ((m = KEY_LINE.exec(head)) && m.index < at) inside = m[1] === 'BEGIN'
+  return inside
+}
+function dropKeyRest(s) {
+  const end = KEY_END.exec(s)
+  return KEY_LEFT_OUT + (end ? s.slice(end.index + end[0].length) : '')
+}
 const STDIO_GRACE_MS = 1500 // after exit, how long the pipes may stay open (a background process it started still holds stdout)
 const KILL_GRACE_MS = 2000 // after the timeout kill, how long to wait for close before settling anyway
 
@@ -31,10 +55,26 @@ function runScriptTask({ command, cwd, env, timeoutMs = DEFAULT_TIMEOUT_MS, spaw
     let stdout = '', stderr = '', settled = false, timedOut = false, timer = null, graceTimer = null, exited = null
     // A rolling tail: output past the limit pushes the oldest out, so the end is what remains.
     const cut = { stdout: false, stderr: false }
-    const cap = (s, add, which) => { const all = s + add; if (all.length <= MAX_OUTPUT) return all; cut[which] = true; return all.slice(-MAX_OUTPUT) }
+    // Whether the start of what a stream keeps lies inside a private key.
+    const inKey = { stdout: false, stderr: false }
+    const cap = (s, add, which) => {
+      const all = s + add
+      if (all.length <= MAX_OUTPUT) return all
+      cut[which] = true
+      const at = all.length - MAX_OUTPUT
+      inKey[which] = insideKeyAt(all, at, inKey[which])
+      return all.slice(at)
+    }
     // A stream that was cut starts part-way through a line: that part is
-    // dropped, as half a secret would not be recognised to be redacted.
-    const whole = (s, which) => { if (!cut[which]) return s; const i = s.indexOf('\n'); return i < 0 ? OVERLONG_LINE : s.slice(i + 1) }
+    // dropped, as half a secret would not be recognised to be redacted; so is
+    // the rest of a private key the cut landed in.
+    const whole = (s, which) => {
+      if (!cut[which]) return s
+      const i = s.indexOf('\n')
+      if (i < 0) return OVERLONG_LINE
+      const rest = s.slice(i + 1)
+      return insideKeyAt(s, i + 1, inKey[which]) ? dropKeyRest(rest) : rest
+    }
     let child
     const destroyStreams = () => { try { child && child.stdout && child.stdout.destroy() } catch {} ; try { child && child.stderr && child.stderr.destroy() } catch {} }
     const finish = (r) => {

@@ -519,6 +519,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
           commands: SLACK_COMMANDS, commandAlias: config.slack.commandAlias || '!',
           umbrellaCommand: config.slack.umbrellaCommand || '/sint', ws: config.slack.ws || {},
           durable: true, inboxDir: path.join(stateDir, 'slack-inbox'), presence: config.slack.presence !== false,
+          progressFile: path.join(stateDir, require('../src/slackprogressledger').FILE),
           languageOf: chatId => chatLang(cfg.groups?.[chatId], 'slack'), homeLanguage: () => slackHomeLanguage(cfg.groups),
           log: message => process.stderr.write(`Slack · ${message}\n`) })
         if (platformsConfigured(cfg).slack) adapters.slack = slackAdapter(cfg)
@@ -934,6 +935,9 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       pendingOf: chatId => journals.get(chatId)?.snapshot().receipts.pending || [],
       languageOf: chatId => chatLang(cfg.groups?.[chatId], 'slack'),
       log: message => process.stderr.write(`Slack · ${message}\n`) }).catch(() => {})
+    // Slack: progress messages a force-killed process left saying the turn
+    // still runs are taken down (as a stopped turn's are); display only.
+    void liveTransport?.platform.get('slack')?.clearLeftoverProgress?.().catch(() => {})
     // A console upgrade that switched to this version is done once every
     // group is connected; then the daily version check starts.
     if (!started.held?.length) updater?.confirmStarted()

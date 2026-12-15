@@ -125,6 +125,38 @@ function describeTool(name, input = {}, lang = 'zh') {
 const TMP_PATH_RE = /^(?:\/private)?\/tmp\/|^\/var\/folders\/|^\$TMPDIR|^%TEMP%|\\Temp\\/i
 const unquote = (s) => String(s || '').trim().replace(/^(["'])(.*)\1$/, '$2')
 const SH_ARG = '("[^"]+"|\'[^\']+\'|[^\\s;|&<>]+)'
+// Codex reports a command as one string with its shell around it:
+// `/bin/zsh -lc "… send-file a.txt"`. Read as it is, the wrapper's closing
+// quote would end up in the last name (`a.txt"`), so the script inside is
+// read instead: the one shell word after `-c`, with its quoting undone.
+// Anything else, or a wrapper followed by more words, is kept as it came.
+const SHELL_WRAP_RE = /^\s*(?:\S*\/)?(?:ba|z|da|k)?sh\s+-[a-z]*c\s+/
+function shellScript(cmd) {
+  const m = SHELL_WRAP_RE.exec(cmd)
+  if (!m) return cmd
+  const rest = cmd.slice(m[0].length)
+  let out = '', i = 0
+  while (i < rest.length && !/\s/.test(rest[i])) {
+    const c = rest[i]
+    if (c === "'") {
+      const j = rest.indexOf("'", i + 1)
+      if (j < 0) return cmd
+      out += rest.slice(i + 1, j); i = j + 1
+    } else if (c === '"') {
+      i += 1
+      for (;;) {
+        if (i >= rest.length) return cmd
+        const d = rest[i]
+        if (d === '"') { i += 1; break }
+        if (d === '\\' && i + 1 < rest.length && '$`"\\\n'.includes(rest[i + 1])) { out += rest[i + 1]; i += 2 } else { out += d; i += 1 }
+      }
+    } else if (c === '\\') {
+      if (i + 1 >= rest.length) return cmd
+      out += rest[i + 1]; i += 2
+    } else { out += c; i += 1 }
+  }
+  return rest.slice(i).trim() ? cmd : out
+}
 // 给人看的字按会话语言取(lang = 'en' 是英文会话);判据只有一套。
 const MILESTONE_WORDS = {
   zh: { wrote: '写了', edited: '改了', sentFile: '已发文件', sentFileChat: '已发文件到群', sentImage: '已发图片', sentImageChat: '已发图片到群',
@@ -147,7 +179,7 @@ function autoMilestone(name, input = {}, lang = 'zh') {
     case 'Bash': break
     default: return null
   }
-  const cmd = String(inp.command || '')
+  const cmd = shellScript(String(inp.command || ''))
   const grab = (re) => { const m = re.exec(cmd); return m ? m[1] : '' }
   let a
   // 平台基础技能的命令名不写死(sbot feishu / sbot wecom …):里程碑只认动作名

@@ -19,6 +19,7 @@ const { prepareC2RunnerInput, prepareC2CompactionInput } = require('./c2runnerin
 const { runsOnSignIn, runsOnServiceKey } = require('../agent/runner')
 const { continueC2Successor } = require('./c2successorbridge')
 const { rejectC2Input } = require('./c2inputrejection')
+const { isResumeCommand } = require('../c2heldresume')
 const progress = require('./turnprogress')
 const { createPlainProgress } = require('./plainprogress')
 const { groupBrain } = require('./brain')
@@ -201,6 +202,7 @@ const T = {
   noActiveTask: '没有正在运行的任务',
   unsupportedCommand: '这个命令暂不支持。只放弃手头这件发 /skip，连排队的一起取消发 /stop；其他需求直接用文字说明。',
   unsupportedCommandWithModel: '这个命令暂不支持，发 /help 查看可用命令；其他需求直接用文字说明。',
+  resumeNotHeld: (w = GROUP_WORDS) => `${w.here}没有挂起，不用恢复，直接发消息就行。`,
   // Plain text: 【】 sections and "· " items, each read in one glance, no
   // alignment. Commands go by urgency; the three cancel commands rise in what
   // they discard and describe the queue and the conversation in the same words.
@@ -403,6 +405,7 @@ const T_EN = {
   noActiveTask: 'No task is running',
   unsupportedCommand: 'This command is not supported yet. Send /skip to drop only the current task, or /stop to cancel it together with everything queued. For anything else, just say it in plain words.',
   unsupportedCommandWithModel: 'This command is not supported yet. Send /help to see the available commands. For anything else, just say it in plain words.',
+  resumeNotHeld: (w = GROUP_WORDS_EN) => `${upperFirst(w.here)} is not on hold, so there is nothing to resume. Just send your message.`,
   help: ({ project, model, steer, readOnly, threads = false, mention = false, w = GROUP_WORDS_EN }) => ['What this is',
     `· ${upperFirst(w.here)} is bound to project "${project}", model ${model}`,
     mention ? (readOnly ? `· In ${w.here}, @mention it with your question: it reads the code and answers in that message's thread, and it remembers the conversation so far`
@@ -1707,6 +1710,14 @@ async _runDurableV2Message(msg, platform, arrival) {
     const command = /^(\/[a-z]+)(?:\s+([\s\S]*))?$/.exec(msg.text.trim())
     if (command && this.durableV2SwitchProvider && DURABLE_V2_COMMANDS.has(command[1])) {
       throw await this._durableV2Command(msg, command[1], (command[2] || '').trim(), platform)
+    }
+    // The resume command reaches the engine only when the conversation is not
+    // held (the service answers it first for a held one): nothing to resume.
+    // A paused group keeps the reply every command gets there.
+    const served = isResumeCommand(msg.text) ? this._resolveGroup(msg.chatId) : null
+    if (served && !served.paused) {
+      throw rejectC2Input('C2 v2 ordinary Feishu message is unsupported or closed',
+        { reason: 'resume-not-held', notice: T.resumeNotHeld(wordsOf(platform, msg.chatId, chatLang(served))) })
     }
     if (msg.text.trim().startsWith('/')) {
       throw rejectC2Input('C2 v2 ordinary Feishu message is unsupported or closed',

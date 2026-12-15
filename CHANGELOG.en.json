@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.5.18",
+    "date": "2026-12-15",
+    "name": "A few fixes",
+    "items": [
+      {
+        "t": "A progress message left by a forced stop is taken down",
+        "d": "When the service was ended by force during a task in Slack (the process killed, the computer losing power), its progress message stayed at the last step. The service now deletes it the next time it starts, as it does after a normal stop."
+      },
+      {
+        "t": "Codex step lines for sent files",
+        "d": "When Codex sent a file or an image, the step line in the progress showed a stray quote after the file name. It is gone, in Feishu and in Slack."
+      },
+      {
+        "t": "/resume when nothing is on hold",
+        "d": "Sending /resume (!resume in Slack) when the conversation was not on hold answered \"This command is not supported yet\". It now says the conversation is not on hold, so you can just send your message."
+      },
+      {
+        "t": "Scheduled script output no longer lets part of a private key through",
+        "d": "Only the end of a scheduled script output over 64 KiB is kept. When the opening line of a private key fell just before that end, the rest of the key was not recognised and could appear in the failure notice and in what the AI was given to look into. Such a partial key is now hidden as a whole."
+      },
+      {
+        "t": "The check before an upgrade no longer rolls it back over one missing executor",
+        "d": "When two or more conversations used the same executor (Claude Code or Codex) that had gone missing, the check before an upgrade let the first through and refused the second, so the upgrade went back to the old version. Both now pass, and the new version installs the executor once when it starts."
+      }
+    ]
+  },
+  {
     "version": "1.5.17",
     "date": "2026-12-13",
     "name": "Sign-in checks for the robot browser",

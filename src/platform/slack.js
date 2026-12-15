@@ -33,6 +33,7 @@ const { getProxyFetch, getProxyAgent, proxyWarning } = require('../core/proxy') 
 const { chatLang, pick } = require('../chatlang') // the language of the bot's own words, per conversation
 const { sharedConnectionStep } = require('../agent/privatecore') // whether another machine shares this app
 const { openSlackProgress } = require('../slackprogress') // durable route: the progress message of a running turn
+const { createProgressLedger, clearLeftoverProgress } = require('../slackprogressledger')
 const { fetchThreadContext } = require('../slackthread') // durable route: what a thread said since the bot last replied
 
 // 适配器默认的出网实现。⚠ **必须现取、不能在模块加载时定形** —— `applyProxyEnv` 是在
@@ -903,6 +904,9 @@ function createSlackPlatform({
   // answer is one plain message through replyOnce, and there is no streaming
   // card. The default (false) keeps the earlier engine's shapes.
   durable = false, inboxDir = '', maxFileBytes = 30 * 1024 * 1024,
+  // The progress messages still open, kept in this file so a start after a
+  // force-kill can take down what the killed process left (src/slackprogressledger.js).
+  progressFile = '',
   WebSocketImpl = null, // tests script the socket; production uses `ws`
   presence = true,      // durable route: the native "Working…" status in channel threads (no reactions on anyone's message)
   // The socket's agent when the caller chose the route itself (onboarding checks through the proxy
@@ -922,6 +926,7 @@ function createSlackPlatform({
   const dedupe = createDedupe()
   const ownTs = new Set()      // 自己发过/删过的 ts —— 回环与"自杀式撤回"防护(SLACK.md「收消息」)
   const nameCache = new Map()  // userId -> 名字 | null
+  const progressLedger = progressFile ? createProgressLedger(progressFile) : null
   let selfId = botUserId
   let sock = null              // 当前生效的连接
   let standby = null           // 无缝切换期间的新连接(disconnect:warning / 主动刷新)
@@ -1943,8 +1948,11 @@ function createSlackPlatform({
     }
     return openSlackProgress({ call, channel, threadTs: replyInThread ? thread : null,
       lang: lang === 'zh' || lang === 'en' ? lang : langOf(channel), log, remember, deleteMessage: deleteOwnMessage,
-      initial: Object.keys(first).length ? first : null })
+      ledger: progressLedger, initial: Object.keys(first).length ? first : null })
   }
+  // At start: the progress messages an earlier process left open (it was
+  // force-killed mid-turn) are deleted, once each.
+  adapter.clearLeftoverProgress = () => clearLeftoverProgress({ ledger: progressLedger, deleteMessage: deleteOwnMessage, log })
   // The channels the bot is in, as bindable conversations (the console's
   // "bind another project" list). Direct messages are bound by their first
   // message during setup and are not listed.

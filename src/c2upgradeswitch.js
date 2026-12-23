@@ -16,8 +16,27 @@ const { execFileSync, spawnSync } = require('node:child_process')
 const { isDeepStrictEqual } = require('node:util')
 const { atomicWriteJSON } = require('./core/store')
 const { journalHashes, readPlist } = require('./c2updater')
+const { HEAL_LOG } = require('./runnerinstall')
+// Loaded with the switch: it runs from the previous version's folder, which may be gone by the time it ends.
+const { parkedJobFiles } = require('./macservice')
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+// Whether the service log since the start shows an executor install still
+// going: its last install line is one that begins an install.
+function installing(text) {
+  const last = re => { let at = -1; for (const m of text.matchAll(new RegExp(re.source, 'g'))) at = m.index; return at }
+  return last(HEAL_LOG.begins) > last(HEAL_LOG.ends)
+}
+
+// Whether every executor the log shows an install for ended installed, each by
+// its last install: one that failed stays failed when the other one installs
+// after it; one installed on a later try counts as installed.
+function installsOk(text) {
+  const last = new Map()
+  for (const m of text.matchAll(new RegExp(HEAL_LOG.ends.source, 'g'))) last.set(m[0].split(' ')[0], m[0])
+  return last.size > 0 && [...last.values()].every(line => /^(?:claude|codex) installed: $/.test(line))
+}
 
 function readLogSince(file, offset) {
   try {
@@ -78,6 +97,8 @@ function defaultSystem(platform = process.platform) {
     },
     alive: pid => { try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' } },
     readPlist: file => readPlist(file),
+    // Where a stop (the terminal's or the desktop app's) sets the job file aside.
+    parkedPlists: label => Object.values(parkedJobFiles(os.homedir(), label)).filter(Boolean),
     writePlist: (file, value) => {
       const json = `${file}.upgrade.json`, tmp = `${file}.upgrade.tmp`
       fs.writeFileSync(json, JSON.stringify(value), { mode: 0o600 })
@@ -115,8 +136,14 @@ function defaultSystem(platform = process.platform) {
   }
 }
 
+// installTimeoutMs: an executor a started version installs again (it went
+// missing; src/runnerinstall.js) is a phase of its own, outside the wait for the
+// groups, which starts again when the install ends. Its own limit covers both
+// executors one after the other, each within npm's 15 minutes, and choosing
+// the registry first.
 async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJournals = journalHashes,
-  now = Date.now, wait = sleep, stopTimeoutMs = 60_000, connectTimeoutMs = 90_000, pollMs = 500 } = {}) {
+  now = Date.now, wait = sleep, stopTimeoutMs = 60_000, connectTimeoutMs = 90_000,
+  installTimeoutMs = 35 * 60_000, pollMs = 500 } = {}) {
   const read = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'))
   const state = read()
   const job = state.job
@@ -152,13 +179,35 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
     const pid = system.jobPid(job.label)
     return (pid === null || pid === 0) && !system.alive(job.servicePid) && lockReleased()
   }, stopTimeoutMs)
-  const connected = (offset, expectDone) => until(() => {
-    const text = system.logSince(job.logFile, offset)
+  const ready = (text, expectDone) => {
     if (/ held \(|multi-group failure|startup cleanup was not confirmed/.test(text)) return false
     if (job.expectedGroups > 0 &&
         text.includes(`SintBot Feishu ingress connected for ${job.expectedGroups} groups`)) return true
     try { return expectDone && read().job?.state === 'done' } catch { return false }
-  }, connectTimeoutMs)
+  }
+  // → true once every group is connected; false when the wait for the groups
+  // ran out; 'install' when an executor install ran out of its own time. An
+  // install's start and end are recorded as steps: the console shows them.
+  const connected = async (offset, expectDone) => {
+    let end = now() + connectTimeoutMs, installEnd = 0, inInstall = false
+    for (;;) {
+      const text = system.logSince(job.logFile, offset)
+      if (ready(text, expectDone)) return true
+      const busy = installing(text)
+      if (busy !== inInstall) {
+        inInstall = busy
+        if (busy) step('executor install')
+        else step('executor installed', installsOk(text))
+      }
+      if (busy) {
+        if (!installEnd) installEnd = now() + installTimeoutMs
+        if (now() >= installEnd) return 'install'
+        end = now() + connectTimeoutMs
+      }
+      if (now() >= end) return false
+      await wait(pollMs)
+    }
+  }
 
   fs.mkdirSync(job.backupDir, { recursive: true, mode: 0o700 })
   const original = fs.readFileSync(job.plist)
@@ -172,8 +221,27 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
   // The service definition is removed when the service is uninstalled. A
   // switch still in flight must then leave it removed: found on Windows,
   // where the rollback registered the service again after an uninstall.
+  // On macOS a stop sets the file aside instead (macservice.js): then the
+  // service was stopped, not removed, and starting it again runs the entry that
+  // file names. A file there naming neither entry is not this service's; the
+  // new entry first, as only this switch can have set one aside that names it.
   const removed = () => !fs.existsSync(job.plist)
+  const setAsideRuns = () => {
+    const entries = []
+    try {
+      for (const file of typeof system.parkedPlists === 'function' ? system.parkedPlists(job.label) : []) {
+        try { if (fs.existsSync(file)) entries.push(system.readPlist(file)?.ProgramArguments?.[1]) } catch {}
+      }
+    } catch {}
+    return entries.includes(job.newEntry) ? job.to : entries.includes(job.oldEntry) ? job.from : ''
+  }
   function abandon() {
+    const runs = setAsideRuns()
+    if (runs) {
+      step('service stopped during the switch', false)
+      write({ state: 'failed', finishedAt: now() }, `后台服务在升级过程中被停止，升级已停止，没有再启动它；再启动时运行的是 v${runs}`)
+      return 'failed'
+    }
     step('service removed during the switch', false)
     write({ state: 'failed', finishedAt: now() }, '后台服务在升级过程中被移除，升级已停止，没有重新安装服务')
     return 'failed'
@@ -189,7 +257,8 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
     fs.writeFileSync(job.plist, original, { mode: 0o600 })
     const offset = system.logSize(job.logFile)
     const started = system.bootstrap(job.plist)
-    const back = started.status === 0 && await connected(offset, false)
+    const back = started.status === 0 && await connected(offset, false) === true
+    if (!back && removed()) return abandon() // stopped or uninstalled while it came back
     step('previous version started', back)
     write({ state: back ? 'rolled-back' : 'failed', finishedAt: now() }, back
       ? `没有切换到 v${job.to}：${reason}；已换回 v${job.from}`
@@ -223,13 +292,13 @@ async function runUpgradeSwitch({ stateFile, system = defaultSystem(), hashJourn
   const offset = system.logSize(job.logFile)
   const started = system.bootstrap(job.plist)
   step('start new version', started.status === 0, started.stderr)
-  if (started.status !== 0 || !await connected(offset, true)) {
-    return rollback(`新版本启动后没有在 ${Math.round(connectTimeoutMs / 1000)} 秒内连上全部群`)
-  }
+  const up = started.status === 0 ? await connected(offset, true) : false
+  if (up === 'install') return rollback(`新版本补装执行器 ${Math.round(installTimeoutMs / 60_000)} 分钟还没装好`)
+  if (up !== true) return rollback(`新版本启动后没有在 ${Math.round(connectTimeoutMs / 1000)} 秒内连上全部群`)
   const latest = read().job
   if (latest?.state !== 'done') write({ state: 'done', finishedAt: now() }, `已升级到 v${job.to}`)
   else write({})
   return 'done'
 }
 
-module.exports = { runUpgradeSwitch, defaultSystem, windowsSystem }
+module.exports = { runUpgradeSwitch, defaultSystem, windowsSystem, installing, installsOk }

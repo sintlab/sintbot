@@ -181,11 +181,11 @@ async function ensureLabels(browserUrl, labels = MARK.labels, { timeoutMs = 8000
   try {
     const v = await cdp.versionInfo(browserUrl, { timeoutMs: 2000 })
     b = new cdp.CdpSession(v.webSocketDebuggerUrl, { timeoutMs })
-    await b.connect()
+    await cdp.connectWithin(b)
     targetId = (await b.call('Target.createTarget', { url: 'chrome://bookmarks/', background: true })).targetId
     await pause(settleMs)
     p = new cdp.CdpSession(`ws://${new URL(browserUrl).host}/devtools/page/${targetId}`, { timeoutMs })
-    await p.connect()
+    await cdp.connectWithin(p)
     const ev = async expression => {
       const r = await p.call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
       if (r.exceptionDetails) throw new Error('bookmarks page script failed')
@@ -283,7 +283,9 @@ function createBotBrowser({ stateDir, home = os.homedir(), env = process.env, pl
   // This machine's console port (a number, a function giving one, or null):
   // the browser is started unable to open it.
   consolePort = null,
-  labels = ensureLabels, session = (url, opts) => new cdp.CdpSession(url, opts), now = Date.now,
+  // connectMs: how long the browser may take to accept a connection before
+  // closing it falls back to unloading its job.
+  labels = ensureLabels, session = (url, opts) => new cdp.CdpSession(url, opts), connectMs = cdp.CONNECT_WAIT_MS, now = Date.now,
   timers = { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } } = {}) {
   if (!stateDir || !path.isAbsolute(stateDir)) throw new Error('The robot browser needs an absolute data directory')
   const folder = path.join(stateDir, 'browsers')
@@ -389,7 +391,7 @@ function createBotBrowser({ stateDir, home = os.homedir(), env = process.env, pl
         const ws = new URL(v.webSocketDebuggerUrl)
         if (ws.origin === `ws://127.0.0.1:${port}` && ws.pathname.startsWith('/devtools/browser/')) {
           const c = session(ws.href, { timeoutMs: 2000 })
-          try { await c.connect(); await c.call('Browser.close').catch(() => {}) } finally { try { c.close() } catch {} }
+          try { await cdp.connectWithin(c, connectMs); await c.call('Browser.close').catch(() => {}) } finally { try { c.close() } catch {} }
           for (let waited = 0; waited < QUIT_WAIT_MS && jobNow().pid === j.pid; waited += 200) await wait(200)
         }
       } catch {}

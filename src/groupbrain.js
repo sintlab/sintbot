@@ -78,6 +78,11 @@ function pendingBrainOf(value) {
     ...(typeof source === 'string' && source ? { source: source.slice(0, 20) } : {}),
     ...(Number.isFinite(at) ? { at } : {}) }
 }
+// Which held change this is, as the console page names it for 「取消」: what was
+// stored (not the card defaults the page shows filled in) and when.
+function pendingBrainRev(held) {
+  return held ? [held.provider, held.model || '', held.effort || '', held.speed || '', held.at || 0].join('|') : ''
+}
 // Two settings are the same when they run the same backend, model, depth and speed.
 function sameBrain(a, b) {
   return !!a && !!b && a.provider === b.provider && (a.model || '') === (b.model || '') &&
@@ -165,4 +170,4 @@ function stripCardDefaults(raw) {
   return out
 }
 
-module.exports = { applyBrainChange, auditRow, fillGroupPicks, stripCardDefaults, pendingBrainOf, sameBrain }
+module.exports = { applyBrainChange, auditRow, fillGroupPicks, stripCardDefaults, pendingBrainOf, pendingBrainRev, sameBrain }

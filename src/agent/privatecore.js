@@ -180,9 +180,13 @@ function appUsageFromTotal(total) {
 // usage since each result of the turn keeps four token counts per model,
 // never the model's name or cost; the executor's own count keeps its numbers.
 const finiteOrUndefined = value => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
+// A set with an entry that is not usage (a model's entry null, say) is not
+// usage either: left out, the total would be short and look whole.
 function modelUsageFacts(modelUsage) {
   if (!modelUsage || typeof modelUsage !== 'object' || Array.isArray(modelUsage)) return undefined
-  return Object.values(modelUsage).filter(entry => entry && typeof entry === 'object').map(entry => ({
+  const entries = Object.values(modelUsage)
+  if (!entries.every(entry => entry && typeof entry === 'object' && !Array.isArray(entry))) return undefined
+  return entries.map(entry => ({
     inputTokens: finiteOrUndefined(entry.inputTokens),
     outputTokens: finiteOrUndefined(entry.outputTokens),
     cacheReadInputTokens: finiteOrUndefined(entry.cacheReadInputTokens),

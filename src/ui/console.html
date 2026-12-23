@@ -2884,7 +2884,9 @@ function rlPaint(runner,st){const box=document.querySelector(`.rl[data-rl="${run
 async function rlPoll(runner){clearTimeout(rlTimers[runner]);let st;try{st=(await api('/api/runner-login'))[runner]}catch(e){return}
   rlPaint(runner,st);
   if(st.phase==='starting'||st.phase==='waiting'){rlTimers[runner]=setTimeout(()=>rlPoll(runner),2000);return}
-  if(st.phase==='done'){toast(runner==='claude'?'Claude 账号已登录':'ChatGPT 账号已登录','ok');const v=$(runner==='claude'?'#clVerify':'#cxVerify');if(v)v.click();else renderProviders();}}
+  if(st.phase==='done'){toast(runner==='claude'?'Claude 账号已登录':'ChatGPT 账号已登录','ok');const v=$(runner==='claude'?'#clVerify':'#cxVerify');if(v)v.click();else renderProviders();
+    // 换了 Claude 账号:模型卡上的订阅额度行是页面自己存的,重取一次(服务端已按登录清掉旧数)
+    if(runner==='claude')loadUsage();}}
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-rl-start],[data-rl-code],[data-rl-cancel]');if(!t)return;e.preventDefault();
   try{if(t.dataset.rlStart){const r=t.dataset.rlStart;rlPaint(r,await api('/api/runner-login','POST',{runner:r}));rlPoll(r)}
   else if(t.dataset.rlCode){const inp=$('#rlCode');const v=inp&&inp.value.trim();if(!v)return;await api('/api/runner-login/code','POST',{runner:'claude',code:v});inp.value='';toast('代码已提交','ok')}
@@ -4028,7 +4030,7 @@ function gvPendRow(g,cancel){
   const cur=(g.brain&&g.brain.provider)||g.effectiveProvider||g.provider||'';
   const text=[p.provider!==cur?p.provider:'',p.model?modelName(p.model)||p.model:'',p.effort,p.speed==='fast'?'Fast':''].filter(Boolean).join(' · ')||p.provider;
   // 按钮记下画出来的那一条(后端和时间):面板开着时数据会刷新而面板不重画,点的是看到的那条
-  const x=cancel?`<button type="button" class="btn" data-gpendx="${esc(g.chatId)}" data-gpendp="${esc(p.provider)}" data-gpendat="${esc(p.at||0)}" title="取消待生效的更改">${IC.x}<span>取消</span></button>`:'';
+  const x=cancel?`<button type="button" class="btn" data-gpendx="${esc(g.chatId)}" data-gpendp="${esc(p.provider)}" data-gpendat="${esc(p.at||0)}" data-gpendrev="${esc(p.rev||'')}" title="取消待生效的更改">${IC.x}<span>取消</span></button>`:'';
   return `<div class="kv gpend" title="下个任务起生效"><span class="kk">待生效</span><span class="vv" data-i18n-skip title="${esc(text)}">${esc(text)}</span>${x}</div>`;
 }
 // 卡片里随实时状态变的几块,外面各包一层(display:contents),tick 时只换这几块
@@ -4347,7 +4349,7 @@ function gpBind(g,opening){
   // ② 模型
   $$('#gsheet .gprov').forEach(sel=>sel.onchange=()=>saveGroupBrain(sel.dataset.g,{provider:sel.value}));
   // 待生效那一行的「取消」:只撤下页面上这一条;它若已生效或被换掉,服务端不改、如实说
-  $$('#gsheet [data-gpendx]').forEach(b=>b.onclick=()=>saveGroupBrain(b.dataset.gpendx,{cancelPending:{provider:b.dataset.gpendp,at:Number(b.dataset.gpendat)||0}}));
+  $$('#gsheet [data-gpendx]').forEach(b=>b.onclick=()=>saveGroupBrain(b.dataset.gpendx,{cancelPending:{provider:b.dataset.gpendp,at:Number(b.dataset.gpendat)||0,...(b.dataset.gpendrev?{rev:b.dataset.gpendrev}:{})}}));
   $$('#gsheet .gmodel').forEach(sel=>sel.onchange=()=>{const box=$('.gcustom[data-g="'+sel.dataset.g+'"]');
     if(sel.value==='__custom__'){if(box){box.hidden=false;box.querySelector('input').focus();}return;}
     if(box)box.hidden=true;saveGroupBrain(sel.dataset.g,{model:sel.value});});
@@ -5263,8 +5265,8 @@ function renderSettings(){
   const updateBusy=!!(updateJob&&['queued','installing','switching','restarting','restart-needed'].includes(updateJob.state));
   const updCanInstall=!!(upd&&(updMode?upd.upgradeSupported:true));
   const updateText=!upd?'后台版本检查不可用':updateJob&&updateJob.state!=='done'||updateJob&&!upd.available&&updMode?esc(updateJob.message||updateJob.state):upd.available?`检测到新版本 v${esc(upd.latestVersion)} · 当前 v${esc(upd.currentVersion)}`:updMode==='dev'&&upd.latestVersion?`最新正式版 v${esc(upd.latestVersion)} · 当前开发版 v${esc(upd.currentVersion)}`:upd.checkedAt&&upd.latestVersion?`当前为最新版本 v${esc(upd.currentVersion)}`:upd.checkedAt?'暂时无法确认最新版本':'尚未检查新版';
-  const updHint=updMode==='managed'?'只装检测到的稳定版：等所有群空闲、记录结清后装进单独的目录，再切换后台服务；新版本 90 秒内没连上全部群会自动换回。旧版本保留以便回滚，不需要管理员权限。'
-    :updMode==='foreground'?'前台运行时不能在控制台升级：在运行 SintBot 的终端按 Ctrl-C，等它退出后重新运行安装命令 curl -fsSL https://sintbot.com/install.sh | bash，再用原来的命令启动。'
+  const updHint=updMode==='managed'?'只装检测到的稳定版：等所有群空闲、记录结清后装进单独的目录，再切换后台服务；新版本 90 秒内没连上全部群会自动换回（新版本要先补装执行器时，90 秒从补装完成算起；补装超过 35 分钟也换回）。旧版本保留以便回滚，不需要管理员权限。'
+    :updMode==='foreground'?'前台运行时不能在控制台升级：在运行 SintBot 的终端按 Ctrl-C，等它退出后重新运行安装命令 curl -fsSL https://sintbot.com/install.sh | bash。之后 SintBot 作为后台服务运行，不用再手动启动；想继续前台运行，在命令末尾加 -s -- --no-service，再用原来的命令启动。'
     :updMode==='dev'?'开发版不在控制台升级，改用部署脚本。':'只装检测到的稳定版，所有群的任务和队列清空后才安装。需要可写的全局安装目录，不需要管理员权限；后台服务会自动重启，前台运行要手动重启。';
   const updateCard=`<div class="card" style="grid-column:1/-1" id="updateCard"><div class="lbl">软件更新</div>
     <div id="updateStatus" class="card-desc upd-line">${updMode==='managed'&&updateBusy?'<span class="spin"></span>':''}<span>${updateText}</span></div>
@@ -6030,9 +6032,22 @@ const UPG_PHASES=[
   ['start','切换并启动新版本'],
   ['connect','等待全部群连上'],
 ];
+// 新版本启动时缺执行器先补装(服务日志有开始、结束两行,切换进程记成两步):有这两步才多一行
+const UPG_EXECUTOR=['executor','新版本补装执行器'];
+// 连不上超过这么久,多半是新版本在补装执行器(最长 35 分钟,见 c2upgradeswitch 的 installTimeoutMs)
+const UPG_SLOW_MS=60000;
+const UPG_SLOW_NOTE='新版本还没起来：如果它在补装 Claude Code 或 Codex，最长要 35 分钟，装好后页面会自动重连…';
 function upgIsActive(j){return !!(j&&['queued','installing','switching'].includes(j.state));}
 function upgVer(v){return String(v||'').trim().replace(/^v/i,'');}
 function upgStep(j,name){const s=((j&&j.steps)||[]).find(x=>x&&x.step===name);return s?(s.ok?'ok':'bad'):'';}
+// 新版本补装执行器:'installing' | 'installed' | 'failed' | ''(没补装)。只看换回之前的记录(换回后旧版本也可能补装);
+// 看最后记的是开始还是结束,装了一个又装下一个时算在装;结束那步 ok:false = 没装上
+function upgExecutor(j){const all=(j&&j.steps)||[], back=all.findIndex(x=>x&&x.step==='rollback');
+  const steps=back<0?all:all.slice(0,back);
+  for(let i=steps.length-1;i>=0;i--){const x=steps[i]||{};if(x.step==='executor installed')return x.ok?'installed':'failed';if(x.step==='executor install')return 'installing';}
+  return '';}
+// 升级中连不上已超过 UPG_SLOW_MS:提示新版本可能在补装执行器(换回旧版本时不说)
+function upgSlowRestart(j,offlineSince,now){return !!(offlineSince&&upgRestarting(j)&&!upgStep(j,'rollback')&&now-offlineSince>=UPG_SLOW_MS);}
 // → [{key,label,state:'done'|'active'|'fail'|'todo'}]:最后一个已到达的步骤之前全算完成,下一步是
 //   进行中(任务还在跑)或失败(任务已失败 / 已换回);换回旧版本时多一行「换回 vX」。
 function upgPhases(j){
@@ -6045,13 +6060,15 @@ function upgPhases(j){
     backup:ok('journals unchanged')&&ok('data backed up'),
     preflight:ok('new version preflight'),
     start:ok('service entry replaced')&&ok('start new version'),
+    executor:['installed','failed'].includes(upgExecutor(j)),
     connect:st==='done',
   };
-  let last=-1;UPG_PHASES.forEach(([k],i)=>{if(reached[k])last=i;});
-  if(st==='done')last=UPG_PHASES.length-1;
+  const list=upgExecutor(j)?[...UPG_PHASES.slice(0,-1),UPG_EXECUTOR,UPG_PHASES[UPG_PHASES.length-1]]:UPG_PHASES;
+  let last=-1;list.forEach(([k],i)=>{if(reached[k])last=i;});
+  if(st==='done')last=list.length-1;
   const active=upgIsActive(j), failed=st==='failed'||st==='rolled-back';
-  const out=UPG_PHASES.map(([key,label],i)=>({key,label,
-    state:i<=last?'done':i===last+1?(active?'active':failed?'fail':'todo'):'todo'}));
+  const out=list.map(([key,label],i)=>({key,label,
+    state:i<=last?(key==='executor'&&upgExecutor(j)==='failed'?'fail':'done'):i===last+1?(active?'active':failed?'fail':'todo'):'todo'}));
   if(upgStep(j,'rollback')){
     const back=upgStep(j,'previous version started');
     out.push({key:'rollback',label:`换回 v${upgVer(j.from)}`,state:back==='ok'||st==='rolled-back'?'done':back==='bad'||st==='failed'?'fail':'active'});
@@ -6173,7 +6190,7 @@ function upgOnClose(){
 function upgRender(){
   const j=upgJob(), statusBox=$('#updateStatus');
   if(statusBox&&j&&upgManaged()&&upgIsActive(j)){
-    const text=upg.offlineSince?(upgRestarting(j)?'服务正在重启，页面会自动重连…':'暂时连不上服务，正在重试…')
+    const text=upg.offlineSince?(upgRestarting(j)?(upgSlowRestart(j,upg.offlineSince,Date.now())?UPG_SLOW_NOTE:'服务正在重启，页面会自动重连…'):'暂时连不上服务，正在重试…')
       :j.state==='switching'&&upgStep(j,'start new version')==='ok'?'新版本已启动，正在等全部群连上…':(j.message||j.state);
     statusBox.innerHTML=`<span class="spin"></span><span>${esc(text)}</span>`;
   }
@@ -6184,14 +6201,14 @@ function upgRender(){
   const end=active?Date.now():(+j.finishedAt||+j.updatedAt||Date.now());
   const took=upgDur(end-(+j.createdAt||end));
   const doneN=phases.filter(p=>p.key!=='rollback'&&p.state==='done').length;
-  const pct=st==='done'?100:Math.max(4,Math.round(doneN/UPG_PHASES.length*100));
+  const pct=st==='done'?100:Math.max(4,Math.round(doneN/phases.filter(p=>p.key!=='rollback').length*100));
   const to=esc(upgVer(j.to)), from=esc(upgVer(j.from));
   // 头里一盏灯(四种状态):完成实心、进行中橙色呼吸;没完成只放「!」记号,橙环留给出错的那一步(一屏一处橙)
   const head=st==='done'?`<span class="upg-lamp ok" aria-hidden="true"></span><span>已升级到 v${to}</span>`
     :active?`<span class="upg-lamp busy" aria-hidden="true"></span><span>正在升级到 v${to}</span>`
     :`<span class="errmark" aria-hidden="true"></span><span>升级没有完成</span>`;
   let note,noteCls='';
-  if(active&&upg.offlineSince){note=st==='switching'?'服务正在重启，页面会自动重连…':'暂时连不上服务，正在重试…';noteCls='warn';}
+  if(active&&upg.offlineSince){note=st==='switching'?(upgSlowRestart(j,upg.offlineSince,Date.now())?UPG_SLOW_NOTE:'服务正在重启，页面会自动重连…'):'暂时连不上服务，正在重试…';noteCls='warn';}
   else if(st==='switching'&&upgStep(view,'start new version')==='ok'){note='新版本已启动，正在等全部群连上…';}
   else if(st==='queued'&&upg.waiting.length){note=`还在运行的群：${upg.waiting.map(g=>g.name).join('、')}`;}
   else if(st==='done'&&upg.reloadAt){note=`页面将在 ${Math.max(0,Math.ceil((upg.reloadAt-Date.now())/1000))} 秒后刷新，载入新版控制台`;}
@@ -6793,6 +6810,7 @@ const I18N_EN=[
   ["0 = 使用 Codex 默认；否则填 10万–100万。Codex 可能按当前窗口提前压缩。", "0 = Codex default; otherwise enter 100k–1M. Codex may compact earlier based on its active context."],
   ["0 = 使用 Claude Code 默认；否则填 10万–100万压缩窗口。实际压缩会在窗口满前触发。", "0 = Claude Code default; otherwise enter a 100k–1M compaction window. Compaction starts before the window fills."],
   ["默认模型须是列表中未隐藏的 Codex 或 Claude Code 模型", "The default model must be a visible Codex or Claude Code model from the list."],
+  ["这个群因未解决的故障暂停处理，要先处理完（封存）才能改它的设置", "This group is held after an unresolved fault; its settings can change only once the fault is handled (sealed)."],
   ["有群因未解决的故障暂停处理，它用的模型、后端或端点要等处理完并重启后才能改", "A group is held after an unresolved fault; the model, backend or endpoint it uses can change only after the fault is handled and the service restarts."],
   ["当前版本暂不支持此操作。", "This operation is unavailable in the current version."],
 
@@ -7626,8 +7644,8 @@ const I18N_EN=[
   ["版本检查完成","Version check complete"],
   ["暂时无法确认最新版本","The latest version could not be confirmed yet"],
   ["升级已排队，所有群空闲后开始","Upgrade queued; it starts when every group is idle"],
-  ["只装检测到的稳定版：等所有群空闲、记录结清后装进单独的目录，再切换后台服务；新版本 90 秒内没连上全部群会自动换回。旧版本保留以便回滚，不需要管理员权限。","Installs only the detected stable version: once every group is idle and every record is settled, it installs into a separate folder and switches the background service. If the new version does not connect every group within 90 seconds, it switches back. The old version is kept for rollback; no admin rights needed."],
-  ["前台运行时不能在控制台升级：在运行 SintBot 的终端按 Ctrl-C，等它退出后重新运行安装命令 curl -fsSL https://sintbot.com/install.sh | bash，再用原来的命令启动。","A foreground run cannot be upgraded from the console: press Ctrl-C in the terminal running SintBot, wait for it to exit, rerun the installer curl -fsSL https://sintbot.com/install.sh | bash, then start it with your usual command."],
+  ["只装检测到的稳定版：等所有群空闲、记录结清后装进单独的目录，再切换后台服务；新版本 90 秒内没连上全部群会自动换回（新版本要先补装执行器时，90 秒从补装完成算起；补装超过 35 分钟也换回）。旧版本保留以便回滚，不需要管理员权限。","Installs only the detected stable version: once every group is idle and every record is settled, it installs into a separate folder and switches the background service. If the new version does not connect every group within 90 seconds, it switches back (when it first installs a missing executor, the 90 seconds start once that install ends; an install over 35 minutes also switches back). The old version is kept for rollback; no admin rights needed."],
+  ["前台运行时不能在控制台升级：在运行 SintBot 的终端按 Ctrl-C，等它退出后重新运行安装命令 curl -fsSL https://sintbot.com/install.sh | bash。之后 SintBot 作为后台服务运行，不用再手动启动；想继续前台运行，在命令末尾加 -s -- --no-service，再用原来的命令启动。","A foreground run cannot be upgraded from the console: press Ctrl-C in the terminal running SintBot, wait for it to exit, then rerun the installer curl -fsSL https://sintbot.com/install.sh | bash. SintBot then runs as a background service, with nothing to start by hand; to keep it in the foreground, append -s -- --no-service and start it with your usual command."],
   ["开发版不在控制台升级，改用部署脚本。","Development builds are not upgraded from the console; use the deployment scripts."],
   ["查看进度","View progress"],
   ["查看上次升级","View last upgrade"],
@@ -7646,6 +7664,8 @@ const I18N_EN=[
   ["等待全部群连上","Wait for every group to connect"],
   ["升级没有完成","The upgrade did not complete"],
   ["服务正在重启，页面会自动重连…","The service is restarting; this page reconnects by itself…"],
+  ["新版本还没起来：如果它在补装 Claude Code 或 Codex，最长要 35 分钟，装好后页面会自动重连…","The new version is not up yet. If it is installing Claude Code or Codex, that can take up to 35 minutes; this page reconnects once it is done…"],
+  ["新版本补装执行器","The new version installs a missing executor"],
   ["暂时连不上服务，正在重试…","Cannot reach the service right now; retrying…"],
   ["新版本已启动，正在等全部群连上…","The new version has started; waiting for every group to connect…"],
   ["在后台继续","Continue in background"],
@@ -8299,15 +8319,15 @@ const I18N_EN=[
   ["这次提交缺少有效的提交编号，刷新控制台后再试","This submission has no valid ID; refresh the console and try again"],
   ["服务没在运行，不能插话","The service isn't running, so you can't interject"],
   ["插话没能送进去（服务报错，详见日志）","The message couldn't be delivered (the service reported an error; see the log)"],
-  ["该群上一个任务结果不明，已暂停处理、等待人工确认；插话未执行","This group's last task has an unknown outcome, so the group is paused until someone confirms it; nothing was sent"],
-  ["该群上一个任务出错，正在收尾；插话未执行，稍后再试","This group's last task failed and is wrapping up; nothing was sent. Try again shortly"],
-  ["正在升级，插话未执行，一分钟后再试","An upgrade is in progress; nothing was sent. Try again in a minute"],
-  ["服务正在启动或停止，或该群暂未开放；插话未执行","The service is starting or stopping, or this group isn't open yet; nothing was sent"],
+  ["该群上一个任务结果不明，已暂停处理、等待人工确认；插话未执行","This group's last task has an unknown outcome, so the group is paused until someone confirms it; the message was not run"],
+  ["该群上一个任务出错，正在收尾；插话未执行，稍后再试","This group's last task failed and is wrapping up; the message was not run. Try again shortly"],
+  ["正在升级，插话未执行，一分钟后再试","An upgrade is in progress; the message was not run. Try again in a minute"],
+  ["服务正在启动或停止，或该群暂未开放；插话未执行","The service is starting or stopping, or this group isn't open yet; the message was not run"],
   ["当前版本的插话必须把这句话发进群（勾选「插话」）；暂不支持静默插话","In this version the message itself must go to the group (turn on Interject); silent interjections aren't supported yet"],
   ["当前版本的插话必须让回复进群（勾选「回复」）；暂不支持不回复的插话","In this version the reply must go to the group (turn on Reply); interjections without a reply aren't supported yet"],
   ["插话不执行群命令；停止任务、开新对话用概览里的按钮","Interjections don't run group commands; use the buttons in Overview to stop a task or start a new conversation"],
   ["这行字发进群时该群正在停止或处理未结记录，这句没有处理；稍后原样再点一次插入，会沿用群里已有的那行","When the line reached the group, it was stopping or settling pending records, so the message wasn't handled. Click Insert again later with the same text; the line already in the group will be reused"],
-  ["该群拒收了这句（原因回复在群里那行下面）；插话未执行","The group refused this message (the reason is in a reply under that line); nothing was sent"],
+  ["该群拒收了这句（原因回复在群里那行下面）；插话未执行","The group refused this message as a task (the reason is in a reply under that line); it was not run"],
   ["这行字已发进群，但没在 5 秒内确认登记，结果以群里和「实时活动」为准；原样再点一次插入不会重复处理","The line reached the group but wasn't confirmed within 5 seconds; check the group and Live activity for the outcome. Clicking Insert again with the same text won't handle it twice"],
   ["回执等待须为不小于 0 的整数（毫秒；0 = 不发）","The acknowledgement wait must be a whole number of 0 or more (milliseconds; 0 = off)"],
   ["公网地址要写成 https://域名（可带端口），不带路径","The public URL must be https://domain (a port is fine), without a path"],
@@ -8667,7 +8687,17 @@ const I18N_EN_RX=[
   [/^用时 (\d+) 分 (\d+) 秒$/,"Took $1 min $2 s"],
   [/^还在运行的群：([\s\S]+)$/,"Groups still working: $1"],
   [/^页面将在 (\d+) 秒后刷新，载入新版控制台$/,"Reloading in $1 s to load the new console"],
-  [/^没有切换到 v([\d.]+)：([\s\S]*)；已换回 v([\d.]+)$/,"Did not switch to v$1 ($2); v$3 was restored"],
+  [/^没有切换到 v([\d.]+)：([\s\S]*)；已换回 v([\d.]+)$/,(m,to,why,from)=>`Did not switch to v${to} (${trSeg(why)??why}); v${from} was restored`],
+  [/^没有切换到 v([\d.]+)：([\s\S]*)；换回 v([\d.]+) 后服务没有连上，请手动检查$/,(m,to,why,from)=>`Did not switch to v${to} (${trSeg(why)??why}); after restoring v${from} the service did not connect. Check it by hand`],
+  // 换回的原因(c2upgradeswitch 的 rollback 理由;其余是英文的错误原文)
+  [/^旧服务没有在规定时间内停止$/,"the old service did not stop in time"],
+  [/^停止过程中群记录发生了变化$/,"a group record changed while the service stopped"],
+  [/^新版本预检没有通过$/,"the new version did not pass its preflight check"],
+  [/^新版本补装执行器 (\d+) 分钟还没装好$/,"the new version was still installing an executor after $1 minutes"],
+  [/^新版本启动后没有在 (\d+) 秒内连上全部群$/,"the new version did not connect every group within $1 seconds"],
+  [/^服务配置和发起升级时不一致，没有切换$/,"The service configuration differs from when the upgrade started; nothing was switched"],
+  [/^后台服务在升级过程中被停止，升级已停止，没有再启动它；再启动时运行的是 v([\d.]+)$/,"The background service was stopped during the upgrade. The upgrade stopped and did not start it again; when it starts, it runs v$1"],
+  [/^后台服务在升级过程中被移除，升级已停止，没有重新安装服务$/,"The background service was removed during the upgrade. The upgrade stopped and did not install the service again"],
   [/^等待群空闲超时；可在空闲后重新发起$/,"Timed out waiting for idle groups; retry when they are idle"],
   [/^封存「([\s\S]+)」？\n\n上一个任务的结果无法确认。封存会把现在的记录原样存档，那条消息不会再处理，需要的话请重发；本群用新的记录继续，其他群不受影响。$/,"Seal \u201c$1\u201d?\n\nThe outcome of the last task cannot be confirmed. Sealing archives the current record unchanged, and that message is not handled again; resend it if needed. The group continues with a fresh record, and other groups are not affected."],
   [/^有暂停的群，升级已取消；先处理暂停的群$/,"A group is paused, so the upgrade was cancelled; handle the paused group first"],

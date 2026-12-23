@@ -24,7 +24,7 @@ function run(args, options = {}) {
 
 test('installed entry reports this release and its supported commands', () => {
   const pkg = require('../package.json')
-  assert.equal(pkg.version, '1.5.18')
+  assert.equal(pkg.version, '1.5.19')
   assert.equal(pkg.bin.sintbot, 'bin/sintbot-v2.js')
   assert.equal(pkg.bin.sbot, pkg.bin.sintbot)
   const version = run([entry, '--version'])
@@ -48,7 +48,14 @@ test('connect is an operator command, not an action of the agent-facing feishu s
 })
 
 test('unsupported legacy commands fail instead of invoking an old engine', () => {
-  for (const command of ['chat', 'ui', 'service', 'agent']) {
+  // `service` is the background-service command on macOS and Windows; elsewhere it stays unavailable.
+  const service = ['darwin', 'win32'].includes(process.platform)
+  if (service) {
+    const usage = run([entry, 'service', 'help'])
+    assert.equal(usage.status, 0, usage.stderr)
+    assert.match(usage.stdout, /^Usage: sintbot service install\|status\|start\|stop\|restart\|uninstall/)
+  }
+  for (const command of ['chat', 'ui', ...(service ? [] : ['service']), 'agent']) {
     const result = run([entry, command])
     assert.notEqual(result.status, 0, command)
     assert.match(result.stderr, /unavailable|unsupported|not supported/i)

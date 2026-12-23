@@ -1,8 +1,8 @@
-# Install SintBot 1.4.33
+# Install SintBot
 
 English · [简体中文](./zh-CN/install.md)
 
-You need a Mac, Node.js 22 or newer, and projects stored on that Mac; for Windows, see [Windows](#windows). The setup page installs Codex and Claude Code when they are missing; sign in to one of them, or add an API key, on the console's Models page. This release connects 1–32 project conversations across Slack and Feishu China groups, binds each conversation to one local project, and runs in the foreground.
+You need a Mac, Node.js 22 or newer, and projects stored on that Mac; for Windows, see [Windows](#windows). The setup page installs Codex and Claude Code when they are missing; sign in to one of them, or add an API key, on the console's Models page. This release connects 1–32 project conversations across Slack and Feishu China groups, binds each conversation to one local project, and runs as a background service of your account.
 
 ## Desktop app
 
@@ -46,19 +46,29 @@ The desktop app is macOS only.
 curl -fsSL https://sintbot.com/install.sh | bash
 ```
 
-The installer checks the environment, installs `sintbot@1.4.33` into `~/.local/share/sintbot`, and verifies the entry, built-in core and Feishu module. Continue when you see `Installed and verified SintBot 1.4.33`. No sudo is needed.
+The installer checks the environment, installs SintBot into `~/.local/share/sintbot`, and verifies the entry, built-in core and Feishu module (`Installed and verified SintBot …`). No sudo is needed. It then registers a background service that starts SintBot now and whenever you log in, and opens local setup in the browser (section 2). When this Mac already runs SintBot as a background service set up another way (the desktop app, or your own launchd agent), that service is left as it is and no second one is registered; upgrade it in its console. When SintBot is still running in a terminal, stop it first (Ctrl-C).
 
-To preview, append `-s -- --dry-run`. To choose another location, set `SINTBOT_INSTALL_DIR` and adjust the executable paths below.
+To preview, append `-s -- --dry-run`. To install without registering the background service, append `-s -- --no-service`; the installer then shows how to start SintBot in that window or register the background service later. To choose another location, set `SINTBOT_INSTALL_DIR` and adjust the executable paths below.
+
+Manage the background service in Terminal: `status` shows whether it is running, `restart` restarts it, `stop` stops it and keeps it stopped, also after you log in again, until you run `start`, and `uninstall` stops and removes it while keeping settings and history. Its log is `~/Library/Logs/SintBot/daemon.log`.
+
+```bash
+"$HOME/.local/share/sintbot/bin/sintbot" service status
+```
+
+To upgrade, use Settings → Software updates in the console, or run the install command again; the background service then starts again on the new version (a newer version it has upgraded itself to in the console is kept). To uninstall, run `service uninstall`, then delete `~/.local/share/sintbot`; delete `~/.sbot` as well once you no longer need the settings and history.
 
 ## 2. Connect in the browser (recommended)
+
+The installer opens this page. Installed with `--no-service`, start SintBot in the foreground instead:
 
 ```bash
 "$HOME/.local/share/sintbot/bin/sintbot" start --ui
 ```
 
-Without a configuration file this command does not fail; it opens the local setup page (`http://127.0.0.1:4600`, reachable only from this Mac). Choose a project, then pick your chat platform. Codex and Claude Code are installed in the background when missing (about 750 MB together, into SintBot's own folder, no sudo); the scan does not wait for them. In English the page lists Slack first.
+Without a configuration file SintBot does not fail; it opens the local setup page (`http://127.0.0.1:4600`, reachable only from this Mac). Choose a project, then pick your chat platform. Codex and Claude Code are installed in the background when missing (about 750 MB together, into SintBot's own folder, no sudo); the scan does not wait for them. In English the page lists Slack first.
 
-On a Mac whose system language is Chinese, each platform's setup step has a Network proxy line, prefilled with the proxy your terminal or the system is using; change it or clear it. It is saved as the proxy for the whole service. On an existing installation, set the proxy under Settings → General in the console; it takes effect after a restart. On such a Mac the overview also says so when the system has a proxy the service is not using and a conversation in use has its model served by Claude or ChatGPT themselves (a sign-in, or an API key at their own endpoint). A model reached with an API key at a third-party endpoint needs no proxy: without one its turns run as they are, and with one saved the endpoint is still reached directly whenever it answers a direct connection.
+On a Mac whose system language is Chinese, each platform's setup step has a Network proxy line, prefilled with the system's proxy (or, when you started SintBot in a terminal, that terminal's proxy); change it or clear it. It is saved as the proxy for the whole service. On an existing installation, set the proxy under Settings → General in the console; it takes effect after a restart. On such a Mac the overview also says so when the system has a proxy the service is not using and a conversation in use has its model served by Claude or ChatGPT themselves (a sign-in, or an API key at their own endpoint). A model reached with an API key at a third-party endpoint needs no proxy: without one its turns run as they are, and with one saved the endpoint is still reached directly whenever it answers a direct connection.
 
 ### Slack
 
@@ -117,7 +127,7 @@ In an interactive terminal it first asks for the project name (press Enter for t
 
 ## 3. Everyday start
 
-After setup, every start uses the same command; with the configuration in its default location it is the same one you used to connect:
+With the background service there is nothing to start: SintBot starts when you log in, and the console is at `http://127.0.0.1:4600`. In the foreground, every start uses the same command; with the configuration in its default location it is the same one you used to connect:
 
 ```bash
 "$HOME/.local/share/sintbot/bin/sintbot" start --ui
@@ -247,7 +257,7 @@ The Chat page lists the conversations held on this Mac. There you can create one
 
 The Message action also works while a group is busy. It follows the group’s follow-up setting: the message waits for model reading or joins the queue. “Accepted” does not yet confirm that the model has read it. New sessions still require an idle group; a model change made while the group is busy applies from its next task.
 
-Settings → Software updates checks for new releases. In the foreground setup above it shows the upgrade steps: press Ctrl-C and wait for exit, rerun the one-line installer, then start again with the same command. If your own launchd agent starts SintBot, Upgrade now waits until every group is idle and settled, installs the new version into an isolated release directory and switches the agent to it; if the new version does not connect every group within 90 seconds, the previous one is restored. A window shows each step, reconnects by itself while the service restarts and can be left running in the background. On the first start after an upgrade, each serving group gets one card listing what changed, with a link to that version's release notes on the website; to turn this off, clear "Announce upgrades in groups" under Settings → Software updates.
+Settings → Software updates checks for new releases. In the foreground it shows the upgrade steps: press Ctrl-C and wait for exit, then rerun the one-line installer. From 1.5.19 the installer then runs SintBot as a background service, with nothing to start by hand; to keep running it in the foreground, append `-s -- --no-service` and start again with the same command. When SintBot runs as a background service (from the installer, the desktop app or your own launchd agent), Upgrade now waits until every group is idle and settled, installs the new version into an isolated release directory and switches the agent to it; if the new version does not connect every group within 90 seconds, the previous one is restored. When the new version first installs a Codex or Claude Code that has gone missing, the 90 seconds start once that install ends; an install that takes more than 35 minutes also restores the previous version. This applies to upgrades from 1.5.19 on. A window shows each step, reconnects by itself while the service restarts and can be left running in the background. On the first start after an upgrade, each serving group gets one card listing what changed, with a link to that version's release notes on the website; to turn this off, clear "Announce upgrades in groups" under Settings → Software updates.
 
 If an installation fails, retry uses a fresh directory and preserves the failed attempt for diagnosis. It switches only after verification.
 
@@ -285,7 +295,7 @@ If a group stays paused, first restart: a group whose records can recover reopen
 "$HOME/.local/share/sintbot/bin/sintbot" incident seal --config "$HOME/.sbot/config.json" --group oc_PAUSED_GROUP_ID
 ```
 
-Sealing keeps the old journal unchanged under `incidents/` in the data directory and gives the group a new journal; messages left unfinished before the seal are never processed again. Start the service again to reopen the group. When the service runs in the background (for example under the desktop app), **Seal and continue** on the console overview's "Needs attention" card performs the same seal. Once the paused task has fully stopped, it seals in place and the service keeps running; otherwise the service restarts by itself after the seal and waits until other groups have no task. The service still starts when every group is paused, so the console stays available. A preflight fails while any group would stay paused. Never delete journals or resend to get around a paused group. Run only one connected process per Feishu or Slack app. On macOS, this terminal installation does not register a background service.
+Sealing keeps the old journal unchanged under `incidents/` in the data directory and gives the group a new journal; messages left unfinished before the seal are never processed again. Start the service again to reopen the group. When the service runs in the background (for example under the desktop app), **Seal and continue** on the console overview's "Needs attention" card performs the same seal. Once the paused task has fully stopped, it seals in place and the service keeps running; otherwise the service restarts by itself after the seal and waits until other groups have no task. The service still starts when every group is paused, so the console stays available. A preflight fails while any group would stay paused. Never delete journals or resend to get around a paused group. Run only one connected process per Feishu or Slack app.
 
 Every time the service starts, and after every setting changed while it runs, the configuration in use is stored unchanged under `config-history/` in the data directory. The latest 50 are kept and only you can read the files. To list the stored versions and which settings changed in each (setting names only, never values):
 

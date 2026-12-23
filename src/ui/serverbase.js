@@ -57,7 +57,7 @@ const { feishuClient, fetchBotOpenId, fetchAppIdentity, fetchChats, createChat, 
 const { slackPrecheck, fetchSlackChannels, sendSlackText, slackInviteHint } = require('../platform/slack') // Slack:控制台侧只用这几个助手(收发在 daemon 里)
 const { getUsage, refreshUsage, usageFacts, queryable } = require('../usage')
 const brainMod = require('../core/brain') // a group's model and depth on one backend: the single resolver
-const { applyBrainChange, auditRow, pendingBrainOf, sameBrain } = require('../groupbrain')
+const { applyBrainChange, auditRow, pendingBrainOf, pendingBrainRev, sameBrain } = require('../groupbrain')
 const { effortsFor, fillPicks, speedsFor, fastNote } = require('../core/modelcmd')
 
 // 反馈本默认落点(与 CLI / 群命令同一个文件 —— 三个入口一本账,不许各记各的)
@@ -594,8 +594,12 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     const g = raw.groups && raw.groups[chatId]
     if (!g) return { status: 404, body: { error: 'no such group' } }
     const held = pendingBrainOf(g.pendingBrain)
-    const match = !!held && !!seen && typeof seen === 'object' && held.provider === seen.provider &&
-      (held.at || 0) === (Number(seen.at) || 0)
+    // The change the page showed: its revision (backend, stored model, depth and speed, time), so
+    // one put in its place within the same millisecond is told apart; a page without one, its
+    // backend and time.
+    const match = !!held && !!seen && typeof seen === 'object' && (typeof seen.rev === 'string'
+      ? seen.rev === pendingBrainRev(held)
+      : held.provider === seen.provider && (held.at || 0) === (Number(seen.at) || 0))
     if (!match || !(runtimePolicy && runtimePolicy.setPendingBrain)) {
       return { status: 200, body: { ...(await buildState()), brainChange: { changed: false, stale: true } } }
     }
@@ -802,7 +806,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     binOf: runner => runner === 'claude' ? (loadConfig(configPath).agent.bin || 'claude') : 'codex',
     env: () => { const cfg = loadConfig(configPath); applyProxyEnv(cfg); return process.env },
     onDone: runner => {
-      if (runner === 'claude') { claudeStatusCache = null; claudestatus.clearCache() } else { codexStatusCache = null; codexstatus.newSignIn() }
+      if (runner === 'claude') { claudeStatusCache = null; claudestatus.clearCache(); claudeusage.newSignIn() } else { codexStatusCache = null; codexstatus.newSignIn() }
       probeCache = null
       audit.append({ kind: 'runner-login', runner, ok: true, ts: Date.now() })
     } })
@@ -2142,7 +2146,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const { publicUrl } = await body(req); const raw = readRaw(); raw.ui = raw.ui || {}
         const t = String(publicUrl || '').trim()
         if (t) { const n = feishulogin.normalizePublicUrl(t); if (!n) return sendJSON(res, 400, { error: '公网地址要写成 https://域名（可带端口），不带路径' }); raw.ui.publicUrl = n } else delete raw.ui.publicUrl
-        writeRaw(raw); publicReach.check() // 改完立刻重测一次,结果随下次刷新出现
+        writeRaw(raw); publicReach.check() // 改完立刻重测一次:通了随下次刷新出现,不通的要再补探一次(约 1 分钟后)才提示
         return sendJSON(res, 200, await buildState())
       }
       if (p === '/api/ui/network' && req.method === 'POST') {
@@ -3191,18 +3195,21 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const cfg = loadConfig(configPath)
         if (force) claudestatus.clearCache()
         else if (claudeStatusCache && Date.now() - claudeStatusCache.at < 60_000) return sendJSON(res, 200, claudeStatusCache.login)
-        // A sign-in finished while this was asking: its answer may be from before, so it is
-        // asked again (the page shows whatever comes back) and kept only when nothing changed.
-        let gen = claudestatus.cacheGeneration()
-        let login = await claudestatus.cachedLoginStatus(cfg.agent.bin)
-        for (let again = 0; again < 2 && gen !== claudestatus.cacheGeneration(); again++) {
-          gen = claudestatus.cacheGeneration(); login = await claudestatus.cachedLoginStatus(cfg.agent.bin)
-        }
-        // 订阅额度(v0.11.3,cc-hud 同源通道):已登录才拉。拿不到(网络/门禁/凭据过期)⇒ null,
-        // 前端不显示额度行,不拖垮登录检测本身。
-        let usage = null
-        if (login && login.ok && login.loggedIn) {
-          try { if (force) claudeusage.clearCache(); usage = await claudeusage.usageLine({ bin: cfg.agent.bin }) } catch { usage = null }
+        // A sign-in finished while this was asking (the sign-in or the limits): its answer may
+        // be from before, so it is asked again (the page shows whatever comes back) and kept
+        // only when nothing changed.
+        let gen, login, usage = null
+        for (let ask = 0; ask < 3; ask++) {
+          gen = claudestatus.cacheGeneration()
+          login = await claudestatus.cachedLoginStatus(cfg.agent.bin)
+          if (gen !== claudestatus.cacheGeneration()) continue
+          // 订阅额度(v0.11.3,cc-hud 同源通道):已登录才拉。拿不到(网络/门禁/凭据过期)⇒ null,
+          // 前端不显示额度行,不拖垮登录检测本身。
+          usage = null
+          if (login && login.ok && login.loggedIn) {
+            try { if (force) claudeusage.clearCache(); usage = await claudeusage.usageLine({ bin: cfg.agent.bin }) } catch { usage = null }
+          }
+          if (gen === claudestatus.cacheGeneration()) break
         }
         // 订阅卡 = 无 baseUrl、无 key 的直连形态;环境里的 ANTHROPIC_API_KEY 对它是合法鉴权,核心据此不报。
         const envWarnings = envWarningsFor('claude', { baseUrl: null, hasApiKey: false })

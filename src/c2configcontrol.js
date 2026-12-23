@@ -200,14 +200,24 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
     // A group whose backend this write changes must be able to start on it:
     // a card that needs a key and has none in the file would be refused at the
     // next task and the group held. Same test as a held change (startableCard),
-    // so an idle switch and a held one are refused alike.
+    // so an idle switch and a held one are refused alike. The same card edited
+    // in place (its key taken out, an endpoint that needs one put in) counts.
+    // So does an edit of the card the group runs for now (a /model choice):
+    // the group keeps running it unless the edit resets its conversation, and
+    // then starts again on its own card, so both are checked.
+    const edited = name => !isDeepStrictEqual(cfg.providers?.[name], next.cfg.providers?.[name])
     for (const route of routes) {
       const target = next.routes.find(item => item.chatId === route.chatId)
       if (!target || target.group.paused === true) continue
       const now = target.group.provider || next.cfg.defaultProvider
-      if (now === (route.group.provider || cfg.defaultProvider)) continue
-      try { startableCard(raw, now) } catch (error) {
-        if (/API key/.test(error?.message || '')) throw new Error(`模型「${now}」缺 API Key`)
+      const running = effective(route.chatId, route.group, cfg)
+      const cards = new Set()
+      if (now !== (route.group.provider || cfg.defaultProvider) || edited(now) || edited(running)) cards.add(now)
+      if (edited(running)) cards.add(running)
+      for (const name of cards) {
+        try { startableCard(raw, name) } catch (error) {
+          if (/API key/.test(error?.message || '')) throw new Error(`模型「${name}」缺 API Key`)
+        }
       }
     }
     const resets = [], activations = [], changed = [], moved = []
@@ -228,7 +238,7 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
         // the conversation is held is itself said in that language.
         const sansLang = group => { const view = { ...group }; delete view.lang; return view }
         if (!isDeepStrictEqual(sansLang(route.group), sansLang(target.group))) {
-          throw new Error('This group is held after an unresolved fault; seal its incident and restart before changing it')
+          throw new Error('这个群因未解决的故障暂停处理，要先处理完（封存）才能改它的设置')
         }
         if (providerMoved) {
           throw new Error('有群因未解决的故障暂停处理，它用的模型、后端或端点要等处理完并重启后才能改')

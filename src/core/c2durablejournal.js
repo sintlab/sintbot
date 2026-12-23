@@ -619,6 +619,8 @@ class C2DurableJournal {
   get byteLength() { return this.#offset }
   hasEvent(eventId) { return this.#eventIds.has(id(eventId, 'event ID')) }
   effectStatus(effectId) { return this.#effects.get(id(effectId, 'effect ID', 512)) ?? null }
+  // When the effect's attempt was recorded: a settlement may not be dated earlier.
+  effectAttemptedAt(effectId) { return this.#effectAttempts.get(id(effectId, 'effect ID', 512)) ?? null }
   effectDescriptor(effectId) {
     const value = this.#effectDescriptors.get(id(effectId, 'effect ID', 512))
     return value ? structuredClone(value) : null

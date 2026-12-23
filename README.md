@@ -21,7 +21,7 @@
 
 ---
 
-SintBot is a free, open-source personal AI agent that runs on your own Mac. You message it in Slack or Feishu, and it does the work on your computer: it reads and changes code, designs, runs scripts and reports back. On your own, it is your assistant in a direct message. In a team's channel or project group, it is a teammate anyone there can hand work to. Either way a conversation is bound to a project directory, and everything runs on your own machine.
+SintBot is a free, open-source personal AI agent that runs on your own computer, Mac or Windows. You message it in Slack or Feishu, and it does the work on your computer: it reads and changes code, designs, runs scripts and reports back. On your own, it is your assistant in a direct message. In a team's channel or project group, it is a teammate anyone there can hand work to. Either way a conversation is bound to a project directory, and everything runs on your own machine.
 
 SintBot uses **Claude Code** and **Codex** as agent runners, with tools, MCP servers, skills and project instructions. Each group chooses its runner and model: Claude through Claude Code, GPT through Codex, or GLM, MiniMax, DeepSeek and other compatible endpoints through Claude Code.
 
@@ -38,17 +38,17 @@ SintBot is free and open source, distributed under the [PolyForm Shield License 
 
 ## Quick start
 
-**1. Install.** On a Mac, [download the desktop app](https://github.com/sint908/sintbot-desktop/releases/latest) (Apple silicon or Intel), drag it to Applications and open it. Node.js is included, and the setup page opens by itself.
+**1. Install.** On a Mac, [download the desktop app](https://github.com/sint908/sintbot-desktop/releases/latest) (Apple silicon or Intel), drag it to Applications and open it. Node.js is included, and the setup page opens by itself. On Windows 10 version 1809 or later, or Windows 11 (x64), [download the installer](https://github.com/sintlab/sintbot/releases/download/setup-win-1/SintBot-Setup-x64.exe) and double-click it (when Windows says it protected your PC, choose More info, then Run anyway), or run `irm https://sintbot.com/install.ps1 | iex` in PowerShell; see [Windows](./docs/install.md#windows).
 
-Prefer the terminal? With Node.js 22 or newer:
+Prefer the terminal on a Mac? With Node.js 22 or newer:
 
 ```bash
 curl -fsSL https://sintbot.com/install.sh | bash
 ```
 
-The script checks the environment, installs SintBot and verifies the result, without `sudo`. You can read [install.sh](./install.sh) before running it. Installation does not sign in to a model account, connect a group or start a service.
+The script checks the environment, installs SintBot and verifies the result, without `sudo`. It then registers a background service that starts SintBot now and whenever you log in, and opens the local setup page. You can read [install.sh](./install.sh) before running it. Installation does not sign in to a model account or connect a group.
 
-**2. Connect your chat and project.** The app opens the local setup page; from the terminal, run `sintbot start --ui`. Enter a project name and pick your chat platform. On **Slack**, create the app from a link that is already filled in, paste two tokens and send the bot one message. On **Feishu**, scan the QR code under an enterprise or team identity: it creates the app, a project folder and a group. Setup then writes the configuration. The [installation guide](https://sintbot.com/guide/install/) covers the options, the manual route and the startup steps.
+**2. Connect your chat and project.** The app or the installer opens the local setup page. Enter a project name and pick your chat platform. On **Slack**, create the app from a link that is already filled in, paste two tokens and send the bot one message. On **Feishu**, scan the QR code under an enterprise or team identity: it creates the app, a project folder and a group. Setup then writes the configuration. The [installation guide](https://sintbot.com/guide/install/) covers the options, the manual route and the startup steps.
 
 Installing with an AI assistant? Use the [AI-assisted install and first-use guide](./docs/AI-ASSISTED-INSTALL.md).
 
@@ -56,7 +56,7 @@ Installing with an AI assistant? Use the [AI-assisted install and first-use guid
 
 ### On your own
 
-You do not need a team to use SintBot. On Slack, your direct message with the bot is bound to one project folder, in a workspace you can create yourself for free. Leave the Mac on and message the bot from your phone: the work happens on the Mac and the result comes back to the chat. Bind a channel in the console for each further project.
+You do not need a team to use SintBot. On Slack, your direct message with the bot is bound to one project folder, in a workspace you can create yourself for free. Leave the computer on and message the bot from your phone: the work happens on that computer and the result comes back to the chat. Bind a channel in the console for each further project.
 
 On Feishu, the scan in step 2 creates a group with only you and the bot in it. Feishu only lets an enterprise or team identity create the app, so a personal Feishu account needs a team first; creating one is free.
 
@@ -82,9 +82,8 @@ Choose a model for each project and keep durable context in shared project notes
 | **Permissions** | Set permissions per group: read-only, developer or full trust. Configure allowed tools, mask secrets in outgoing messages and choose how personal data is handled. |
 | **Scheduled tasks** | Cron, aliases such as `daily`, or plain “every day at 09:00”. A task can wake the agent, post a reminder or run a script, once or on a schedule. |
 | **Design** | Design pages and interfaces in the project itself, from a description or a reference image, and review the result in the chat. |
-| **Images** | Generate images, edit existing artwork, repaint a masked region or produce a transparent background. |
-| **Previews & browser** | Share interactive HTML prototypes with the team. When a browser task needs sign-in or verification, a group member takes over through a one-time link. |
-| **Console** | One local page for groups, projects, models, permissions, plugins, previews, running tasks, queues and live activity. Available in English or Chinese. |
+| **Files & browser** | Screenshots, pages and other results come back to the chat as files. When a browser task needs sign-in or verification, a group member takes over through a one-time link. |
+| **Console** | One local page for groups, projects, models, permissions, plugins, running tasks, queues and live activity. Available in English or Chinese. |
 | **Operations** | Manage task limits and concurrency, follow failures and check progress from the console. Preserve task state when investigating an interrupted run. |
 
 ## Everyday use
@@ -128,7 +127,7 @@ Feishu and providers such as DeepSeek, GLM and MiniMax offer mainland services. 
 <details>
 <summary><b>Do I need a server or a public IP?</b></summary>
 
-No. SintBot runs on a computer you keep on; a Mac is the tested setup. It only makes outbound connections: Socket Mode for Slack and a WebSocket long connection for Feishu. The console stays local unless you open it.
+No. SintBot runs on a computer you keep on, a Mac or a Windows PC. It only makes outbound connections: Socket Mode for Slack and a WebSocket long connection for Feishu. The console stays local unless you open it.
 </details>
 
 <details>

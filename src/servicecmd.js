@@ -4,8 +4,8 @@
 // background service is this user's scheduled task: it starts at logon,
 // without a window, as the person (their executor logins, proxy and home),
 // and starts the service again whenever it exits. The console upgrade,
-// restart and seal work on it as they do on the macOS job. On macOS the
-// desktop app installs and manages the service instead.
+// restart and seal work on it as they do on the macOS job. On macOS the same
+// command is src/macservice.js (the desktop app runs its own job).
 
 const fs = require('node:fs')
 const os = require('node:os')

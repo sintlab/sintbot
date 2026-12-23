@@ -80,6 +80,12 @@ function parseText(message) {
   return null // sticker / 音视频等 — 仍不进轮(表情包不值得起一轮)
 }
 
+// The reply to a voice message: no task starts. At most once per chat in
+// VOICE_QUIET_MS, so a group talking in voice clips is not answered clip by
+// clip (an event delivered twice falls in that window too).
+const VOICE_NOTICE = { zh: '暂不支持语音消息，请发文字。', en: 'Voice messages are not supported yet. Please send text.' }
+const VOICE_QUIET_MS = 10 * 60_000
+
 // Group-message gating: handle everything EXCEPT a message that
 // @mentions other people but not the bot. no mention → handle · @bot (even with
 // others) → handle · @others-only → skip. onlyWhenMentioned ⇒ strict (only @bot).
@@ -609,11 +615,26 @@ function answerCardElements(text, { milestones = [], footer = '', footerDetail =
   return elements
 }
 
-function createFeishuPlatform({ appId, appSecret, botOpenId = null, onlyWhenMentioned = false, log = () => {}, onConn = () => {}, ws = {}, card = {}, client: suppliedClient = null, nameWaitMs = 1500 } = {}) {
+// `languageOf(chatId)`: 'zh' | 'en' for a conversation SintBot serves, null for
+// any other chat; only the voice notice below uses it.
+function createFeishuPlatform({ appId, appSecret, botOpenId = null, onlyWhenMentioned = false, log = () => {}, onConn = () => {}, ws = {}, card = {}, client: suppliedClient = null, nameWaitMs = 1500,
+  languageOf = () => null, now = Date.now } = {}) {
   if (!appId || !appSecret) throw new Error('feishu: appId and appSecret required')
 
   ensureHttpTimeout()
   const client = suppliedClient || new lark.Client({ appId, appSecret, loggerLevel: lark.LoggerLevel.warn })
+  const voiceAnswered = new Map() // chatId → when its last voice notice went
+  function voiceNotice(chatId, messageId) {
+    let lang = null
+    try { lang = languageOf(chatId) } catch {}
+    if ((lang !== 'zh' && lang !== 'en') || !messageId) return
+    const at = now()
+    if (at - (voiceAnswered.get(chatId) ?? -Infinity) < VOICE_QUIET_MS) return
+    voiceAnswered.set(chatId, at)
+    Promise.resolve().then(() => client.im.message.reply({ path: { message_id: messageId },
+      data: { msg_type: 'text', content: JSON.stringify({ text: VOICE_NOTICE[lang] }) } }))
+      .catch(error => log(`feishu voice notice failed: ${error?.message || error}`))
+  }
   // 流式卡片推送节流窗(ms)。缺省 1500 = 每 1.5s 最多刷一次卡;显式 0 ⇒ 逐帧推(旧行为)。
   const cardThrottleMs = Number(card.throttleMs) === 0 ? 0 : Math.max(0, Number(card.throttleMs) || 1500)
   let wsClient = null
@@ -832,7 +853,11 @@ function createFeishuPlatform({ appId, appSecret, botOpenId = null, onlyWhenMent
             if (isGroup && !shouldHandleGroup(message, botOpenId, onlyWhenMentioned)) return
 
             const text = parseText(message)
-            if (!text) return
+            if (!text) {
+              // A voice message has no text to work on: say so instead of nothing.
+              if (message.message_type === 'audio') voiceNotice(message.chat_id, message.message_id)
+              return
+            }
 
             const openId = sender && sender.sender_id && sender.sender_id.open_id
             const chatId = message.chat_id

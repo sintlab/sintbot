@@ -212,21 +212,23 @@ function mergeEvent(limits, dataAt, now = Date.now()) {
 }
 function clearEvents() { EVT.at = 0; EVT.windows = null } // 单测用
 
+// A sign-in to another account (newSignIn) starts a new generation: an ask
+// still running from before it answers its caller but is not kept.
+let SIGN_IN = 0
+
 async function fetchRaw(token, { ttl = 60_000, now = Date.now, log = warn, curl = fetchCurl, sleep = sleepMs } = {}) {
-  const t = now()
+  const t = now(), gen = SIGN_IN
+  const keep = data => { if (gen === SIGN_IN) { RAW.at = now(); RAW.data = data } return data }
   if (eventFresh(t)) {
     // 事件新鲜:接口只为补「按模型分的周窗」,最多 SCOPED_TTL 打一次(成败都算一次 —— 限流时不连环重试)。
     if ((RAW.at && t - RAW.at < SCOPED_TTL_MS) || !token) return RAW.data
-    const data = await curl(token, { log }) // 不重试:事件已经给了主要的两个窗
-    RAW.at = now(); RAW.data = data
-    return data
+    return keep(await curl(token, { log })) // 不重试:事件已经给了主要的两个窗
   }
   if (RAW.at && now() - RAW.at < (RAW.data ? ttl : FAIL_TTL_MS)) return RAW.data
   // 只走 curl(纪律 1);失败隔一下再问一次 —— 超时与短限流重试一次往往就通,再不通就认了。
   let data = await curl(token, { log })
   if (!data) { await sleep(RETRY_WAIT_MS); data = await curl(token, { log }) }
-  RAW.at = now(); RAW.data = data
-  return data
+  return keep(data)
 }
 
 // ── 令牌过期兜底(2026-11-12,cc-switch takeaways B3)──────────────────────────────
@@ -377,10 +379,13 @@ function startRefreshIfDue(account, { bin, now, log, spawn, supportsFlag, buildE
   const last = FALLBACK.lastAt.get(account) || 0
   if (last && now() - last < intervalMs) return
   FALLBACK.lastAt.set(account, now())
+  const gen = SIGN_IN
   FALLBACK.inflight = (async () => {
     const flags = await probeFlags(bin, supportsFlag, now, flagProbeMs)
     if (flags !== true) { log('额度兜底:本机 claude 不认所需旗子,跳过'); return false }
     const ok = await runUsageRefresh({ bin, spawn, buildEnv, tmpdir, log, timeoutMs, killGraceMs })
+    // Refreshed for the account signed in before a sign-in since: its file is not trusted.
+    if (gen !== SIGN_IN) return false
     if (ok) FALLBACK.doneAt.set(account, now())
     else FALLBACK.doneAt.delete(account)
     return ok
@@ -397,6 +402,7 @@ async function cachedUsageFallbackDetail({ home = os.homedir(), bin = 'claude', 
   supportsFlag = null, buildEnv = null, timeoutMs = FALLBACK_TIMEOUT_MS, killGraceMs = FALLBACK_KILL_GRACE_MS,
   intervalMs = FALLBACK_INTERVAL_MS, flagProbeMs = FALLBACK_FLAG_PROBE_MS } = {}) {
   const account = path.join(home, '.claude', '.credentials.json')
+  const gen = SIGN_IN
   startRefreshIfDue(account, { bin, now, log, spawn, tmpdir, timeoutMs, killGraceMs, intervalMs, flagProbeMs,
     supportsFlag: supportsFlag || supportsUsageFlag, buildEnv: buildEnv || require('./claudecode').buildEnv })
   // 上一次解析出的一行按语言各存一份(英文会话 lang = 'en' 的窗口名不同)。
@@ -414,7 +420,7 @@ async function cachedUsageFallbackDetail({ home = os.homedir(), bin = 'claude', 
   if (!parsed.ok) return previous()
   const limits = windowsToLimits(parsed.windows)
   const line = formatClaudeUsage(limits, now(), lang)
-  if (line) { FALLBACK.lastGood.set(good, line); FALLBACK.lastLimits.set(account, limits) }
+  if (line && gen === SIGN_IN) { FALLBACK.lastGood.set(good, line); FALLBACK.lastLimits.set(account, limits) }
   return { line, limits: line ? limits : [] }
 }
 function resetFallback() { FALLBACK.inflight = null; FALLBACK.lastAt.clear(); FALLBACK.doneAt.clear(); FALLBACK.lastGood.clear(); FALLBACK.lastLimits.clear(); FALLBACK.flags = null; FALLBACK.file = null }
@@ -434,6 +440,7 @@ const LIMITS = { limits: [] }
 async function usageLine({ ttl = TTL, now = Date.now, readToken = readAccessToken, fallback = null, home, bin, lang = 'zh', ...io } = {}) {
   const cache = lang === 'en' ? CACHE_EN : CACHE
   if (cache.at && now() - cache.at < (cache.val ? ttl : FAIL_TTL_MS)) return cache.val
+  const gen = SIGN_IN
   let val = null, limits = []
   const token = readToken()
   if (token || eventFresh(now())) { // 令牌读不到(钥匙串偶发)但有新鲜的额度事件,照样出数
@@ -447,6 +454,7 @@ async function usageLine({ ttl = TTL, now = Date.now, readToken = readAccessToke
       else ({ line: val, limits } = await cachedUsageFallbackDetail(options))
     } catch { val = null; limits = [] }
   }
+  if (gen !== SIGN_IN) return val
   cache.at = now(); cache.val = val
   LIMITS.limits = Array.isArray(limits) ? limits : []
   return val
@@ -454,5 +462,13 @@ async function usageLine({ ttl = TTL, now = Date.now, readToken = readAccessToke
 // A copy of the windows behind the last line ([] before any).
 const lastLimits = () => LIMITS.limits.map(limit => ({ ...limit }))
 function clearCache() { CACHE.at = 0; CACHE.val = null; CACHE_EN.at = 0; CACHE_EN.val = null; RAW.at = 0; RAW.data = null }
+// A sign-in finished (perhaps to another account): nothing read before it is
+// shown again, the windows run events reported included.
+function newSignIn() {
+  SIGN_IN++; clearCache(); clearEvents(); LIMITS.limits = []
+  // The fallback's last reads were the previous account's; one still running finishes as it is.
+  FALLBACK.lastAt.clear(); FALLBACK.doneAt.clear(); FALLBACK.lastGood.clear(); FALLBACK.lastLimits.clear()
+}
+const signInGeneration = () => SIGN_IN
 
-module.exports = { usageLine, lastLimits, fetchRaw, clearCache, clearEvents, noteRateLimit, eventFresh, mergeEvent, parseCredentials, parseLimits, formatClaudeUsage, readAccessToken, fetchCurl, fetchNative, readCurlResult, fmtDurDecimal, cachedUsageFallback, cachedUsageFallbackDetail, readCachedUtilization, readClaudeJson, supportsUsageFlag, resetFallback, settleFallback, QUOTA_SEP, TIMEOUT_MS, FAIL_TTL_MS, RETRY_WAIT_MS, FALLBACK_ARGS, FALLBACK_FLAGS, FALLBACK_TIMEOUT_MS, FALLBACK_KILL_GRACE_MS, FALLBACK_INTERVAL_MS, FALLBACK_FLAG_PROBE_MS }
+module.exports = { usageLine, lastLimits, fetchRaw, clearCache, newSignIn, signInGeneration, clearEvents, noteRateLimit, eventFresh, mergeEvent, parseCredentials, parseLimits, formatClaudeUsage, readAccessToken, fetchCurl, fetchNative, readCurlResult, fmtDurDecimal, cachedUsageFallback, cachedUsageFallbackDetail, readCachedUtilization, readClaudeJson, supportsUsageFlag, resetFallback, settleFallback, QUOTA_SEP, TIMEOUT_MS, FAIL_TTL_MS, RETRY_WAIT_MS, FALLBACK_ARGS, FALLBACK_FLAGS, FALLBACK_TIMEOUT_MS, FALLBACK_KILL_GRACE_MS, FALLBACK_INTERVAL_MS, FALLBACK_FLAG_PROBE_MS }

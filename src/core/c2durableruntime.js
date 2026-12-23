@@ -869,7 +869,11 @@ class C2DurableRuntime {
       throw new Error('C2 runner close lacks exact stopped runner authority')
     }
     try {
-      const closedAt = this.#now()
+      // Never dated before the dispatch it closes (the journal refuses that).
+      const now = this.#now()
+      const dispatchedAt = this.#journal.effectAttemptedAt(effectId)
+      const closedAt = Number.isSafeInteger(dispatchedAt) && Number.isSafeInteger(now)
+        ? Math.max(dispatchedAt, now) : now
       const evidenceId = this.#journal.recordRunnerClosed({ receiptId, chatId,
         turnToken, generation, dispatchEffectId: effectId, closedAt })
       if (this.#journal.byteLength >= this.#maxJournalBytes) this.#sealForCapacity()
@@ -2436,10 +2440,14 @@ class C2DurableRuntime {
         !isDeepStrictEqual(this.#coordinator.snapshot(), before.state)) {
       throw new Error('C2 terminal settlement requires confirmed release')
     }
-    const settledAt = this.#now()
-    if (!Number.isSafeInteger(settledAt) || settledAt <= 0) {
+    const now = this.#now()
+    if (!Number.isSafeInteger(now) || now <= 0) {
       throw new TypeError('C2 terminal settlement time invalid')
     }
+    // Never dated before the send it settles: the journal refuses that, and a
+    // wall clock stepped back between the two would leave the reply unsettled.
+    const attemptedAt = this.#journal.effectAttemptedAt(effectId)
+    const settledAt = Number.isSafeInteger(attemptedAt) ? Math.max(attemptedAt, now) : now
     try {
       const result = this.#journal.settleTerminalEffect({ effectId, receiptId,
         chatId, turnToken, status: 'acked', settledAt,

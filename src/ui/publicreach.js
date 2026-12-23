@@ -2,9 +2,9 @@
 
 // Whether the console's public address (ui.publicUrl) comes back to this very
 // process. The public address is only a way into the console from outside (the
-// Feishu login); no group depends on it. So a failed check changes one thing:
-// the console shows a notice. It never touches a group, a journal or the
-// service health.
+// Feishu login); no group depends on it. So a failure (confirmed by a second
+// check a minute later) changes one thing: the console shows a notice. It
+// never touches a group, a journal or the service health.
 //
 // Proof of reaching this process, not just some server: every console response
 // carries a random per-process id (HEADER), and the check asks the public
@@ -47,12 +47,17 @@ function probeOnce(base, { instanceId, timeoutMs, request }) {
   })
 }
 
+// recheckMs: a failure after a success (or the first check) is looked at once
+// more a minute later before the console says so: a slow tunnel answer that
+// misses the deadline once is not a closed address.
 function createPublicReach({ getUrl, intervalMs = 5 * 60 * 1000, firstDelayMs = 15 * 1000, timeoutMs = 8000,
-  now = Date.now, request = null, instanceId = crypto.randomBytes(12).toString('hex'), log = () => {} } = {}) {
+  recheckMs = 60 * 1000, now = Date.now, request = null, instanceId = crypto.randomBytes(12).toString('hex'), log = () => {} } = {}) {
   if (typeof getUrl !== 'function') throw new TypeError('createPublicReach needs getUrl')
   let last = null // { url, ok, reason, code, checkedAt }
+  let doubt = '' // the address whose last check failed while the shown state was not down yet
   let running = null
-  let first = null, every = null
+  let first = null, every = null, again = null
+  const clearAgain = () => { if (again) clearTimeout(again); again = null }
   const urlNow = () => { try { return String(getUrl() || '') } catch { return '' } }
 
   function status() {
@@ -65,10 +70,21 @@ function createPublicReach({ getUrl, intervalMs = 5 * 60 * 1000, firstDelayMs = 
   function check() {
     if (running) return running
     const url = urlNow()
-    if (!url) { last = null; return Promise.resolve(status()) }
+    if (!url) { last = null; doubt = ''; clearAgain(); return Promise.resolve(status()) }
     running = probeOnce(url, { instanceId, timeoutMs, request })
       .then((r) => {
         const was = last && last.url === url ? last.ok : null
+        if (!r.ok && was !== false && doubt !== url) {
+          // Not shown yet: look again in a minute (unless stopped meanwhile).
+          doubt = url
+          if (!again && (first || every)) {
+            again = setTimeout(() => { again = null; check() }, recheckMs)
+            if (typeof again.unref === 'function') again.unref()
+          }
+          return status()
+        }
+        doubt = ''
+        clearAgain()
         last = { url, ok: r.ok, reason: r.reason || '', code: r.code || 0, checkedAt: now() }
         if (was !== r.ok) log(r.ok ? `public address ${url} reaches this console`
           : `public address ${url} does not reach this console (${r.reason}${r.code ? ' ' + r.code : ''}); groups are not affected`)
@@ -90,6 +106,7 @@ function createPublicReach({ getUrl, intervalMs = 5 * 60 * 1000, firstDelayMs = 
     if (first) clearTimeout(first)
     if (every) clearInterval(every)
     first = every = null
+    clearAgain()
   }
 
   return { instanceId, header: HEADER, status, check, start, stop }

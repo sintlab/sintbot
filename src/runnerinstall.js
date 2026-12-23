@@ -20,6 +20,14 @@ const { runnableCommand, killChildTree } = require('./agent/winexec')
 
 const NAMES = Object.freeze(['claude', 'codex'])
 const TAIL = 600
+// How the service log shows an executor its start installs again (createRunnerHeal
+// below): a line when it begins and one when it ends, either way. The console
+// upgrade's switch reads them to give the install a phase of its own
+// (src/c2upgradeswitch.js), so the lines below keep these words.
+const HEAL_LOG = Object.freeze({
+  begins: /\b(?:claude|codex) is missing; installing it before the service starts/,
+  ends: /\b(?:claude|codex) (?:installed: |install failed \(|not installed: |did not answer --version after install)/,
+})
 // Both packages unpack to about 750 MB; ask for headroom before starting.
 const MIN_FREE_BYTES = 2 * 1024 ** 3
 
@@ -157,6 +165,7 @@ function createRunnerInstaller({ env = process.env, home, run = runNpm, probe = 
       log(`${name} installed: ${check.version}`)
     } catch (error) {
       s.phase = 'failed'; s.reason = failureReason(error?.message); s.tail = String(error?.message || error).slice(-TAIL)
+      log(`${name} install failed (${s.reason})`)
     }
   }
   const running = new Set()
@@ -223,4 +232,4 @@ function createRunnerHeal({ assert, present, installer, env = process.env, log =
   }
 }
 
-module.exports = { createRunnerInstaller, createRunnerHeal, toolsRoot, toolsBin, toolsBinOnPath, failureReason, NAMES }
+module.exports = { createRunnerInstaller, createRunnerHeal, toolsRoot, toolsBin, toolsBinOnPath, failureReason, NAMES, HEAL_LOG }

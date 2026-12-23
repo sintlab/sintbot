@@ -116,7 +116,7 @@ const WRITE_PATHS = ['/api/wecom/attach', '/api/wecom/attach/cancel', '/api/weco
 const DELETE_PATHS = ['/api/groups', '/api/feishu/chats']
 const SUPPORTED_RUNNERS = ['claude', 'codex']
 const { groupBrain } = require('./core/brain')
-const { pendingBrainOf } = require('./groupbrain')
+const { pendingBrainOf, pendingBrainRev } = require('./groupbrain')
 const { codexCatalogWindows, windowForProvider } = require('./agent/modelwindows')
 const { GROUP_COMMANDS } = require('./runtimefacts')
 const { contextView } = require('./agent/privatecore')
@@ -432,7 +432,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
             const pick = { ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.speed ? { speed: p.speed } : {}) }
             const b = groupBrain({ provider: p.provider, providerPrefs: { [p.provider]: pick } }, p.provider, cfg.providers?.[p.provider], { defaultProvider: cfg.defaultProvider })
             // at: which held change this is, so the page's 「取消」 drops only the one it showed.
-            return { provider: p.provider, model: b.model || '', effort: b.effort || '', speed: b.speed || '', ...(p.at ? { at: p.at } : {}) }
+            return { provider: p.provider, model: b.model || '', effort: b.effort || '', speed: b.speed || '', ...(p.at ? { at: p.at } : {}), rev: pendingBrainRev(p) }
           })(),
           contextWindow: provider ? windowForProvider({ ...provider, model: fields.model }, null, codexCatalogWindows()) : null })
       }

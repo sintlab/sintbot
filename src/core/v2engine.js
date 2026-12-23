@@ -2396,7 +2396,19 @@ _sendPlainAnswer(chatId, platform, target, text, display) {
         .filter(line => typeof line === 'string' && line.trim()).join('\n')
     } catch { footer = '' }
     // An answer made only of steps shows them as its text: ▸, as Slack stores ▶ as an emoji.
-    return platform.replyOnce(target.replyCtx, display.text.replace(/^▶ /gm, '▸ '), footer ? { footer } : undefined)
+    // Lines inside a code block are the answer's own and stay as they are.
+    // A fence opens with ``` or ~~~ (up to three spaces in; a backtick fence's
+    // info string has no backtick) and closes with the same characters, at
+    // least as many, and nothing else on the line.
+    let fence = ''
+    const shown = display.text.split('\n').map(line => {
+      const found = /^ {0,3}(?:(`{3,})[^`]*$|(~{3,}))/.exec(line)
+      const mark = found ? found[1] || found[2] : undefined
+      if (!fence && mark) { fence = mark; return line }
+      if (fence && mark && mark[0] === fence[0] && mark.length >= fence.length && line.trim() === mark) { fence = ''; return line }
+      return !fence && line.startsWith('▶ ') ? '▸ ' + line.slice(2) : line
+    }).join('\n')
+    return platform.replyOnce(target.replyCtx, shown, footer ? { footer } : undefined)
   }
 
 async _drainDurableV2Turns(initial) {
@@ -3735,7 +3747,7 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
         ? [switched?.ok && modelDetail ? pick(lang, '已换成 ', 'Switched to ') + modelDetail
           : switched?.kept ? modelDetail + pick(lang, `（${switched.to} 留到下个任务）`, ` (${switched.to} waits for the next task)`)
           : switched && !switched.ok ? modelDetail + pick(lang, `（没换成 ${switched.to}）`, ` (not switched to ${switched.to})`) : modelDetail,
-          agentCount > 0 ? `${agentCount} agent${agentCount > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ') : ''
+          agentCount > 0 ? pick(lang, `${agentCount} 个子代理`, `${agentCount} agent${agentCount > 1 ? 's' : ''}`) : ''].filter(Boolean).join(' · ') : ''
       // Milestones from tool calls first, then the model's own `>> ` lines;
       // the card shows them in its "process" fold (display only).
       rt.v2CardQuotaFailure = !!quotaFailure

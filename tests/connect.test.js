@@ -105,6 +105,8 @@ const expectedConfig = (h, chatId = 'oc_connect0001') => {
     botOpenId: 'ou_bot0001', adminOpenId: APP.user_info.open_id, adminName: '张三', chatId, workdir: h.workdir, home: h.home,
     provider: 'codex', runners: { codex: true, claude: false } })
   if (chatId) built.config.groups[chatId].providerPrefs = { codex: { model: 'gpt-fixture-live', effort: 'low' } }
+  // A group the run created is named as it was created; a given one (--chat) is not.
+  if (chatId === 'oc_connect0001') built.config.groups[chatId].name = core.connectManifest(false, '张三', '1.4.16').appPreset.name
   return built
 }
 const nothingWritten = h => {

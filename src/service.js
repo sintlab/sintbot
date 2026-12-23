@@ -204,8 +204,10 @@ function sleepSync(ms) {
   if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
+// A bootout of a job that is not loaded says "Boot-out failed: 3: No such process"
+// (macOS 26); `launchctl print` of one says "Could not find service".
 function launchdServiceMissing(message) {
-  return /could not find service|service[^\n]*not found|no such service|not found in domain/i.test(String(message || ''))
+  return /could not find service|service[^\n]*not found|no such service|not found in domain|no such process/i.test(String(message || ''))
 }
 
 function launchdBootstrapRace(result) {
@@ -219,11 +221,49 @@ function waitForLaunchdUnload(target, { runCommand = run, wait = sleepSync, time
     const r = runCommand('launchctl', ['print', target])
     if (!r.ok) {
       if (launchdServiceMissing(r.err)) return { ok: true, waitedMs: i * intervalMs }
-      return { ok: false, waitedMs: i * intervalMs, err: r.err || 'launchctl print 失败,无法确认服务状态' }
+      return { ok: false, waitedMs: i * intervalMs, err: r.err || 'launchctl print failed, so the job state is unknown' }
     }
     if (i < tries - 1) wait(intervalMs)
   }
-  return { ok: false, waitedMs: (tries - 1) * intervalMs, err: `等待 launchd 卸载超时(${timeoutMs}ms),未尝试重新加载` }
+  return { ok: false, waitedMs: (tries - 1) * intervalMs, err: `launchd did not unload the job within ${timeoutMs} ms; it was not loaded again` }
+}
+
+// Unloads the job when it is loaded, waits until it has left the GUI domain,
+// then loads the file. → steps [{ cmd, ok, err }], ending at the first failure.
+// Also the macOS service command's (src/macservice.js), for its own label.
+function launchdReload({ label, file, runCommand = run, wait = sleepSync, timeoutMs = 2000, intervalMs = 100, domain = `gui/${uid()}` }) {
+  const steps = []
+  const target = `${domain}/${label}`
+  const bootoutArgs = ['bootout', target]
+  const out = runCommand('launchctl', bootoutArgs)
+  const absentBefore = !out.ok && launchdServiceMissing(out.err)
+  steps.push({ cmd: ['launchctl', ...bootoutArgs].join(' '), ok: out.ok || absentBefore, err: out.ok || absentBefore ? '' : out.err })
+  // A missing job is normal on first install; any other bootout failure is not.
+  if (!out.ok && !absentBefore) return steps
+  const unloaded = waitForLaunchdUnload(target, { runCommand, wait, timeoutMs, intervalMs })
+  steps.push({ cmd: 'launchctl wait for bootout', ok: unloaded.ok, err: unloaded.ok ? '' : unloaded.err })
+  if (!unloaded.ok) return steps
+
+  const bootstrapArgs = ['bootstrap', domain, file]
+  const first = runCommand('launchctl', bootstrapArgs)
+  if (first.ok) steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: true, err: '' })
+  else if (launchdBootstrapRace(first)) {
+    // A race may report EIO even though launchd accepted the job. Since the
+    // previous job was confirmed absent, a now-loaded job is the new one.
+    const after = runCommand('launchctl', ['print', target])
+    if (after.ok) steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: true, err: '' })
+    else if (launchdServiceMissing(after.err)) {
+      wait(100)
+      const retry = runCommand('launchctl', bootstrapArgs)
+      if (retry.ok) steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: true, err: '' })
+      else {
+        const afterRetry = runCommand('launchctl', ['print', target])
+        const loaded = afterRetry.ok
+        steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: loaded, err: loaded ? '' : retry.err })
+      }
+    } else steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: false, err: after.err || first.err })
+  } else steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: false, err: first.err })
+  return steps
 }
 
 // Windows:任务名记在服务定义里(读不到就按当前用户推)
@@ -281,36 +321,7 @@ function install(spec, { platform = process.platform, home = os.homedir(), runCo
   const steps = []
   const step = (bin, args, tolerate) => { const r = runCommand(bin, args); steps.push({ cmd: [bin, ...args].join(' '), ok: r.ok || !!tolerate, err: r.ok ? '' : r.err }); return r }
   if (platform === 'darwin') {
-    const target = `gui/${uid()}/${LABEL}`
-    const bootoutArgs = ['bootout', target]
-    const out = runCommand('launchctl', bootoutArgs)
-    const absentBefore = !out.ok && launchdServiceMissing(out.err)
-    steps.push({ cmd: ['launchctl', ...bootoutArgs].join(' '), ok: out.ok || absentBefore, err: out.ok || absentBefore ? '' : out.err })
-    // A missing job is normal on first install; any other bootout failure is not.
-    if (!out.ok && !absentBefore) return { file, backup, steps }
-    const unloaded = waitForLaunchdUnload(target, { runCommand, wait, timeoutMs: launchdTimeoutMs, intervalMs: launchdPollMs })
-    steps.push({ cmd: 'launchctl wait for bootout', ok: unloaded.ok, err: unloaded.ok ? '' : unloaded.err })
-    if (!unloaded.ok) return { file, backup, steps }
-
-    const bootstrapArgs = ['bootstrap', `gui/${uid()}`, file]
-    const first = runCommand('launchctl', bootstrapArgs)
-    if (first.ok) steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: true, err: '' })
-    else if (launchdBootstrapRace(first)) {
-      // A race may report EIO even though launchd accepted the job. Since the
-      // previous job was confirmed absent, a now-loaded job is the new one.
-      const after = runCommand('launchctl', ['print', target])
-      if (after.ok) steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: true, err: '' })
-      else if (launchdServiceMissing(after.err)) {
-        wait(100)
-        const retry = runCommand('launchctl', bootstrapArgs)
-        if (retry.ok) steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: true, err: '' })
-        else {
-          const afterRetry = runCommand('launchctl', ['print', target])
-          const loaded = afterRetry.ok
-          steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: loaded, err: loaded ? '' : retry.err })
-        }
-      } else steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: false, err: after.err || first.err })
-    } else steps.push({ cmd: ['launchctl', ...bootstrapArgs].join(' '), ok: false, err: first.err })
+    steps.push(...launchdReload({ label: LABEL, file, runCommand, wait, timeoutMs: launchdTimeoutMs, intervalMs: launchdPollMs }))
   } else if (platform === 'win32') {
     // 先让正在跑的托管进程停掉服务(先请求、宽限期后才强停),再按定义重新注册并启动;
     // schtasks /Create /F 原地替换同名任务
@@ -453,4 +464,4 @@ function uninstall({ platform = process.platform, home = os.homedir(), runComman
   return { file, removed, steps }
 }
 
-module.exports = { LABEL, UNIT, SUPERVISED_ENV, xmlEsc, sdQuote, buildPath, versionedPath, stableNodeBin, envRefs, serviceSpec, launchdPlist, systemdUnit, windowsDefinition, unitPath, render, windowsHint, status, install, restart, restartAsync, stop, start, uninstall, launchdServiceMissing, launchdBootstrapRace, waitForLaunchdUnload }
+module.exports = { LABEL, UNIT, SUPERVISED_ENV, xmlEsc, sdQuote, buildPath, versionedPath, stableNodeBin, envRefs, serviceSpec, launchdPlist, systemdUnit, windowsDefinition, unitPath, render, windowsHint, status, install, restart, restartAsync, stop, start, uninstall, launchdServiceMissing, launchdBootstrapRace, waitForLaunchdUnload, launchdReload, run, uid }

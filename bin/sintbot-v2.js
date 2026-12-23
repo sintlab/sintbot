@@ -12,7 +12,7 @@ const { StateStore } = require('../src/core/store')
 const { createFeishuPlatform, feishuClient } = require('../src/platform/feishu')
 const { createWecomPlatform } = require('../src/platform/wecom')
 const { createSlackPlatform, slackHomeLanguage } = require('../src/platform/slack')
-const { chatLang } = require('../src/chatlang')
+const { chatLang, activeChatLang } = require('../src/chatlang')
 // Executors SintBot installed itself (src/runnerinstall.js) are found after the person's own.
 require('../src/runnerinstall').toolsBinOnPath()
 const { GROUP_COMMANDS, SLACK_COMMANDS } = require('../src/runtimefacts')
@@ -497,6 +497,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
           client = feishuClient(cfg.feishu.appId, cfg.feishu.appSecret)
           adapters.feishu = createFeishuPlatform({ appId: cfg.feishu.appId,
             appSecret: cfg.feishu.appSecret, botOpenId: cfg.feishu.botOpenId,
+            languageOf: chatId => activeChatLang(cfg.groups, chatId, 'feishu'),
             onlyWhenMentioned: cfg.feishu.onlyWhenMentioned === true,
             ws: cfg.feishu.ws || {}, card: cfg.feishu.card || {}, client })
         }
@@ -546,6 +547,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
             const feishuApi = feishuClient(config.feishu.appId, config.feishu.appSecret)
             const adapter = createFeishuPlatform({ appId: config.feishu.appId,
               appSecret: config.feishu.appSecret, botOpenId: config.feishu.botOpenId,
+              languageOf: chatId => activeChatLang(cfg.groups, chatId, 'feishu'),
               onlyWhenMentioned: config.feishu.onlyWhenMentioned === true,
               ws: config.feishu.ws || {}, card: config.feishu.card || {}, client: feishuApi })
             await platform.add('feishu', adapter)
@@ -1000,7 +1002,7 @@ const HELP = `SintBot macOS project-group candidate
 Usage:
   sintbot init [--config <absolute path>] [--data-dir <absolute path>]
   sintbot start [--config <absolute path>] [--data-dir <absolute path>] [--preflight] [--ui] [--ui-host <address>] [--ui-port <port>] [--no-open]
-  sintbot service install|status|start|stop|restart|uninstall [--config <path>] [--data-dir <path>] [--dry-run]  (Windows only)
+  sintbot service install|status|start|stop|restart|uninstall [--data-dir <path>] [--dry-run]  (macOS: also --ui-port <port> --open; Windows: also --config <path>)
   sintbot connect [--config <absolute path>] [--data-dir <absolute path>] [--workdir <absolute path>] [--name <project>] [--provider codex|claude] [--app-id <cli_…>] [--chat <oc_…>] [--basic] [--attach] [--no-open]
   sintbot incident seal --group <oc_…> [--config <absolute path>] [--data-dir <absolute path>] [--reason <text>]
   sintbot config history [--limit <n>] [--data-dir <absolute path>]
@@ -1063,6 +1065,10 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (sub === 'service' && process.platform === 'win32') {
     process.exitCode = await require('../src/servicecmd').runServiceCommand(rest, { entry: __filename })
+    return
+  }
+  if (sub === 'service' && process.platform === 'darwin') {
+    process.exitCode = await require('../src/macservice').runMacServiceCommand(rest, { entry: __filename })
     return
   }
   if (!['init', 'start', 'connect', 'incident', 'config', 'feishu', 'wecom', 'slack', 'browser'].includes(sub)) {

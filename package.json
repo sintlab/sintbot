@@ -1,6 +1,6 @@
 {
   "name": "sintbot",
-  "version": "1.5.18",
+  "version": "1.5.19",
   "private": false,
   "description": "A free, open-source personal AI agent on your Mac: local conversations, Slack and Feishu groups with Codex or Claude Code.",
   "bin": {
@@ -135,6 +135,7 @@
     "src/ipcpath.js",
     "src/leftover.js",
     "src/machinefacts.js",
+    "src/macservice.js",
     "src/modelcatalog.js",
     "src/modelpending.js",
     "src/openurl.js",

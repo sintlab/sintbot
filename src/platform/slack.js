@@ -341,7 +341,14 @@ function messagePayload(channel, content, { threadTs = null, ts = null, actions 
 const FOOTER_MAX = 3000
 function footerBlock(text) {
   let body = String(text == null ? '' : text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  if (body.length > FOOTER_MAX) body = body.slice(0, FOOTER_MAX - 1) + '…'
+  // Too long: the earliest lines (the first steps) go, never the last ones,
+  // which carry who joined, the time, the usage and the model.
+  if (body.length > FOOTER_MAX) {
+    let tail = body.slice(body.length - (FOOTER_MAX - 2))
+    const cut = tail.indexOf('\n')
+    if (cut >= 0 && cut < tail.length - 1) tail = tail.slice(cut + 1)
+    body = '…\n' + tail
+  }
   return { type: 'context', elements: [{ type: 'mrkdwn', text: body, verbatim: true }] }
 }
 // Refusals of the blocks themselves: Slack posts nothing, so the answer can go without the footer.

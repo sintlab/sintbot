@@ -659,6 +659,11 @@ async function connectFlow(argv, d, abort) {
   // Step 6: the folder, config.json (0600 in a 0700 directory) and the README.
   built = core.connectConfig({ ...configInput, chatId })
   if (!built.ok) { decide('config', { code: LOCAL_FAILURE, msg: built.error, observed: { configPath } }); return 1 }
+  // The group this run created keeps the name it was created with, which the
+  // console shows (as for Slack and WeCom below); a group given with --chat
+  // keeps none, as its name is not known here.
+  const created = built.config.groups?.[chatId]
+  if (!givenChatId && created && !created.name) created.name = chatName
   if (selectedCatalog) applyInitialGroupDefaults(built.config, chatId, selectedCatalog)
   let createdDir = false, createdReadme = false, configCommitted = false
   const readme = path.join(workdir, 'README.md')

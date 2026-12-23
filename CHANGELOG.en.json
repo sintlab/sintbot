@@ -1,5 +1,40 @@
 [
   {
+    "version": "1.5.19",
+    "date": "2026-12-23",
+    "name": "A background service from the terminal installer",
+    "items": [
+      {
+        "t": "The one-line installer registers a background service (macOS)",
+        "d": "On macOS, the one-line install now registers SintBot as a background service (started now and at every login) and opens the setup page, so no terminal window has to stay open. Append `-s -- --no-service` to skip it. Manage it afterwards with `service status`, `start`, `stop`, `restart` and `uninstall`; the install guide has the full commands. A computer already running the desktop app or another SintBot background service is left as it is."
+      },
+      {
+        "t": "Reinstalling an executor no longer rolls an upgrade back",
+        "d": "When a new version had to install Claude Code or Codex again as it started, the install could take more than a minute and a half, and the upgrade went back to the old version because the conversations had not connected in time. Reinstalling is now a step of its own (up to 35 minutes), with its own row \"The new version installs a missing executor\" in the upgrade window. This applies to upgrades from 1.5.19 on: the upgrade from 1.5.18 to 1.5.19 still works the old way."
+      },
+      {
+        "t": "Feishu voice messages get an answer",
+        "d": "A voice message in Feishu used to get no response. SintBot now replies that voice messages are not supported yet and asks for text (in English in English conversations), at most once per chat in ten minutes, and starts no task."
+      },
+      {
+        "t": "Slack: the small print under an answer, and code blocks",
+        "d": "When a task had many steps, the grey small print at the end of an answer could lose who joined, the time taken, usage and the model. The earliest steps are now left out first. A ▶ inside a code block is no longer changed."
+      },
+      {
+        "t": "Quota follows a new Claude sign-in",
+        "d": "After signing in to another Claude account from the console, the model cards, the overview and /hud could still show the previous account's quota until the cache expired. They now switch to the new account as soon as the sign-in completes."
+      },
+      {
+        "t": "One failed public address check no longer raises an alarm",
+        "d": "A single failed check of the public address showed it as unreachable in the console. SintBot now checks again a minute later and only then says so."
+      },
+      {
+        "t": "Other fixes",
+        "d": "Setup for a conversation on this computer no longer shows platform steps in the left column; a Feishu group created by the scan keeps its name in the configuration; on Windows the setup page says \"this PC\"; a model card a conversation uses can no longer be saved without its key; closing the robot browser no longer hangs on a connection that never completes; cancelling a pending model change in the console matches it more reliably; Chinese cards show the number of subagents in Chinese."
+      }
+    ]
+  },
+  {
     "version": "1.5.18",
     "date": "2026-12-15",
     "name": "A few fixes",

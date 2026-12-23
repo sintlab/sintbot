@@ -200,9 +200,16 @@ async function providerUsageDetail(provider, io = {}) {
 // Facts that came with a line replace the card's previous ones; facts without
 // a line replace them only when the card has none for this endpoint and key
 // (the line falls back the same way: the last one shown stays).
-const factPrint = (p) => `${(p && p.baseUrl) || ''}|${keyHash((p && p.apiKey) || '')}`
-function rememberFacts(name, provider, detail, ts) {
-  if (!detail || !detail.usage) return
+// A signed-in Claude card's numbers belong to the account signed in when they
+// were read: a sign-in starts a new generation (claudeusage.newSignIn), and
+// what was read before it is neither shown nor kept.
+const loginGen = (p) => {
+  if (!isClaudeLogin(p)) return 0
+  try { return require('./agent/claudeusage').signInGeneration() } catch { return 0 }
+}
+const factPrint = (p) => `${(p && p.baseUrl) || ''}|${keyHash((p && p.apiKey) || '')}|${loginGen(p)}`
+function rememberFacts(name, provider, detail, ts, gen = loginGen(provider)) {
+  if (!detail || !detail.usage || gen !== loginGen(provider)) return
   const print = factPrint(provider)
   const prev = FACTS.get(name)
   if (detail.val || !prev || prev.print !== print) FACTS.set(name, { print, usage: detail.usage, ts })
@@ -236,13 +243,15 @@ async function getUsage(providers = {}, { bin, lang = 'zh' } = {}) {
   const out = {}
   await Promise.all(Object.entries(providers).map(async ([name, p]) => {
     if (!queryable(p)) return
-    const ck = cacheKey(name, lang)
-    const c = CACHE.get(ck)
+    const ck = cacheKey(name, lang), gen = loginGen(p)
+    const c = CACHE.get(ck)?.gen === gen ? CACHE.get(ck) : null
     if (c && Date.now() - c.ts < TTL) { out[name] = c.val; return }
     const detail = await providerUsageDetail(p, { ...(bin ? { bin } : {}), ...(lang === 'en' ? { lang } : {}) })
     const v = detail.val
-    rememberFacts(name, p, detail, Date.now())
-    if (v) { CACHE.set(ck, { val: v, ts: Date.now() }); out[name] = v }
+    // Signed in again while this was asking: the answer is shown but not kept.
+    if (gen !== loginGen(p)) { if (v) out[name] = v; return }
+    rememberFacts(name, p, detail, Date.now(), gen)
+    if (v) { CACHE.set(ck, { val: v, ts: Date.now(), gen }); out[name] = v }
     else if (c) out[name] = c.val // stale fallback
   }))
   return out
@@ -255,16 +264,18 @@ async function getUsage(providers = {}, { bin, lang = 'zh' } = {}) {
 async function refreshUsage(name, provider, { probe = null, now = Date.now, bin, lang = 'zh' } = {}) {
   const ck = cacheKey(name, lang)
   if (!queryable(provider)) { CACHE.delete(name); CACHE.delete(`${name}|en`); return null }
-  const prev = CACHE.get(ck)
+  const gen = loginGen(provider)
+  const prev = CACHE.get(ck)?.gen === gen ? CACHE.get(ck) : null
   CACHE.delete(ck)
   if (isClaudeLogin(provider)) { try { require('./agent/claudeusage').clearCache() } catch { /* best-effort */ } }
   const ask = probe || (async (p, io) => {
     const detail = await providerUsageDetail(p, io)
-    rememberFacts(name, p, detail, now())
+    rememberFacts(name, p, detail, now(), gen)
     return detail.val
   })
   const v = await ask(provider, { ...(bin ? { bin } : {}), ...(lang === 'en' ? { lang } : {}) }).catch(() => null)
-  if (v) CACHE.set(ck, { val: v, ts: now() })
+  if (gen !== loginGen(provider)) return v
+  if (v) CACHE.set(ck, { val: v, ts: now(), gen })
   else if (prev) CACHE.set(ck, prev)
   return v
 }
@@ -290,7 +301,9 @@ function createUsageProbe({ codexUsage = async () => null, probe = providerUsage
     if (!isCodex && !hasUsageApi(provider)) return { supported: false, value: null }
     // 缓存键带上 baseUrl:控制台热改端点(deepseek → minimax)后名字没变,只按名字缓存会让
     // 接下来 60 秒把上一家的余额当成这一家的报出去 —— 换了端点就是换了账,不许串味。
-    const key = name + '|' + ((provider && provider.baseUrl) || '') + (en ? '|en' : '')
+    // A signed-in Claude card: the sign-in generation too (a new account, new numbers).
+    const gen = isCodex ? 0 : loginGen(provider)
+    const key = name + '|' + ((provider && provider.baseUrl) || '') + (en ? '|en' : '') + '|' + gen
     const c = cache.get(key)
     if (c && now() - c.ts < (c.v ? ttl : failTtl)) return { supported: true, value: c.v }
     let v = null
@@ -298,7 +311,7 @@ function createUsageProbe({ codexUsage = async () => null, probe = providerUsage
       if (isCodex) v = await (en ? codexUsage(provider, { lang }) : codexUsage(provider))
       else { const u = await probe(provider, { ...(bin ? { bin } : {}), ...(en ? { lang } : {}) }); v = u ? `${u.label} ${u.value}` : null }
     } catch { v = null }
-    cache.set(key, { v: v || null, ts: now() })
+    if (gen === (isCodex ? 0 : loginGen(provider))) cache.set(key, { v: v || null, ts: now() })
     return { supported: true, value: v || null }
   }
 }

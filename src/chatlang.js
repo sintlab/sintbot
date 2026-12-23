@@ -19,5 +19,11 @@ const chatLang = (group, platform) => (group && isChatLang(group.lang) ? group.l
   : defaultChatLang((group && group.platform) || platform))
 // pick(lang, '中文', 'English')
 const pick = (lang, zh, en) => (lang === 'en' ? en : zh)
+// The language of a conversation that is configured and not paused; null for
+// any other (a paused group stays quiet).
+const activeChatLang = (groups, chatId, platform) => {
+  const group = groups && Object.hasOwn(groups, chatId) ? groups[chatId] : null
+  return group && group.paused !== true ? chatLang(group, platform) : null
+}
 
-module.exports = { CHAT_LANGS, isChatLang, defaultChatLang, chatLang, pick }
+module.exports = { CHAT_LANGS, isChatLang, defaultChatLang, chatLang, pick, activeChatLang }

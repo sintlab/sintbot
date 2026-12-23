@@ -732,6 +732,8 @@ class Engine {
     this.projectMemory = options.projectMemory || null
     this.repoInfo = options.repoInfo || null
     this.activity = options.activity || null
+    // The folder of files the console gave with this conversation's messages, when it has one.
+    this.uploadsFolder = typeof options.uploadsFolder === 'function' ? options.uploadsFolder : null
     this.tz = normalizeTz(cfg.timezone)
     this.rts = new Map()
     // Messages on their way to a receipt, by chat and message ID (see runDurableV2Message).
@@ -942,6 +944,8 @@ baseSkillEnv(chatId) {
       ...(this.slackSocket && g?.platform === 'slack' ? { SBOT_SLACK_SOCKET: this.slackSocket } : {}), ...(g && g.platform ? { SBOT_PLATFORM: g.platform } : {}), TZ: this.tz, ...(this.cfg._path ? { SBOT_CONFIG: this.cfg._path } : {}), ...(this.uiLocalUrl ? { SBOT_UI_URL: this.uiLocalUrl } : {}),
       // The key the console takes a takeover link request from this machine with.
       ...(this.uiLocalUrl && this.uiLocalKey?.() ? { SBOT_UI_KEY: this.uiLocalKey() } : {}),
+      // Files from the console: a turn limited to its project may read this folder too.
+      ...(() => { let dir = null; try { dir = this.uploadsFolder?.(chatId) || null } catch {} return typeof dir === 'string' && dir ? { SBOT_ATTACH_DIR: dir } : {} })(),
       // The robot browser's address, and the file `sintbot browser wake` reads,
       // for the scripts a turn or a scheduled task writes.
       ...(this.browserAvailable?.() && this.browserUrl?.() ? { SBOT_BROWSER_URL: this.browserUrl(),
@@ -3413,8 +3417,19 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
         onDurableEvent: event => {
           projection.accept(event)
           enqueueFrame(event)
+          // The answer while it is written, as the card shows it: nothing
+          // while it may still turn out to be "no reply", its step lines left
+          // out (they are the milestones), a quoted or step line not until it
+          // is whole.
+          let text
+          if (event.type === 'assistant' && event.text && event.sub !== true) {
+            const sofar = projection.streamSnapshot().bufferText, trimmed = sofar.trim()
+            text = !trimmed || NO_REPLY.startsWith(trimmed) ? '' : progress.stripMilestones(sofar.replace(/(^|\n)[ \t]*>[^\n]*$/, '$1'))
+          }
           this._observeActivity('observe', { chatId, receiptId, generation, event,
-            doing: rt.v2Doing, milestones: event.text?.includes('>>') ? progress.milestonesOf(projection.streamSnapshot().bufferText) : undefined })
+            doing: rt.v2Doing, milestones: event.text?.includes('>>') ? progress.milestonesOf(projection.streamSnapshot().bufferText) : undefined,
+            // Phone numbers and emails covered as on the card, unless the group shows them.
+            ...(text === undefined ? {} : { text, pii: job.group?.redactPii !== false }) })
         },
         reteach: rt.v2Brief?.reteach === true,
         onEvent: event => {

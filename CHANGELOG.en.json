@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.5.20",
+    "date": "2026-12-23",
+    "name": "One page per project in the console",
+    "items": [
+      {
+        "t": "One page per project in the console",
+        "d": "The sidebar lists every group, channel and local conversation; click one to open its page. The header has the name, platform, access and project folder, with New conversation, Pause, Stop and the settings at the right; one line below shows the state, model, context and the turns of this conversation; then comes the conversation, with a box at the bottom to send a task. The Groups · Projects page and the Chat page are gone: the model, access and scheduled tasks are in the settings at the top right of a project's page. The overview keeps a table with one row per project. The + beside Projects in the sidebar adds a group project or a new local conversation."
+      },
+      {
+        "t": "The conversation record",
+        "d": "A project's page records only the messages handed to the bot and what the bot wrote, not other people's chat in the group, and nothing is deleted automatically; the record stays in the data directory. After the upgrade, Feishu and Slack groups get their recent conversation back from the latest task records, and local conversations are brought over from their earlier transcript (older lines have no tools or usage). Removing a project archives its record."
+      },
+      {
+        "t": "Answers drawn in full, shown part by part",
+        "d": "Lists, tables, quotes and code blocks in an answer are drawn as written; a code block can be copied and folds after 24 lines. A running task's answer appears part by part, each part as soon as it is written (as on the group card), held in memory only."
+      },
+      {
+        "t": "Screenshots and files with a task",
+        "d": "Paste a screenshot, drop files or pick them in the box, up to 9 per message and 25 MB each. They are kept in the data directory, never in the project folder; in Feishu and Slack projects they also go into the group, and a failure there does not stop the task. Files never sent are cleared after a day; sent ones stay, and the project's settings show how much room they take under Attachments, where you can clear them."
+      },
+      {
+        "t": "Other fixes",
+        "d": "Feishu and Slack icons in the console are single-colour line drawings; the notice a Slack channel or direct message without a project gets, and hints across the console, now point to the new places."
+      }
+    ]
+  },
+  {
     "version": "1.5.19",
     "date": "2026-12-23",
     "name": "A background service from the terminal installer",

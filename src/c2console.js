@@ -12,6 +12,10 @@ const { createC2ChatFacts } = require('./c2chatfacts')
 // A host facade over existing v2 authorities, not a second execution engine.
 // The allowlist applies after the existing console's authentication boundary.
 const READ_PATHS = ['/api/wecom/chats', '/api/wecom/attach', '/api/feishu/attach', '/api/slack/channels', '/api/slack/attach', '/api/slack/manifest', '/api/slack/proxy', '/api/state', '/api/events', '/api/inbox', '/api/activity', '/api/activity/detail',
+  // A page of one conversation's record (src/ui/conversations.js), as the core draws it.
+  '/api/conversation',
+  // A file the console gave with a message, by id, and how much a conversation's files take (src/ui/uploads.js).
+  '/api/upload', '/api/uploads',
   '/api/codex/models', '/api/usage',
   // The overview's model usage card, from the usage caches.
   '/api/usage/view',
@@ -101,6 +105,8 @@ const WRITE_PATHS = ['/api/wecom/attach', '/api/wecom/attach/cancel', '/api/weco
   // A line typed into a local conversation enters the same service ingress as
   // a group message and takes the same durable receipt.
   '/api/local/send',
+  // A file for the next message (its bytes are the body), and taking away a conversation's files.
+  '/api/upload', '/api/uploads/clear',
   // Seal a held group: only offered where launchd starts the service again
   // after the stop (see src/c2consoleseal.js).
   '/api/groups/seal',
@@ -119,7 +125,8 @@ const { groupBrain } = require('./core/brain')
 const { pendingBrainOf, pendingBrainRev } = require('./groupbrain')
 const { codexCatalogWindows, windowForProvider } = require('./agent/modelwindows')
 const { GROUP_COMMANDS } = require('./runtimefacts')
-const { contextView } = require('./agent/privatecore')
+const { contextView, conversationStep } = require('./agent/privatecore')
+const { turnLine } = require('./ui/conversations')
 
 // What the context bar says about compaction for one conversation: the two
 // lines, a running compaction and the last outcome, as the core reads the
@@ -141,6 +148,10 @@ function brainFields(group, name, provider, cfg) {
 }
 
 function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = () => new Map(), activity = null, store = null,
+  // The conversation record (src/ui/conversations.js); null where this run keeps none.
+  conversations = null,
+  // The files given with messages from the console (src/ui/uploads.js); null where this run keeps none.
+  uploads = null,
   assertWriterLock, validateConfig, applyConfig, beforeWrite = () => true,
   appliedResets = () => [], now = Date.now,
   // Whether a group's task settings would wait, and the change held for its
@@ -184,6 +195,8 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     localChat: typeof getLocal === 'function',
     sealHeld: typeof sealHeld === 'function',
     restart: typeof restartService === 'function',
+    // Files may go with a message from the console (src/ui/uploads.js), at most so many of so large.
+    files: uploads ? { bytes: uploads.limits.bytes, count: uploads.limits.files } : null,
     groupCommands: GROUP_COMMANDS,
     reason: '此操作尚未接入当前版本的持久处理流程，未执行。',
     summary: '实时状态、认证管理、停止任务、空闲群开新会话、支持忙时跟进的控制台插话、绑定新群、群的模型切换（Codex / Claude Code；任务进行中改的下个任务起生效）、空闲群的项目目录修改、模型的添加与设置，以及后台运行时的软件升级已接入；项目目录等其余设置在该群有任务或未结记录时不能修改，这时也不能开新会话；改模型的型号、后端或端点时，用它的群须空闲，并会开始新的一段对话。插话会把这句话（标着「管理员」）和回复都发进群，群忙时按该群的忙时跟进设置尝试加入当前任务，关闭或暂不支持时排队；确认模型读取后才显示已加入；静默插话和不回复的插话暂不支持。定时任务已接入：到点在会话里发一行并按普通消息处理、只发一句话，或在项目目录运行一条命令；同一次至多触发一次，错过的不补。可以移除群项目、解散飞书群：群里须没有任务在进行，暂停或出故障的群也能移除，它的记录归档保留、不会重发。移除模型和画布暂不可用。',
@@ -343,19 +356,23 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
       concurrency: { active: capacity.active, max: capacity.maxConcurrent },
       queue, waiting: capacity.waiting, held: heldGroups.size, groups }
   }
+  // The receipts a conversation's journal holds unsettled that the activity
+  // record has no row for: registered and waiting, or started.
+  function pendingReceipts(chatId, binding, snap = binding.journal.consoleSnapshot?.() || binding.journal.snapshot()) {
+    const rt = binding.engine.rts.get(chatId)
+    return snap.receipts.pending.filter(receipt => !activity?.has(chatId, receipt.id)).map(receipt => ({ id: receipt.id,
+      ts: receipt.acceptedAt, running: !!rt?.v2RunningJobs?.some(job => job.msg?._c2ReceiptId === receipt.id) }))
+  }
   function getActivity() {
     const cfg = getConfig(), items = []
     for (const [chatId, binding] of bindings()) {
       const snap = binding.journal.consoleSnapshot?.() || binding.journal.snapshot()
-      const rt = binding.engine.rts.get(chatId)
       const group = cfg.groups[chatId]?.name || chatId.slice(-8)
-      for (const receipt of snap.receipts.pending) {
-        if (activity?.has(chatId, receipt.id)) continue
-        const running = rt?.v2RunningJobs?.some(job => job.msg?._c2ReceiptId === receipt.id)
+      for (const { id, ts, running } of pendingReceipts(chatId, binding, snap)) {
         // A row drawn from the receipt alone has no message text: the service's
         // own words take its place, in both interface languages (the panel is
         // outside the page's translation, and one update reaches every page).
-        items.push({ id: receipt.id, chatId, group, ts: receipt.acceptedAt,
+        items.push({ id, chatId, group, ts,
           kind: running ? 'start' : 'done', status: running ? 'running' : '等待处理',
           text: running ? '正在处理群消息' : '消息已登记，等待处理',
           textEn: running ? 'Processing a group message' : 'Message recorded, waiting to be processed', sender: '' })
@@ -391,6 +408,112 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     return { epoch: meta.epoch, revision: meta.revision, storageError: !!meta.storageError, groups,
       total: rows.length, activity: rows.slice(offset, offset + limit) }
   }
+  // One page of a conversation's record, drawn by the core from the lines'
+  // metadata. The newest page also carries the conversation's turns still
+  // open: each activity row not yet closed, then each receipt the activity
+  // record has no row for (no body), after the record's lines in the order
+  // they were accepted. Null for a conversation not configured.
+  const servesChat = chatId => typeof chatId === 'string' && !!chatId && Object.hasOwn(getConfig().groups || {}, chatId)
+  // The files a message is about to carry, as the model is told them (the
+  // core lists them after the words, in the conversation's language), and as
+  // the platform is given them. A reason instead when they cannot go.
+  function attach(chatId, text, ids, lang) {
+    if (!uploads || !servesChat(chatId)) return { reason: 'files' }
+    let files
+    try { files = uploads.pick(chatId, ids) } catch (error) { return { reason: error?.reason || 'files' } }
+    const dir = uploads.folder(chatId)
+    if (!dir) return { reason: 'files-gone' }
+    // A list the built-in core will not word (a name it does not take) is refused as files, not as a fault.
+    let made
+    try {
+      made = conversationStep({ op: 'attach', lang: lang === 'en' ? 'en' : 'zh', text: String(text ?? ''), dir,
+        files: files.map(file => ({ name: file.name, stored: path.basename(file.path), image: file.shown, size: file.size })) })
+    } catch { return { reason: 'files' } }
+    return { text: made.text, files: files.map(file => ({ path: file.path, name: file.name, image: file.shown, size: file.size })) }
+  }
+  // A message's words and the files its list names, for the page.
+  function splitFiles(chatId, dir, text) {
+    if (!dir || typeof text !== 'string' || !text.includes(dir)) return { text, files: null }
+    try {
+      const found = conversationStep({ op: 'attached', text, dir })
+      return found.ids.length ? { text: found.text, files: uploads.describe(chatId, found.ids) } : { text, files: null }
+    } catch { return { text, files: null } }
+  }
+  function conversationPage(chatId, { before = null, limit } = {}) {
+    const cfg = getConfig()
+    if (typeof chatId !== 'string' || !chatId || !Object.hasOwn(cfg.groups || {}, chatId) || !conversations) return null
+    const filesDir = uploads?.folder(chatId) || null
+    const page = conversations.page(chatId, { before, limit })
+    const byTime = (a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0)
+    const open = []
+    if (before === null || before === undefined || before === '') {
+      const seen = new Set(page.lines.filter(line => line.t === 'turn').map(line => line.id))
+      for (const row of activity?.list({ chatId, limit: 100 }).activity || []) {
+        if (row.kind !== 'start' || seen.has(row.id)) continue
+        const full = activity.detail(chatId, row.id)
+        if (!full) continue
+        seen.add(row.id)
+        open.push({ line: { ...turnLine(full), doing: Array.isArray(full.doing) ? full.doing : [], reply: activity.liveText?.(chatId, row.id) || '' }, open: true, bare: false })
+      }
+      const binding = bindings().get(chatId)
+      for (const receipt of binding ? pendingReceipts(chatId, binding) : []) {
+        if (seen.has(receipt.id)) continue
+        seen.add(receipt.id)
+        open.push({ line: turnLine({ id: receipt.id, ts: receipt.ts, status: receipt.running ? 'running' : '等待处理' }), open: true, bare: true })
+      }
+    }
+    // A task's question and the notices under it are written before the task's
+    // own line, which is added when it closes. A page that would begin between
+    // them begins earlier instead, at the first line one of its tasks names,
+    // so the question is not shown on two pages nor a notice left on its own.
+    let stored = page.lines, cursor = page.before
+    for (let round = 0; round < 3 && cursor !== null; round++) {
+      const named = new Set()
+      for (const line of [...stored, ...open.map(item => item.line)]) {
+        if (line.t !== 'turn') continue
+        for (const m of line.messages) if (m && typeof m.sourceMessageId === 'string' && m.sourceMessageId) named.add(m.sourceMessageId)
+      }
+      if (!named.size) break
+      const behind = conversations.page(chatId, { before: cursor, limit: 60 })
+      const at = behind.lines.findIndex(line => line.t === 'in' ? named.has(line.id)
+        : line.t === 'out' && (named.has(line.id) || typeof line.replyTo === 'string' && named.has(line.replyTo)))
+      if (at < 0) break
+      stored = behind.lines.slice(at).concat(stored)
+      cursor = at === 0 ? behind.before : String(behind.offsets[at])
+    }
+    const lines = stored.map(line => ({ line, open: false, bare: false })).sort((a, b) => byTime(a.line, b.line))
+    lines.push(...open.sort((a, b) => byTime(a.line, b.line)))
+    const count = list => Array.isArray(list) ? list.reduce((sum, item) => sum + (Number.isSafeInteger(item?.count) && item.count > 0 ? item.count : 1), 0) : 0
+    const asked = line => line.messages.filter(m => m && typeof m === 'object')
+    const meta = ({ line, open, bare }) => line.t === 'turn'
+      ? { t: 'turn', id: line.id, status: String(line.status ?? ''), open, bare,
+        messageIds: asked(line).map(m => m.sourceMessageId).filter(id => typeof id === 'string' && id),
+        reply: !!line.reply, err: !!line.err, tools: count(line.tools), milestones: Array.isArray(line.milestones) ? line.milestones.length : 0,
+        subs: Number.isSafeInteger(line.subs?.n) && line.subs.n > 0 ? line.subs.n : 0, tokens: !!line.tokens }
+      : line.t === 'in' ? { t: 'in', id: line.id, slash: line.text.trimStart().startsWith('/') }
+        : { t: 'out', id: line.id, tone: line.tone, replyTo: typeof line.replyTo === 'string' && line.replyTo ? line.replyTo : null }
+    const { blocks } = conversationStep({ op: 'page', lines: lines.map(meta) })
+    const groupStore = bindings().get(chatId)?.engine?.store || store
+    let stats = null
+    try { stats = groupStore?.getSessionStats?.(chatId) || null } catch { stats = null }
+    const number = value => Number.isFinite(value) && value >= 0 ? value : 0
+    return { chatId, storageError: conversations.status().storageError === true, before: cursor,
+      session: stats && typeof stats === 'object' ? { turns: number(stats.turns), in: number(stats.in), out: number(stats.out) } : null,
+      blocks: blocks.map(block => {
+        const { line, open, bare } = lines[block.line]
+        if (block.show !== 'turn') {
+          const { text, files } = splitFiles(chatId, filesDir, line.text)
+          return { id: line.id, type: line.t, ts: line.ts, tone: block.tone, sender: line.sender || '', text, ...(files ? { files } : {}) }
+        }
+        return { id: line.id, type: 'turn', ts: line.ts, open, bare, tone: block.tone, tag: block.tag, parts: block.parts,
+          asks: asked(line).map(m => { const { text, files } = splitFiles(chatId, filesDir, m.text); return { id: m.sourceMessageId || m.id, sender: m.sender, text, state: m.state, ...(files ? { files } : {}) } }),
+          notes: block.notes.map(at => ({ id: lines[at].line.id, ts: lines[at].line.ts, text: lines[at].line.text })),
+          reply: line.reply, err: line.err, tools: line.tools, milestones: line.milestones,
+          doing: Array.isArray(line.doing) ? line.doing : [], tokens: line.tokens, subs: line.subs,
+          startedAt: line.startedAt, endedAt: line.endedAt, ms: line.ms, model: line.model, runner: line.runner,
+          effort: line.effort, truncated: line.truncated }
+      }) }
+  }
   return {
     capabilities,
     beginTrial: controller => trials.begin(controller),
@@ -399,6 +522,17 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     providerSupported: provider => SUPPORTED_RUNNERS.includes(provider?.runner || 'claude'),
     getLiveState, getActivity, activityPage,
     activityDetail(chatId, id) { return getConfig().groups?.[chatId] ? activity?.detail(chatId, id) || null : null },
+    conversationPage,
+    serves: servesChat,
+    // Files given with messages (src/ui/uploads.js): null when this run keeps none.
+    files: uploads ? {
+      limits: uploads.limits,
+      receive: (chatId, stream, meta) => servesChat(chatId) ? uploads.receive(chatId, stream, meta) : Promise.reject(Object.assign(new Error('unbound'), { reason: 'unbound' })),
+      get: (chatId, id) => servesChat(chatId) ? uploads.get(chatId, id) : null,
+      usage: chatId => servesChat(chatId) ? uploads.usage(chatId) : null,
+      clear: chatId => { if (!servesChat(chatId)) return null; held(); return uploads.clear(chatId) },
+      attach, sent: (chatId, ids) => uploads.sent(chatId, ids), went: (chatId, ids) => uploads.went(chatId, ids), unsent: (chatId, ids) => uploads.unsent(chatId, ids),
+    } : null,
     // What the proxy notice needs from this run: the proxy saved at start,
     // whether launchd brings the service back, whether a restart would wait.
     proxyFacts: () => ({ started: String(startedProxy || ''), managed: typeof restartService === 'function',
@@ -532,7 +666,9 @@ function createC2Console(options = {}) {
       activity: changed, groups, removed: [...before.keys()].filter(id => !current.has(id)) })
     previous = page
   })
-  return { ...ui, facade, close() { unsubscribe?.(); ui.close() } }
+  // What a running task is saying, as it is written (only of a project this console serves).
+  const unsubscribeLive = options.activity?.subscribeLive?.(frame => { if (facade.serves(frame.chatId)) ui.pushEvent('conversation-live', frame) })
+  return { ...ui, facade, close() { unsubscribe?.(); unsubscribeLive?.(); ui.close() } }
 }
 
 module.exports = { createC2Console, createC2ConsoleFacade }

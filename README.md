@@ -83,7 +83,7 @@ Choose a model for each project and keep durable context in shared project notes
 | **Scheduled tasks** | Cron, aliases such as `daily`, or plain “every day at 09:00”. A task can wake the agent, post a reminder or run a script, once or on a schedule. |
 | **Design** | Design pages and interfaces in the project itself, from a description or a reference image, and review the result in the chat. |
 | **Files & browser** | Screenshots, pages and other results come back to the chat as files. When a browser task needs sign-in or verification, a group member takes over through a one-time link. |
-| **Console** | One local page for groups, projects, models, permissions, plugins, running tasks, queues and live activity. Available in English or Chinese. |
+| **Console** | A local web page with a page per project: its conversation, and a box to send tasks with screenshots and files. Models, permissions, plugins, scheduled tasks and queues are managed there too. Available in English or Chinese. |
 | **Operations** | Manage task limits and concurrency, follow failures and check progress from the console. Preserve task state when investigating an interrupted run. |
 
 ## Everyday use

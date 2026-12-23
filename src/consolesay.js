@@ -104,12 +104,42 @@ function createConsoleSay({ getPlatform, getGroup, handle, locate, log = () => {
 // (上次在发出之后被拒)⇒ 沿用群里已有的那行再试,不发第二行。这张表只在本进程内有效:服务重启后
 // 同一个键当作新的一次;已登记的那笔由启动恢复按现有规则收尾(回在那行字下面),不会重跑。
 const FEISHU_MESSAGE_ID = /^om_[A-Za-z0-9_-]{1,124}$/
+const FILE_TIMEOUT_MS = 60_000
 const CONFIRM_MS = 5000
 const POLL_MS = 10
 const MAX_REQUESTS = 256
 // 群里被拒时(注入后、收据前)服务给的原因 → 控制台的说法
 const REJECTION_REASONS = { 'group-held': 'held', 'group-recovering': 'recovering',
   upgrading: 'upgrading', 'stop-pending': 'busy', 'skip-pending': 'busy' }
+
+// The files an administrator gave with the line, into the conversation right
+// after it: through an adapter that takes a path (Feishu) or the bytes (Slack,
+// WeCom). All at once and under one time limit, so nine files hold the line
+// no longer than one; each is tried once, and a failure is counted and logged
+// and never stops the line, which carries the files' list for the model
+// either way. (They may land in the conversation in another order.)
+async function postFiles(platform, chatId, files, log, timeoutMs = FILE_TIMEOUT_MS) {
+  let timer = null
+  const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), timeoutMs) })
+  deadline.catch(() => {})
+  const one = file => {
+    const sending = typeof platform.sendFilePath === 'function'
+      ? Promise.resolve().then(() => platform.sendFilePath(chatId, file.path, { image: file.image === true, size: file.size, name: file.name }))
+      : typeof platform.sendMedia === 'function'
+        ? require('node:fs').promises.readFile(file.path).then(bytes => platform.sendMedia(chatId, bytes, { filename: file.name, type: file.image ? 'image' : 'file' }))
+        : Promise.reject(new Error('this platform takes no files'))
+    return Promise.race([sending, deadline]).then(result => { if (result === null || result === false) throw new Error('not confirmed') })
+  }
+  try {
+    const results = await Promise.allSettled(files.map(one))
+    let posted = 0, failed = 0
+    for (const result of results) {
+      if (result.status === 'fulfilled') posted++
+      else { failed++; log('say(files): ' + (result.reason?.message || result.reason)) }
+    }
+    return { posted, failed }
+  } finally { clearTimeout(timer) }
+}
 
 function refusalOf(value) {
   if (value && value.quarantined) return 'quarantined'
@@ -129,7 +159,7 @@ function refusalOf(value) {
 function createDurableConsoleSay({ getPlatform, getGroup, gate, route, receiptState,
   locate = () => ({ state: 'accepted' }),
   log = () => {}, now = () => Date.now(), sendTimeoutMs = SEND_TIMEOUT_MS,
-  confirmMs = CONFIRM_MS, pollMs = POLL_MS, maxRequests = MAX_REQUESTS } = {}) {
+  confirmMs = CONFIRM_MS, pollMs = POLL_MS, maxRequests = MAX_REQUESTS, fileTimeoutMs = FILE_TIMEOUT_MS } = {}) {
   for (const hook of [getPlatform, getGroup, gate, route, receiptState, locate, log, now]) {
     if (typeof hook !== 'function') throw new TypeError('durable console say needs explicit hooks')
   }
@@ -156,7 +186,7 @@ function createDurableConsoleSay({ getPlatform, getGroup, gate, route, receiptSt
     })()
   }
 
-  async function attempt(platform, chatId, body, shown, key) {
+  async function attempt(platform, chatId, body, shown, key, files, told) {
     let shownId = posted.get(key) || null
     if (shownId && receiptState(chatId, receiptOf(chatId, shownId))) {
       return { ok: true, where: { state: 'duplicate' } }
@@ -171,6 +201,8 @@ function createDurableConsoleSay({ getPlatform, getGroup, gate, route, receiptSt
         return { ok: false, reason: 'shown-failed' }
       }
       remember(key, shownId)
+      // The files go right under the line, before the turn can answer it.
+      if (files.length) told.files = await postFiles(platform, chatId, files, log, fileTimeoutMs)
       // 发送期间再次检查暂停、停止、维护及容量，正常忙时仍走统一入口
       const late = gate(chatId)
       if (late) return { ok: false, reason: late === 'busy' ? 'busy-after-post' : late }
@@ -199,9 +231,12 @@ function createDurableConsoleSay({ getPlatform, getGroup, gate, route, receiptSt
     return { ok: false, reason: refusalOf(value) }
   }
 
-  return async function say(chatId, text, shown, quiet, { requestId } = {}) {
+  // `files`: what the console gave with the line ({ path, name, image, size }),
+  // already listed in `text` for the model; posted once, with the line.
+  return async function say(chatId, text, shown, quiet, { requestId, files = [] } = {}) {
     const platform = getPlatform(chatId)
     if (!platform || typeof platform.send !== 'function') return { ok: false, reason: 'no-daemon' }
+    if (!Array.isArray(files)) return { ok: false, reason: 'files' }
     const g = getGroup(chatId)
     if (!g) return { ok: false, reason: 'unbound' }
     if (g.paused) return { ok: false, reason: 'paused' }
@@ -214,8 +249,10 @@ function createDurableConsoleSay({ getPlatform, getGroup, gate, route, receiptSt
     try { key = syntheticSource({ kind: 'console', chatId, requestId }).sourceId }
     catch { return { ok: false, reason: 'request-id' } }
     const prior = inflight.get(key)
+    const told = { files: null }
     const run = (prior ? prior.then(() => {}, () => {}) : Promise.resolve())
-      .then(() => attempt(platform, chatId, body, shown, key))
+      .then(() => attempt(platform, chatId, body, shown, key, files, told))
+      .then(result => told.files ? { ...result, files: told.files } : result)
     inflight.set(key, run)
     const clear = () => { if (inflight.get(key) === run) inflight.delete(key) }
     run.then(clear, clear)
@@ -226,4 +263,4 @@ function createDurableConsoleSay({ getPlatform, getGroup, gate, route, receiptSt
   }
 }
 
-module.exports = { createConsoleSay, createDurableConsoleSay }
+module.exports = { createConsoleSay, createDurableConsoleSay, postFiles }

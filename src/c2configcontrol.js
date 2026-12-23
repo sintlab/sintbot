@@ -45,7 +45,7 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
   assertWriterLock, store = null, activateRoute = null, deactivateRoute = null, removalBlocked = null,
   probeRunner = assertRunnerExecutable,
   isFrozen = () => false, validateConnectionAddition = null, activateConnection = null,
-  onApplied = null, log = () => {}, env = process.env } = {}) {
+  onApplied = null, retireConversation = null, log = () => {}, env = process.env } = {}) {
   if (!installation?.cfg?._path || typeof getBindings !== 'function' ||
       typeof getHeld !== 'function' || typeof isFrozen !== 'function' ||
       typeof assertWriterLock !== 'function' ||
@@ -53,6 +53,7 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
       activateRoute !== null && typeof activateRoute !== 'function' ||
       deactivateRoute !== null && typeof deactivateRoute !== 'function' ||
       removalBlocked !== null && typeof removalBlocked !== 'function' ||
+      retireConversation !== null && typeof retireConversation !== 'function' ||
       typeof probeRunner !== 'function') {
     throw new TypeError('Configuration control needs live installation authority')
   }
@@ -401,6 +402,12 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
           const from = path.join(stateDir, entry.journal)
           if (fs.existsSync(from)) fs.renameSync(from, path.join(stateDir, entry.archive))
         } catch (error) { log(`group ${entry.chatId}: journal not archived yet: ${error?.message || String(error)}`) }
+        // The console's conversation record goes to the same place, unchanged.
+        if (retireConversation) {
+          try { retireConversation(entry.chatId, path.join(stateDir, RETIRED_DIR)) } catch (error) {
+            log(`group ${entry.chatId}: conversation record not archived: ${error?.message || String(error)}`)
+          }
+        }
       }
     }
     const bindings = getBindings()

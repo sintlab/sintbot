@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '576b7ad2582868519d28ac09e16854d9ab4e94c440b27c410e36f5e4d00775d6'
+const EXPECTED_SHA256 = 'ec46bf50d23b0bba877e493ecb16f74b22ad431975be159bee5dcf46f4bee62d'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 60) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 61) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1127,6 +1127,35 @@ function groupsView(input) {
   return value
 }
 
+// ABI 61: the console's conversation record. "keep": whether a line that
+// passed through a platform adapter is stored and as what, from the facts of
+// that one call. "page": the blocks one page of the record is drawn with,
+// from its lines' metadata (no bodies); each block names its line by index.
+const CONVERSATION_SHOW = { turn: 'turn', in: 'in', out: 'out' }
+function conversationStep(input) {
+  const value = coreJson('conversation_step', input, 'decide the conversation record')
+  let ok = isObject(value)
+  if (ok && input?.op === 'keep') {
+    ok = typeof value.keep === 'boolean' && (value.keep
+      ? ['in', 'out'].includes(value.as) && ['plain', 'note'].includes(value.tone)
+      : value.as === null && value.tone === null)
+  } else if (ok && input?.op === 'attach') {
+    ok = typeof value.text === 'string' && value.text.length > 0
+  } else if (ok && input?.op === 'attached') {
+    ok = typeof value.text === 'string' && isStringList(value.ids) && value.ids.every(id => /^[0-9a-f]{32}$/.test(id))
+  } else if (ok) {
+    const lines = Array.isArray(input?.lines) ? input.lines : []
+    const at = index => Number.isSafeInteger(index) && index >= 0 && index < lines.length
+    ok = Array.isArray(value.blocks) && value.blocks.every(block => isObject(block) && at(block.line) &&
+      CONVERSATION_SHOW[lines[block.line]?.t] === block.show && typeof block.tone === 'string' &&
+      (block.show !== 'turn' || (['busy', 'ok', 'off', 'att'].includes(block.tone) &&
+        (block.tag === null || typeof block.tag === 'string') && isStringList(block.parts) &&
+        Array.isArray(block.notes) && block.notes.every(note => at(note) && lines[note].t === 'out'))))
+  }
+  if (!ok) throw new Error('SintBot binary core returned an invalid conversation step')
+  return value
+}
+
 // The overview's model usage card: one cell per model with its rows, and the
 // one-line summary, from each model's usage facts as the host has them (the
 // raw results of the usage queries). The page draws the codes and numbers.
@@ -1408,4 +1437,4 @@ function modelDefaults(runner) {
   return value
 }
 
-module.exports = { ...entries, terminalClosure: guarded(terminalClosure), claudeEventRole: guarded(claudeEventRole), agentsStep: guarded(agentsStep), agentsView: guarded(agentsView), quotaNotice: guarded(quotaNotice), failureNotice: guarded(failureNotice), queueNotice: guarded(queueNotice), brainChange: guarded(brainChange), modelDefaults: guarded(modelDefaults), claudePluginPlan: guarded(claudePluginPlan), identityView: guarded(identityView), idleCompactHold: guarded(idleCompactHold), contextView: guarded(contextView), proxyView: guarded(proxyView), endpointStep: guarded(endpointStep), browserStep: guarded(browserStep), scheduleStep: guarded(scheduleStep), unfinishedStep: guarded(unfinishedStep), firstUseStep: guarded(firstUseStep), briefStep: guarded(briefStep), groupsView: guarded(groupsView), usageView: guarded(usageView), machineView: guarded(machineView), resumeCheck: guarded(resumeCheck), classifyErrorCode: guarded(classifyErrorCode), engineStep, resetBinaryCore, HUMAN_BY_KIND: HUMAN, slackManifestShapeOk }
+module.exports = { ...entries, terminalClosure: guarded(terminalClosure), claudeEventRole: guarded(claudeEventRole), agentsStep: guarded(agentsStep), agentsView: guarded(agentsView), quotaNotice: guarded(quotaNotice), failureNotice: guarded(failureNotice), queueNotice: guarded(queueNotice), brainChange: guarded(brainChange), modelDefaults: guarded(modelDefaults), claudePluginPlan: guarded(claudePluginPlan), identityView: guarded(identityView), idleCompactHold: guarded(idleCompactHold), contextView: guarded(contextView), proxyView: guarded(proxyView), endpointStep: guarded(endpointStep), browserStep: guarded(browserStep), scheduleStep: guarded(scheduleStep), unfinishedStep: guarded(unfinishedStep), firstUseStep: guarded(firstUseStep), briefStep: guarded(briefStep), groupsView: guarded(groupsView), conversationStep: guarded(conversationStep), usageView: guarded(usageView), machineView: guarded(machineView), resumeCheck: guarded(resumeCheck), classifyErrorCode: guarded(classifyErrorCode), engineStep, resetBinaryCore, HUMAN_BY_KIND: HUMAN, slackManifestShapeOk }

@@ -17,7 +17,7 @@ const { chatLang, activeChatLang } = require('../src/chatlang')
 require('../src/runnerinstall').toolsBinOnPath()
 const { GROUP_COMMANDS, SLACK_COMMANDS } = require('../src/runtimefacts')
 const { createMultiPlatform } = require('../src/platform/multi')
-const { createLocalPlatform } = require('../src/platform/local')
+const { createLocalPlatform, readLocalTranscript } = require('../src/platform/local')
 const { isC2InputRejection, answerC2InputRejection } = require('../src/core/c2inputrejection')
 
 // Answers stream into the reply card while the model works. The card is
@@ -357,9 +357,44 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
     // First use (src/firstuse.js): each closed turn is told to the record of
     // this installation's first successful task; the core decides what counts.
     let firstUse = null
+    // The console's conversation record (src/ui/conversations.js): for each
+    // configured conversation, what was said in it through its platform and
+    // each closed turn. Written only under the writer lock; a failure is
+    // logged and costs nothing else. A local conversation without a record
+    // yet first takes in its transcript, so its earlier turns, handed over
+    // below, are not added again. A preflight keeps nothing.
+    const conversations = require('../src/ui/conversations').createConversations({
+      dir: path.join(stateDir, 'conversations'), canWrite: assertWriterLock,
+      onAppend: event => ui?.pushEvent('conversation', event),
+      log: message => process.stderr.write(`Console · ${message}\n`) })
+    const configured = chatId => Object.hasOwn(cfg.groups || {}, chatId)
+    // Files given with messages from the console (src/ui/uploads.js): a folder
+    // per conversation under the data directory. Ones never sent go after a day.
+    const uploads = require('../src/ui/uploads').createUploads({ dir: path.join(stateDir, 'uploads'), canWrite: assertWriterLock,
+      log: message => process.stderr.write(`Console · ${message}\n`) })
+    if (!preflightOnly) {
+      const sweep = () => { try { uploads.sweep() } catch (error) { process.stderr.write(`Console · uploads not swept: ${error?.message || error}\n`) } }
+      sweep(); setInterval(sweep, 60 * 60 * 1000).unref()
+    }
+    if (!preflightOnly) {
+      for (const chatId of Object.keys(cfg.groups || {})) {
+        if (chatPlatform(cfg, chatId) !== 'local') continue
+        try { conversations.importLocal(chatId, readLocalTranscript(stateDir, chatId)) } catch (error) {
+          process.stderr.write(`Console · local conversation ${chatId} not taken into its record: ${error?.message || error}\n`)
+        }
+      }
+    }
+    // Each platform adapter as the record sees it: what comes in and what the
+    // service sends are offered to the core's keep step (src/platform/recorded.js).
+    const recorded = (name, adapter) => require('../src/platform/recorded').recordPlatform(adapter, { name,
+      keep: facts => require('../src/agent/privatecore').conversationStep({ op: 'keep', ...facts }),
+      record: (chatId, line) => conversations.record(chatId, line), isBound: configured,
+      log: message => process.stderr.write(`Console · ${message}\n`) })
     activity = require('../src/ui/liveactivity').createLiveActivity({
       file: path.join(stateDir, 'activity-v1.json'), canWrite: assertWriterLock,
       onClose: value => firstUse?.observe(value),
+      // A closed turn into the record; one of a conversation no longer configured is not kept.
+      onTurn: preflightOnly ? null : row => !configured(row.chatId) || conversations.turn(row),
       log: message => process.stderr.write(`Console · ${message}\n`) })
     if (!preflightOnly) {
       try {
@@ -487,25 +522,25 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
         // The console's own conversations are always available, so one can be
         // added online. Feishu joins when its credentials are configured; an
         // installation of local conversations alone opens no outside connection.
-        const local = createLocalPlatform({ stateDir,
+        const local = recorded('local', createLocalPlatform({ stateDir,
           senderName: (() => { try { return require('node:os').userInfo().username } catch { return '' } })(),
           onEvent: event => ui?.pushEvent('local-message', event),
-          log: message => process.stderr.write(`Local chat · ${message}\n`) })
+          log: message => process.stderr.write(`Local chat · ${message}\n`) }))
         const adapters = { local }
         let client = null
         if (platformsConfigured(cfg).feishu) {
           client = feishuClient(cfg.feishu.appId, cfg.feishu.appSecret)
-          adapters.feishu = createFeishuPlatform({ appId: cfg.feishu.appId,
+          adapters.feishu = recorded('feishu', createFeishuPlatform({ appId: cfg.feishu.appId,
             appSecret: cfg.feishu.appSecret, botOpenId: cfg.feishu.botOpenId,
             languageOf: chatId => activeChatLang(cfg.groups, chatId, 'feishu'),
             onlyWhenMentioned: cfg.feishu.onlyWhenMentioned === true,
-            ws: cfg.feishu.ws || {}, card: cfg.feishu.card || {}, client })
+            ws: cfg.feishu.ws || {}, card: cfg.feishu.card || {}, client }))
         }
         if (platformsConfigured(cfg).wecom) {
-          adapters.wecom = createWecomPlatform({ botId: cfg.wecom.botId, secret: cfg.wecom.secret,
+          adapters.wecom = recorded('wecom', createWecomPlatform({ botId: cfg.wecom.botId, secret: cfg.wecom.secret,
             botName: cfg.wecom.botName, cli: false, pollSec: 0,
             inboxDir: require('node:path').join(stateDir, 'wecom-inbox'),
-            log: message => process.stderr.write(`WeCom · ${message}\n`) })
+            log: message => process.stderr.write(`WeCom · ${message}\n`) }))
         }
         // Slack on the durable route: reserved identities, plain replies, one
         // attempt per message. People type the group commands with `!`.
@@ -523,7 +558,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
           progressFile: path.join(stateDir, require('../src/slackprogressledger').FILE),
           languageOf: chatId => chatLang(cfg.groups?.[chatId], 'slack'), homeLanguage: () => slackHomeLanguage(cfg.groups),
           log: message => process.stderr.write(`Slack · ${message}\n`) })
-        if (platformsConfigured(cfg).slack) adapters.slack = slackAdapter(cfg)
+        if (platformsConfigured(cfg).slack) adapters.slack = recorded('slack', slackAdapter(cfg))
         const platform = createMultiPlatform({ adapters,
           resolve: chatId => chatPlatform(cfg, chatId) })
         const senders = {
@@ -535,27 +570,27 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
         liveTransport = { platform, sender,
           addWecom: async config => {
             if (platform.get('wecom')) throw new Error('企业微信连接已存在')
-            const adapter = createWecomPlatform({ botId: config.wecom.botId, secret: config.wecom.secret,
+            const adapter = recorded('wecom', createWecomPlatform({ botId: config.wecom.botId, secret: config.wecom.secret,
               botName: config.wecom.botName, cli: false, pollSec: 0,
               inboxDir: path.join(stateDir, 'wecom-inbox'),
-              log: message => process.stderr.write(`WeCom · ${message}\n`) })
+              log: message => process.stderr.write(`WeCom · ${message}\n`) }))
             await platform.add('wecom', adapter)
             senders.wecom = createWecomRecoverySender({ cfg, platform, notes: recoveryNotes })
           },
           addFeishu: async config => {
             if (platform.get('feishu')) throw new Error('飞书连接已存在')
             const feishuApi = feishuClient(config.feishu.appId, config.feishu.appSecret)
-            const adapter = createFeishuPlatform({ appId: config.feishu.appId,
+            const adapter = recorded('feishu', createFeishuPlatform({ appId: config.feishu.appId,
               appSecret: config.feishu.appSecret, botOpenId: config.feishu.botOpenId,
               languageOf: chatId => activeChatLang(cfg.groups, chatId, 'feishu'),
               onlyWhenMentioned: config.feishu.onlyWhenMentioned === true,
-              ws: config.feishu.ws || {}, card: config.feishu.card || {}, client: feishuApi })
+              ws: config.feishu.ws || {}, card: config.feishu.card || {}, client: feishuApi }))
             await platform.add('feishu', adapter)
             senders.feishu = createFeishuRecoverySender({ cfg, platform, client: feishuApi, notes: recoveryNotes })
           },
           addSlack: async config => {
             if (platform.get('slack')) throw new Error('Slack 连接已存在')
-            await platform.add('slack', slackAdapter(config))
+            await platform.add('slack', recorded('slack', slackAdapter(config)))
             senders.slack = createSlackRecoverySender({ cfg, platform, notes: recoveryNotes })
           },
           stopPlatform: async () => {
@@ -652,6 +687,8 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
           }
           engine = new Engine({ ...cfg, groups: { [route.chatId]: route.group } }, {
             store, activity: engineActivity, log: message => process.stderr.write(`C2 v2 · ${message}\n`),
+            // The conversation's folder of files from the console, which its turns may read.
+            uploadsFolder: chatId => uploads.folder(chatId, { make: true }),
             durableV2Runtime: runtime, durableV2Payloads: handles,
             durableV2StartTurn: startTurn, durableV2ApplyLocalEffect: applyLocalEffect,
             durableV2VerifyRunnerClosed: ({ result, error }) => result
@@ -749,6 +786,9 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       removalBlocked: chatId => service.removalBlocked(chatId),
       deactivateRoute: chatId => { service.removeRoute(chatId); journals.delete(chatId) },
       onApplied: recordConfig,
+      // A removed conversation's record is archived beside its journal.
+      // So is the folder of files the console gave with its messages.
+      retireConversation: (chatId, retiredDir) => { uploads.retire(chatId, retiredDir); return conversations.retire(chatId, retiredDir) },
       log: message => process.stderr.write(`C2 multi-group · ${message}\n`) })
     if (!preflightOnly) {
       // Console software updates. Only a launchd job that starts this exact
@@ -836,7 +876,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       } })
     if (uiEnabled && !preflightOnly) {
       ui = require('../src/c2console').createC2Console({
-        configPath: cfg._path, stateDir, host: uiHost, activity, store, wecomAttach, slackAttach, feishuAttach,
+        configPath: cfg._path, stateDir, host: uiHost, activity, conversations, uploads, store, wecomAttach, slackAttach, feishuAttach,
         getConfig: () => cfg, getBindings: () => service.bindings,
         getHeld: () => service.held, getCapacity: () => capacity.snapshot(),
         acquireCapacity: options => capacity.acquire(options),

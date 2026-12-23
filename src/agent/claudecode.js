@@ -364,7 +364,7 @@ function runTurn({
           undefined, { shell: require('../runtimefacts').agentShell('claude') }) : '',
         permissionMode, autocompactTokens, autocompactSupported,
         settingsPath, allowedTools, pluginAllows, pluginDenies, disallowedTools,
-        appendSystemPrompt, workdir })
+        appendSystemPrompt, workdir, attachDir: extraEnv?.SBOT_ATTACH_DIR || '' })
 
       const { file, spawnArgs, fallback } = resolveSpawn(bin, args)
       if (fallback) log(`配置的 agent 路径 '${bin}' 不存在,本轮改用 ${fallback} —— 请把配置改回正确路径`) // 兜底只救急,配置仍是错的

@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { redact } = require('../core/redact')
-const LIMIT = 256, TEXT = 16384, FILE_LIMIT = 12 * 1024 * 1024
+const LIMIT = 256, TEXT = 16384, FILE_LIMIT = 12 * 1024 * 1024, LIVE_MS = 100
 const CLOSED = new Set(['answered', 'silent', 'stopped', 'recalled', 'timeout', 'error', 'not-started', 'unknown'])
 const clean = (s, n = TEXT) => redact(String(s || ''), { pii: false }).slice(0, n)
 const finite = n => Number.isFinite(n) && n >= 0
@@ -28,10 +28,60 @@ function subsOf(subs) {
 
 // onClose({ status, err }) hears each turn the moment its row closes (once per
 // row; a restart's 'unknown' marking of rows left open is not a close here).
-function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = () => true, onClose = null } = {}) {
+// onTurn(row) is handed a copy of each closed row to keep elsewhere (the
+// conversation record); a row it answers true for is marked `recorded`, which
+// is saved with the rows. At load every closed row not yet recorded, those a
+// restart marked 'unknown' included, is handed over once, oldest first: what
+// an earlier run could not keep, or ran before there was anywhere to keep it.
+function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = () => true, onClose = null, onTurn = null } = {}) {
   const epoch = randomUUID(), rows = new Map(), aliases = new Map(), contexts = new Map(), listeners = new Set()
   let revision = 0, timer, saveTimer, saving = Promise.resolve(), writing = false, dirty = false, storageError = false
   const key = (chatId, id) => chatId + ':' + id
+  // What a running task has said so far. In memory only: never saved with the
+  // rows and never written to a conversation's record (the answer is, when
+  // the task ends). The page is told a few times a second, and only the part
+  // that changed: `at` is where the text starts to differ from the last told.
+  const live = new Map(), liveListeners = new Set()
+  let liveTimer = null
+  // The run at the very end may be the first half of a credential that the
+  // rest will complete, and only a whole one is recognised and covered: a run
+  // that looks like a token (digits or token marks, or long) or follows a
+  // word that names one waits for what comes after it.
+  // Read back from the end one character at a time (a pattern anchored at
+  // the end costs the square of a long run). Text past twice the length the
+  // page is shown is never shown, so it is not looked at.
+  const TOKEN_CHAR = /[A-Za-z0-9_\-+/=.:@%]/
+  function settled(whole, pii) {
+    const raw = whole.length > TEXT * 2 ? whole.slice(0, TEXT * 2) : whole
+    let from = raw.length
+    while (from > 0 && TOKEN_CHAR.test(raw[from - 1])) from--
+    const tail = raw.slice(from), before = raw.slice(0, from)
+    const risky = tail && (/[0-9_\-+/=:@%]/.test(tail) || tail.length >= 16 ||
+      /(?:bearer|key|token|secret|password|passwd)\W{0,3}$/i.test(before.slice(-24)))
+    // Covered as the card covers it: phone numbers and emails too unless the
+    // conversation shows them.
+    return redact(risky ? before : raw, { pii }).slice(0, TEXT)
+  }
+  function said(row, text, pii) {
+    const k = key(row.chatId, row.id), entry = live.get(k) || { chatId: row.chatId, id: row.id, raw: '', told: '', pii: true }
+    if (entry.raw === text && entry.pii === pii) return
+    entry.raw = text; entry.pii = pii; live.set(k, entry)
+    if (!liveTimer) liveTimer = setTimeout(tell, LIVE_MS).unref()
+  }
+  function tell() {
+    liveTimer = null
+    for (const entry of live.values()) {
+      const next = settled(entry.raw, entry.pii)
+      if (next === entry.told) continue
+      const max = Math.min(next.length, entry.told.length)
+      let at = 0
+      while (at < max && next.charCodeAt(at) === entry.told.charCodeAt(at)) at++
+      // Never between the two halves of one character.
+      if (at > 0 && (next.charCodeAt(at - 1) & 0xfc00) === 0xd800) at--
+      entry.told = next
+      for (const fn of liveListeners) { try { fn({ chatId: entry.chatId, id: entry.id, at, text: next.slice(at), size: next.length }) } catch {} }
+    }
+  }
   const locate = (chatId, id) => rows.get(aliases.get(key(chatId, id)) || key(chatId, id))
   function changed(urgent = false) {
     revision++; dirty = true
@@ -39,7 +89,19 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
       timer = null
       for (const fn of listeners) { try { fn() } catch {} }
     }, urgent ? 0 : 150).unref()
+    persist()
+  }
+  // Saved later with the rows, without telling the page anything changed.
+  function persist() {
+    dirty = true
     if (!saveTimer && file) saveTimer = setTimeout(() => { saveTimer = null; void flush() }, 1000).unref()
+  }
+  // A failing or refusing onTurn leaves the row unrecorded and nothing else.
+  function handOver(row) {
+    if (typeof onTurn !== 'function' || row.recorded === true) return
+    let kept = false
+    try { kept = onTurn(structuredClone(row)) === true } catch { kept = false }
+    if (kept) { row.recorded = true; persist() }
   }
   function touch(row, urgent = false, details = true) {
     row.updatedAt = now(); row.revision = revision + 1
@@ -47,7 +109,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     changed(urgent)
     while (rows.size > LIMIT) {
       const oldest = [...rows.values()].sort((a, b) => Number(!CLOSED.has(a.status)) - Number(!CLOSED.has(b.status)) || a.updatedAt - b.updatedAt)[0]
-      rows.delete(key(oldest.chatId, oldest.id))
+      rows.delete(key(oldest.chatId, oldest.id)); live.delete(key(oldest.chatId, oldest.id))
       for (const id of oldest.receiptIds) aliases.delete(key(oldest.chatId, id))
     }
   }
@@ -86,20 +148,21 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     touch(row, true)
     return row
   }
-  function start({ chatId, receiptId, receiptIds, generation, sessionId, model, runner, project }) {
+  function start({ chatId, receiptId, receiptIds, generation, sessionId, model, effort, runner, project }) {
     const row = merge(chatId, receiptId, receiptIds || [receiptId], 'landed')
     if (!row) return
     row.status = 'running'; row.generation = generation
     row.startedAt ||= now(); row.sessionId = sessionId || null
-    Object.assign(row, { model: clean(model, 120), runner, project: clean(project, 120) })
+    Object.assign(row, { model: clean(model, 120), effort: clean(effort, 40), runner, project: clean(project, 120) })
     const prior = contexts.get(chatId)
     if (!prior || prior.sessionId !== sessionId) contexts.delete(chatId)
     else contexts.set(chatId, { ...prior, generation, quality: 'previous' })
     touch(row, true)
   }
-  function observe({ chatId, receiptId, generation, event, doing, milestones }) {
+  function observe({ chatId, receiptId, generation, event, doing, milestones, text, pii = true }) {
     const row = locate(chatId, receiptId)
     if (!row || row.generation !== generation || CLOSED.has(row.status)) return
+    if (typeof text === 'string') said(row, text, pii !== false)
     if (event.sessionId) row.sessionId = event.sessionId
     const compact = event.type === 'system' && event.subtype === 'compact' || event.contextCompacted && !event.contextTokens
     const measured = finite(event.contextTokens) && event.contextSampled !== false
@@ -119,7 +182,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     }
     if (doing) row.doing = doing.map(x => clean(x, 160)).slice(-3)
     if (milestones) row.milestones = milestones.map(x => clean(x, 200)).slice(-12)
-    // No model text deltas: only user-facing milestones and tool descriptions.
+    // The rows carry no text of the answer while it is written (that is `said`, above): only milestones and tool descriptions.
     if (compact || measured || event.tools?.length || milestones)
       touch(row, compact, !!event.tools?.length || !!milestones)
   }
@@ -127,6 +190,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     const row = locate(chatId, receiptId)
     if (!row || CLOSED.has(row.status)) return
     row.status = status; row.endedAt = now(); row.ms = row.startedAt ? row.endedAt - row.startedAt : 0
+    live.delete(key(row.chatId, row.id))
     row.reply = clean(reply); row.err = clean(err, 1000); row.tokens = tokens || null
     const subagents = subsOf(subs)
     if (subagents) row.subs = subagents
@@ -137,6 +201,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
       ctx.sessionId = row.sessionId; ctx.quality = ctx.quality === 'compacted' ? 'compacted' : 'previous'
     }
     touch(row, true)
+    handOver(row)
     if (onClose) { try { onClose({ status, err: String(err || '') }) } catch {} }
   }
   function sending({ chatId, receiptId }) {
@@ -149,7 +214,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     }
   }
   const summary = row => {
-    const { messages, reply, tools, milestones, receiptIds, generation, sessionId, ...rest } = row
+    const { messages, reply, tools, milestones, receiptIds, generation, sessionId, recorded, ...rest } = row
     return { ...rest, preview: (row.err || reply || '').slice(0, 160), messageCount: messages.length,
       kind: CLOSED.has(row.status) ? 'done' : 'start', details: true }
   }
@@ -204,11 +269,15 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
       }
       for (const [id, value] of (data.contexts || []).slice(0, 32)) contexts.set(id, { ...value, quality: value.quality === 'compacted' ? 'compacted' : 'historical' })
     } catch (error) { if (error.code !== 'ENOENT') { storageError = true; log('Activity history could not be loaded') } }
+    for (const row of [...rows.values()].filter(r => CLOSED.has(r.status) && r.recorded !== true).sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0))) handOver(row)
   }
   return { receive, start, observe, finish, sending, unknown, merge, list, detail, context, flush,
     has: (chatId, id) => !!locate(chatId, id),
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
-    async close() { clearTimeout(timer); listeners.clear(); await flush(); await flush(); clearTimeout(saveTimer) } }
+    // The text of a running task as last told: the next frame starts from it. '' when it has said nothing or is over.
+    liveText(chatId, id) { const row = locate(chatId, id), entry = row && live.get(key(row.chatId, row.id)); return entry ? entry.told : '' },
+    subscribeLive(fn) { liveListeners.add(fn); return () => liveListeners.delete(fn) },
+    async close() { clearTimeout(timer); clearTimeout(liveTimer); listeners.clear(); liveListeners.clear(); live.clear(); await flush(); await flush(); clearTimeout(saveTimer) } }
 }
 
-module.exports = { createLiveActivity }
+module.exports = { createLiveActivity, clean }

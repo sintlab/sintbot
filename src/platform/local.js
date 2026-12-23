@@ -34,6 +34,9 @@ const ROLES = new Set(['user', 'assistant', 'notice'])
 const isLocalChatId = value => typeof value === 'string' && LOCAL_CHAT_ID.test(value)
 const isLocalMessageId = value => typeof value === 'string' && LOCAL_MESSAGE_ID.test(value)
 const newLocalChatId = () => `oc_local_${randomBytes(6).toString('hex')}`
+// A stored line as the transcript keeps it.
+const isStoredLine = item => !!item && isLocalMessageId(item.id) && ROLES.has(item.role) &&
+  typeof item.text === 'string' && Number.isSafeInteger(item.ts)
 
 class LocalChatError extends Error {
   constructor(reason, message) {
@@ -93,8 +96,7 @@ function createLocalPlatform({ stateDir, onEvent = () => {}, log = () => {}, now
         let item
         // A line cut short by a crash is the last one; it never had a receipt.
         try { item = JSON.parse(line) } catch { continue }
-        if (!item || !isLocalMessageId(item.id) || !ROLES.has(item.role) ||
-            typeof item.text !== 'string' || !Number.isSafeInteger(item.ts)) continue
+        if (!isStoredLine(item)) continue
         entry.ids.set(item.id, item)
         entry.messages.push(item)
       }
@@ -274,5 +276,29 @@ function createLocalPlatform({ stateDir, onEvent = () => {}, log = () => {}, now
   }
 }
 
+// Every stored line of one local conversation, oldest first, read from its
+// transcript in the data directory without a running adapter (the console's
+// conversation record imports them once). No transcript reads as none; a
+// line cut short by a crash is skipped, as when the adapter loads it.
+function readLocalTranscript(stateDir, chatId) {
+  if (typeof stateDir !== 'string' || !path.isAbsolute(stateDir)) throw new TypeError('local transcript needs the data directory')
+  if (!isLocalChatId(chatId)) throw new LocalChatError('chat-id', 'local conversation identity invalid')
+  const file = path.join(stateDir, DIRECTORY, `${chatId}.jsonl`)
+  let stat
+  try { stat = fs.lstatSync(file) } catch (error) { if (error.code === 'ENOENT') return []; throw error }
+  if (!stat.isFile() || stat.isSymbolicLink() ||
+      typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+    throw new Error('local conversation transcript is not an owned regular file')
+  }
+  const lines = []
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (!line) continue
+    let item
+    try { item = JSON.parse(line) } catch { continue }
+    if (isStoredLine(item)) lines.push(item)
+  }
+  return lines
+}
+
 module.exports = { createLocalPlatform, isLocalChatId, isLocalMessageId, newLocalChatId,
-  LocalChatError, LOCAL_CHAT_ID, LOCAL_MESSAGE_ID }
+  readLocalTranscript, LocalChatError, LOCAL_CHAT_ID, LOCAL_MESSAGE_ID }

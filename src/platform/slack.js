@@ -863,12 +863,12 @@ const T_ROUND_ENDED = { zh: '这一轮已经结束，无需停止。', en: 'That
 // labels: the page 「群 · 项目」 / "Groups · Projects" and its button 「添加群项目」 / "Add a group project".
 // The console lists an unconnected direct message too ("Add this conversation"), so both point there.
 const T_UNBOUND = {
-  zh: '这个频道还没有连接 SintBot 项目，所以我不能在这里接任务。SintBot 管理员可以在控制台的「群 · 项目」页点「添加群项目」把它连上。',
-  en: "This channel isn't connected to a SintBot project yet, so I can't take tasks here. The SintBot admin can connect it in the console: Groups · Projects → Add a group project.",
+  zh: '这个频道还没有连接 SintBot 项目，所以我不能在这里接任务。SintBot 管理员可以在控制台侧栏「项目」旁点 +、选「添加群项目」把它连上。',
+  en: "This channel isn't connected to a SintBot project yet, so I can't take tasks here. The SintBot admin can connect it in the console: + beside Projects in the sidebar, then Add a group project.",
 }
 const T_UNBOUND_DIRECT = {
-  zh: '这个私聊还没有连接 SintBot 项目，所以我不能在这里接任务。SintBot 管理员可以在控制台的「群 · 项目」页把它连上；也可以在已连接项目的频道里 @我。',
-  en: "This direct message isn't connected to a SintBot project yet, so I can't take tasks here. The SintBot admin can connect it in the console under Groups · Projects, or you can mention me in a channel that is connected to a project.",
+  zh: '这个私聊还没有连接 SintBot 项目，所以我不能在这里接任务。SintBot 管理员可以在控制台把它连上；也可以在已连接项目的频道里 @我。',
+  en: "This direct message isn't connected to a SintBot project yet, so I can't take tasks here. The SintBot admin can connect it in the console, or you can mention me in a channel that is connected to a project.",
 }
 const UNBOUND_HINT_MS = 30 * 60 * 1000
 const T_PARTS_DROPPED = { zh: '… (内容过长,后面的部分没有发出)', en: '… (too long: the rest was not sent)' }

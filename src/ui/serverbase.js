@@ -8,6 +8,11 @@ const http = require('node:http')
 const { followupEnabled, groupsView, usageView, machineView, proxyView, connectPlan, claudePluginPlan, modelDefaults, brainChange } = require('../agent/privatecore')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
+// What the console is told when a file for a message is refused, and when the files a message names cannot go.
+const UPLOAD_REFUSALS = { 'too-large': '文件太大：单个文件不能超过 25 MB', empty: '文件是空的', 'store-failed': '文件没能存下，检查磁盘空间后再试',
+  'not-serving': '服务正在启动或停止，稍后再试', unbound: '没有这个项目', unsupported: '这个版本不能在控制台发附件' }
+const FILE_REFUSALS = { files: '附件不对：一条消息最多 9 个，刷新后重新添加', 'files-gone': '有附件已经不在了，移除后重新添加',
+  unsupported: '这个版本不能在控制台发附件' }
 const os = require('node:os')
 const path = require('node:path')
 const { StringDecoder } = require('node:string_decoder')
@@ -994,7 +999,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       { status: !usableProv ? 'fail' : badProv.length ? 'warn' : 'ok', label: '可用模型',
         detail: (usableProv ? `${usableProv} 个能用${live.some((p) => p.runner === 'codex' && !badProv.includes(p.name)) ? '（含 Codex）' : ''}` : '还没有能用的模型：在「模型 · 库」里添加、测试')
           + (badProv.length ? `；${badProv.join('、')} 没登录或验证失败` : '') },
-      { status: usableGroups ? 'ok' : 'warn', label: '可用群项目', detail: usableGroups ? `${usableGroups} 个已绑定` : '还没有群项目：在「群 · 项目」里添加' },
+      { status: usableGroups ? 'ok' : 'warn', label: '可用群项目', detail: usableGroups ? `${usableGroups} 个已绑定` : '还没有群项目：点侧栏「项目」旁的 + 添加' },
       ...connRows,
       // The robot browser, while it is on: the core's line (a code and names; the page words it).
       ...(robotLine ? [{ status: robotLine.status, label: '机器人浏览器', detail: '', code: robotLine.code, names: robotLine.names }] : []),
@@ -1609,6 +1614,58 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const detail = runtimePolicy?.activityDetail?.(url.searchParams.get('chatId'), url.searchParams.get('id'))
         return sendJSON(res, detail ? 200 : 404, detail || { error: '活动详情未记录' })
       }
+      // A file for the next message: its bytes are the body, its name and conversation in the address.
+      if (p === '/api/upload' && req.method === 'POST') {
+        const files = runtimePolicy?.files
+        const refuse = (status, reason) => {
+          // What is left of the body is not read: the connection closes once the answer is out.
+          if (!req.complete) { res.setHeader('Connection', 'close'); res.on('finish', () => req.destroy()) }
+          return sendJSON(res, status, { error: UPLOAD_REFUSALS[reason] || UPLOAD_REFUSALS['store-failed'], reason })
+        }
+        if (!files) return refuse(409, 'unsupported')
+        try {
+          const file = await files.receive(String(url.searchParams.get('chatId') || ''), req,
+            { name: url.searchParams.get('name'), type: req.headers['content-type'], length: req.headers['content-length'] })
+          return sendJSON(res, 200, { file })
+        } catch (error) {
+          const reason = error?.reason || 'store-failed'
+          return refuse(reason === 'too-large' ? 413 : reason === 'unbound' ? 404 : 409, reason)
+        }
+      }
+      // One file by id, as stored: an image a browser shows in place, anything else as a download.
+      if (p === '/api/upload' && req.method === 'GET') {
+        const file = runtimePolicy?.files?.get(String(url.searchParams.get('chatId') || ''), String(url.searchParams.get('id') || ''))
+        if (!file) return sendJSON(res, 404, { error: '这个文件已经不在了' })
+        let stream
+        try { stream = fs.createReadStream(file.path, { flags: fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) }) } catch { return sendJSON(res, 404, { error: '这个文件已经不在了' }) }
+        stream.once('open', () => {
+          res.writeHead(200, { 'Content-Type': file.shown ? file.type : 'application/octet-stream', 'Content-Length': file.size,
+            'Content-Disposition': `${file.shown ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+            'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=86400' })
+          stream.pipe(res)
+        })
+        stream.once('error', () => { if (!res.headersSent) sendJSON(res, 404, { error: '这个文件已经不在了' }); else res.destroy() })
+        return
+      }
+      // How many files a conversation keeps and how much room they take; and taking them all away.
+      if (p === '/api/uploads' && req.method === 'GET') {
+        const usage = runtimePolicy?.files?.usage(String(url.searchParams.get('chatId') || ''))
+        return sendJSON(res, usage ? 200 : 404, usage || { error: '没有这个项目' })
+      }
+      if (p === '/api/uploads/clear' && req.method === 'POST') {
+        const b0 = await body(req), chatId = String(b0 && b0.chatId != null ? b0.chatId : '')
+        let cleared
+        try { cleared = runtimePolicy?.files?.clear(chatId) } catch (error) { return sendJSON(res, 409, { error: UPLOAD_REFUSALS[error?.reason] || String(error?.message || error) }) }
+        if (cleared == null) return sendJSON(res, 404, { error: '没有这个项目' })
+        audit.append({ kind: 'uploads-clear', chatId, count: cleared, ts: Date.now() })
+        return sendJSON(res, 200, { cleared, ...runtimePolicy.files.usage(chatId) })
+      }
+      // One page of a conversation's record, newest first by `before` (the cursor the previous page gave).
+      if (p === '/api/conversation' && req.method === 'GET') {
+        const page = runtimePolicy?.conversationPage?.(url.searchParams.get('chatId'),
+          { before: url.searchParams.get('before'), limit: url.searchParams.get('limit') })
+        return sendJSON(res, page ? 200 : 404, page || { error: '没有这段对话的记录' })
+      }
       // 升级进度:控制台的升级弹窗在升级期间每一两秒读一次。只读,只给升级状态和还有任务的群名,
       // 不重算整份 state(那里有健康探针);服务重启的那几秒连不上,由页面当作「正在重启」处理。
       if (p === '/api/update' && req.method === 'GET') {
@@ -1876,7 +1933,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const name = url.searchParams.get('name'); const raw = readRaw()
         // 占用守卫:还有群显式用着它就不许删(否则这些群下一条消息直接报错)
         const users = Object.keys(raw.groups || {}).filter((id) => id !== 'oc_example_chat_id' && raw.groups[id].provider === name).map((id) => raw.groups[id].name || id.slice(-8))
-        if (users.length) return sendJSON(res, 400, { error: `「${name}」正被 ${users.length} 个群使用（${users.slice(0, 3).join('、')}${users.length > 3 ? '…' : ''}），先在「群 · 项目」里把它们切到别的模型` })
+        if (users.length) return sendJSON(res, 400, { error: `「${name}」正被 ${users.length} 个群使用（${users.slice(0, 3).join('、')}${users.length > 3 ? '…' : ''}），先在这些群的项目设置里把它们切到别的模型` })
         // ⚠ 内置默认(DEFAULTS.providers)不在配置文件里,删不掉也删不得 —— 不明说的话
         // 界面上就是「点了移除,它还在」,而那看起来和 bug 一模一样。
         if (DEFAULTS.providers[name] && !(raw.providers && raw.providers[name])) {
@@ -1969,13 +2026,30 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const b0 = await body(req)
         const chatId = String(b0 && b0.chatId != null ? b0.chatId : '')
         const t = String(b0 && b0.text != null ? b0.text : '')
-        if (!t.trim()) return sendJSON(res, 400, { error: '内容不能为空' })
+        const fileIds = Array.isArray(b0 && b0.files) ? b0.files : []
+        if (!t.trim() && !fileIds.length) return sendJSON(res, 400, { error: '内容不能为空' })
         const requestId = typeof (b0 && b0.requestId) === 'string' &&
           /^[0-9a-f]{32}$/.test(b0.requestId) ? b0.requestId : undefined
         if (!requestId) return sendJSON(res, 400, { error: '这次提交缺少有效的提交编号，刷新控制台后再试', reason: 'request-id' })
+        let sendText = t
+        if (fileIds.length) {
+          const raw = readRaw(), gCfg = raw.groups && raw.groups[chatId]
+          const made = runtimePolicy?.files && gCfg ? runtimePolicy.files.attach(chatId, t.trim(), fileIds, chatLang(gCfg, 'local')) : { reason: gCfg ? 'unsupported' : 'files' }
+          if (made.reason) return sendJSON(res, 409, { error: FILE_REFUSALS[made.reason] || FILE_REFUSALS.files, reason: made.reason })
+          sendText = made.text
+        }
+        // The files are kept from here on, before the message is handed over: a
+        // stop between the two would otherwise leave a message that names them
+        // and files cleared a day later. A message plainly refused gives them
+        // back (staged again); one whose delivery is not known keeps them. Only
+        // the files this message marked are given back, and never one a message
+        // that went, or whose delivery is not known, also named (src/ui/uploads.js went).
+        const marked = (fileIds.length && control && control.localSend) ? runtimePolicy.files.sent(chatId, fileIds) || [] : []
         const r = (control && control.localSend)
-          ? await control.localSend(chatId, t, { requestId })
+          ? await control.localSend(chatId, sendText, { requestId })
           : { ok: false, reason: 'no-daemon' }
+        if (fileIds.length && !r.ok && r.reason !== 'inject-failed') runtimePolicy.files.unsent(chatId, marked)
+        else if (fileIds.length) runtimePolicy.files.went(chatId, fileIds)
         audit.append({ kind: 'local-send', chatId, ok: !!r.ok, reason: r.reason || null,
           where: r.where ? r.where.state : null, chars: t.length, ts: Date.now() })
         if (!r.ok) {
@@ -1997,11 +2071,19 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         // (群里彻底无痕)恰恰是最有用的一种:后台维护动作不该在群里刷屏。
         const wantReply = !(b0 && b0.reply === false)
         const t = String(b0 && b0.text != null ? b0.text : '').trim()
-        if (!t) return sendJSON(res, 400, { error: '内容不能为空' })
+        const fileIds = Array.isArray(b0 && b0.files) ? b0.files : []
+        if (!t && !fileIds.length) return sendJSON(res, 400, { error: '内容不能为空' })
         if (t.length > 2000) return sendJSON(res, 400, { error: `内容过长（${t.length} 字，上限 2000）` })
         const raw = readRaw()
         const gCfg = raw.groups && raw.groups[chatId]
         if (!gCfg) return sendJSON(res, 404, { error: '没有这个群项目' })
+        // Files given with the line: the model is told them after the words, the group is given them under the line.
+        let sayText = t, given = []
+        if (fileIds.length) {
+          const made = runtimePolicy?.files ? runtimePolicy.files.attach(chatId, t, fileIds, chatLang(gCfg, chatPlatformOf(raw, chatId))) : { reason: 'unsupported' }
+          if (made.reason) return sendJSON(res, 409, { error: FILE_REFUSALS[made.reason] || FILE_REFUSALS.files, reason: made.reason })
+          sayText = made.text; given = made.files
+        }
         const visible = show !== false
         const pii = !(gCfg.redactPii === false)
         // ⚠ 群里看到的必须**标明是谁说的**。平台上 bot 只能以自己的身份发,不加标记的话
@@ -2010,17 +2092,27 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         //   体裁按群消息规矩:纯文本不渲染 markdown,层次只能用【】与「· 」。
         // An English conversation reads the same mark in English. Nothing reads the mark back:
         // the injected text is passed on its own (src/consolesay.js).
-        const shownText = visible ? `${pick(chatLang(gCfg, chatPlatformOf(raw, chatId)), '【管理员】', '[Admin] ')}${redact(t, { pii })}` : null
+        const shownText = visible ? `${pick(chatLang(gCfg, chatPlatformOf(raw, chatId)), '【管理员】', '[Admin] ')}${redact(t || given.map(file => file.name).join(pick(chatLang(gCfg, chatPlatformOf(raw, chatId)), '、', ', ')), { pii })}` : null
         // say 会先等群里那行「【管理员】…」发出去再注入(见 src/consolesay.js),所以要 await;最多多等一次发送
         // requestId:前端每次提交生成的 32 位十六进制幂等键。静默注入(群里无可见那行字)
         // 时它是唯一跨重启稳定的锚点 —— 带了就能让重复提交落到同一笔持久收据上;没带只是
         // 退回现状(不给持久身份),不改变行为。格式不对一律当没带,不拿它去拼身份。
         const requestId = typeof (b0 && b0.requestId) === 'string' &&
           /^[0-9a-f]{32}$/.test(b0.requestId) ? b0.requestId : undefined
+        // The files are kept from here on, before the line is handed over (see the local send above).
+        const marked = (fileIds.length && control && control.say) ? runtimePolicy.files.sent(chatId, fileIds) || [] : []
         const r = (control && control.say)
-          ? await control.say(chatId, t, shownText, !wantReply,
-            ...(requestId ? [{ requestId }] : []))
+          ? await control.say(chatId, sayText, shownText, !wantReply,
+            // The group is given the files under names covered as the line above them is, the extension kept.
+            ...(requestId || given.length ? [{ requestId, ...(given.length ? { files: given.map(file => {
+              const ext = /\.[A-Za-z0-9]{1,10}$/.exec(file.name)?.[0] || ''
+              return { ...file, name: redact(file.name.slice(0, file.name.length - ext.length), { pii }) + ext }
+            }) } : {}) }] : []))
           : { ok: false, reason: 'no-daemon' }
+        // Files already posted in the group stay, whatever became of the task.
+        const inGroup = !!(r.files && r.files.posted > 0)
+        if (fileIds.length && !r.ok && !inGroup && r.reason !== 'unconfirmed' && r.reason !== 'inject-failed') runtimePolicy.files.unsent(chatId, marked)
+        else if (fileIds.length) runtimePolicy.files.went(chatId, fileIds)
         // 审计留痕。⚠ 只留经 redact 的摘要不留全文:audit 是长期留存的,而插话内容由人手输、
         // 什么都可能带进来;要追责有摘要 + 时间 + 群就够了。
         // where = 这句落在哪(起了一轮 / 加入当前任务 / 排队);守护进程侧给不出时为 null,前端退回旧说法
@@ -2040,14 +2132,14 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
             'not-serving': '服务正在启动或停止，或该群暂未开放；插话未执行',
             'silent-unsupported': '当前版本的插话必须把这句话发进群（勾选「插话」）；暂不支持静默插话',
             'quiet-unsupported': '当前版本的插话必须让回复进群（勾选「回复」）；暂不支持不回复的插话',
-            command: '插话不执行群命令；停止任务、开新对话用概览里的按钮',
+            command: '这里发的话不执行群命令；停止任务、开新对话用页头的按键',
             'request-id': '这次提交缺少有效的提交编号，刷新控制台后再试',
             empty: '内容不能为空',
             'shown-failed': '群里那行「【管理员】…」没能确认发出（失败或超时），插话未执行；即使群里随后出现这行，也不会被处理',
-            'busy-after-post': '这行字发进群时该群正在停止或处理未结记录，这句没有处理；稍后原样再点一次插入，会沿用群里已有的那行',
+            'busy-after-post': '这行字发进群时该群正在停止或处理未结记录，这句没有处理；稍后原样再发一次，会沿用群里已有的那行',
             refused: '该群拒收了这句（原因回复在群里那行下面）；插话未执行',
             quarantined: '这句的来源已被隔离，未执行',
-            unconfirmed: '这行字已发进群，但没在 5 秒内确认登记，结果以群里和「实时活动」为准；原样再点一次插入不会重复处理' }[r.reason] || '插话失败'
+            unconfirmed: '这行字已发进群，但没在 5 秒内确认登记，结果以群里和这一页的对话为准；原样再发一次不会重复处理' }[r.reason] || '插话失败'
           // A Slack channel the bot has not joined refuses every line it posts; a direct message
           // can only be one with the bot itself.
           const slackSay = r.reason === 'shown-failed' && chatPlatformOf(raw, chatId) === 'slack'
@@ -2056,7 +2148,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
             : '。Slack 频道里发不出时，先确认机器人已在这个频道里：没有的话在频道里发 /invite @机器人名'
           return sendJSON(res, 409, { error: why + invite, reason: r.reason || null })
         }
-        return sendJSON(res, 200, Object.assign(await buildState(), { sayInjected: { chatId, show: visible, reply: wantReply, where } }))
+        return sendJSON(res, 200, Object.assign(await buildState(), { sayInjected: { chatId, show: visible, reply: wantReply, where, ...(r.files ? { files: r.files } : {}) } }))
       }
 
       if (p === '/api/issues/status' && req.method === 'POST') {

@@ -1,388 +1,1417 @@
 /* Injected into the console's existing script; no framework or extra connection. */
-const activityPanel = (() => {
-  // No project is selected when Overview opens: task activity shows only after a project is clicked,
-  // so the selection is not remembered across tabs or reloads.
-  let root, groupBody, listBody, taskBody, capacityNode, selected = '', count = 5
-  let epoch = '', revision = -1, loaded = false, pending = null, frames = [], scheduled = false
-  const rows = new Map(), groups = new Map(), detailCache = new Map(), detailPending = new Set(), detailErrors = new Map(), open = new Set()
-  const groupNodes = new Map(), rowNodes = new Map(), actionPending = new Set()
-  let lang = '', error = false, connected = true, focusBeforeRender = null, groupScroll = 0
-  const key = r => r.chatId + ':' + r.id
-  const en = () => langOf() === 'en'
-  const tr = (zh, english) => en() ? english : zh
-  // A local conversation's default name is stored as 本机对话; English reads it as Local chat.
-  const nameOf = g => g.name === '本机对话' ? tr('本机对话', 'Local chat') : g.name
-  const labels = {
-    queued: ['排队', 'Queued'], running: ['运行中', 'Running'], sending: ['回复发送中', 'Sending reply'],
-    answered: ['已回复', 'Replied'], silent: ['无需回复', 'No reply needed'], stopped: ['已停止', 'Stopped'],
-    recalled: ['已撤回', 'Recalled'], timeout: ['已超时', 'Timed out'], error: ['失败', 'Failed'],
-    'not-started': ['未启动', 'Not started'], unknown: ['结果待核实', 'Unconfirmed'],
-    '已结账': ['历史记录已结账', 'Historical receipt settled'], '等待处理': ['等待处理', 'Waiting'],
+
+// What a message says, drawn: text in, markup out, nothing else read or
+// written. Every character of the source is escaped before a tag is put
+// around it; a link opens only http, https or mailto; an image is given as
+// its link, never loaded. `blocks` gives one piece of markup per top-level
+// block, so a text that is still arriving redraws only the blocks that changed.
+const pjMarkdown = (() => {
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/
+  const HEAD = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/
+  const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
+  const ITEM = /^( *)([-*+•·]|\d{1,9}[.)、])[ \t]+(.*)$/
+  const QUOTE = /^ {0,3}>[ \t]?(.*)$/
+  const ROWSEP = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
+  const DEPTH = 6, CODE_FOLD = 24
+  const blank = line => !/\S/.test(line)
+  const indentOf = line => line.length - line.replace(/^ +/, '').length
+
+  function inline(text) {
+    const kept = []
+    const keep = markup => { kept.push(markup); return '\u0000' + (kept.length - 1) + '\u0000' }
+    let h = esc(String(text).replace(/\u0000/g, ''))
+    h = h.replace(/(`+)([^`\n]|[^`\n][^\n]*?[^`\n])\1(?!`)/g, (m, ticks, code) => keep('<code>' + code + '</code>'))
+    const link = (label, url) => keep('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>')
+    h = h.replace(/(!?)\[([^\]\n]{1,300})\]\(((?:https?:\/\/|mailto:)[^\s)]{1,2000})\)/g, (m, bang, label, url) => link(label, url))
+    h = h.replace(/(^|[\s(（「【，。：；、>])(https?:\/\/[^\s<>）」】，。；、]{1,2000})/g, (m, lead, url) => {
+      const tail = /[.,;:!?)'"]+$/.exec(url.replace(/&(?:amp|quot|#39);$/, ''))?.[0] || ''
+      const bare = tail ? url.slice(0, -tail.length) : url
+      return lead + link(bare, bare) + tail
+    })
+    // Spans are bounded: an unclosed mark on a very long line costs one look ahead, not the whole line each time.
+    h = h.replace(/\*\*(?=\S)([^\n]{0,600}?\S)\*\*/g, '<strong>$1</strong>')
+    h = h.replace(/(^|[^*\w\\])\*(?=[^\s*])([^*\n]{0,600}?[^\s*])\*(?![*\w])/g, '$1<em>$2</em>')
+    h = h.replace(/~~(?=\S)([^\n]{0,600}?\S)~~/g, '<del>$1</del>')
+    return h.replace(/\u0000(\d+)\u0000/g, (m, i) => kept[Number(i)])
   }
-  const status = s => labels[s] ? tr(...labels[s]) : s
-  const active = r => ['queued', 'running', 'sending', '等待处理'].includes(r.status)
-  const num = n => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n)
-  const stamp = ts => ts ? new Date(ts).toLocaleTimeString(en() ? 'en-GB' : 'zh-CN', { hour: '2-digit', minute: '2-digit', timeZone: S?.timezone || 'Asia/Shanghai' }) : '—'
+  const lines = text => inline(text.replace(/^\n+|\n+$/g, '')).replace(/\n/g, '<br>')
+
+  function cells(row) {
+    const inner = row.trim().replace(/^\|/, '').replace(/\|$/, '')
+    const out = []; let cur = '', tick = false
+    for (let i = 0; i < inner.length; i++) {
+      const c = inner[i]
+      if (c === '\\' && inner[i + 1] === '|') { cur += '|'; i++ }
+      else if (c === '`') { tick = !tick; cur += c }
+      else if (c === '|' && !tick) { out.push(cur.trim()); cur = '' }
+      else cur += c
+    }
+    out.push(cur.trim())
+    return out
+  }
+
+  // The blocks of `src`, top to bottom: { html, open }. `open` marks a code
+  // block whose closing fence has not arrived.
+  function blocks(src, depth = 0) {
+    const L = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n'), out = []
+    const startsBlock = i => FENCE.test(L[i]) || HEAD.test(L[i]) || RULE.test(L[i]) || ITEM.test(L[i]) || QUOTE.test(L[i]) ||
+      (L[i].includes('|') && i + 1 < L.length && ROWSEP.test(L[i + 1]) && L[i + 1].includes('-'))
+    let i = 0
+    while (i < L.length) {
+      const line = L[i]
+      if (blank(line)) { i++; continue }
+      let m
+      if ((m = FENCE.exec(line))) {
+        const mark = m[1][0], size = m[1].length, lang = m[2].replace(/[^\w+#.-]/g, '').slice(0, 24), pad = indentOf(line), body = []
+        let closed = false; i++
+        for (; i < L.length; i++) {
+          const end = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(L[i])
+          if (end && end[1][0] === mark && end[1].length >= size) { closed = true; i++; break }
+          body.push(L[i].slice(Math.min(pad, indentOf(L[i]))))
+        }
+        out.push({ open: !closed, html: '<div class="pj-code' + (body.length > CODE_FOLD ? ' fold' : '') + '"><div class="pj-code-h"><span>' + esc(lang) + '</span>' +
+          '<button type="button" data-act="copy"></button></div><pre><code>' + esc(body.join('\n')) + '</code></pre>' +
+          (body.length > CODE_FOLD ? '<button type="button" class="pj-code-more" data-act="unfold" data-n="' + body.length + '"></button>' : '') + '</div>' })
+        continue
+      }
+      if ((m = HEAD.exec(line))) { const tag = m[1].length <= 2 ? 'h3' : 'h4'; out.push({ html: '<' + tag + '>' + inline(m[2]) + '</' + tag + '>' }); i++; continue }
+      if (RULE.test(line)) { out.push({ html: '<hr>' }); i++; continue }
+      if (QUOTE.test(line)) {
+        const body = []
+        for (; i < L.length && !blank(L[i]); i++) { const q = QUOTE.exec(L[i]); if (!q && startsBlock(i)) break; body.push(q ? q[1] : L[i]) }
+        out.push({ html: '<blockquote>' + (depth < DEPTH ? html(body.join('\n'), depth + 1) : '<p>' + lines(body.join('\n')) + '</p>') + '</blockquote>' })
+        continue
+      }
+      if (line.includes('|') && i + 1 < L.length && ROWSEP.test(L[i + 1]) && L[i + 1].includes('-')) {
+        const head = cells(line), align = cells(L[i + 1]).map(c => /^:-+:$/.test(c) ? 'center' : /-:$/.test(c) ? 'right' : '')
+        const at = n => align[n] ? ' style="text-align:' + align[n] + '"' : ''
+        const rows = []
+        for (i += 2; i < L.length && !blank(L[i]) && L[i].includes('|'); i++) rows.push(cells(L[i]))
+        out.push({ html: '<div class="pj-tbl"><table><thead><tr>' + head.map((c, n) => '<th' + at(n) + '>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>' +
+          rows.map(r => '<tr>' + head.map((_, n) => '<td' + at(n) + '>' + inline(r[n] || '') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' })
+        continue
+      }
+      if ((m = ITEM.exec(line)) && depth < DEPTH) {
+        // One list: items whose marker sits at this indent (or one past it) and is of this kind.
+        const base = m[1].length, ordered = /\d/.test(m[2]), start = ordered ? parseInt(m[2], 10) : 0, items = []
+        while (i < L.length) {
+          const it = ITEM.exec(L[i])
+          if (!it || it[1].length > base + 1 || it[1].length < base || /\d/.test(it[2]) !== ordered) break
+          const inner = it[1].length + it[2].length + 1, body = [it[3]]
+          let fence = null
+          for (i++; i < L.length; i++) {
+            const row = L[i], f = FENCE.exec(row)
+            if (fence) { body.push(row.slice(Math.min(inner, indentOf(row)))); if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2]) fence = null; continue }
+            if (blank(row)) {
+              // A blank line stays in the item only when what follows is still part of it.
+              let j = i + 1; while (j < L.length && blank(L[j])) j++
+              if (j >= L.length || indentOf(L[j]) <= base + 1) break
+              body.push(''); continue
+            }
+            const next = ITEM.exec(row)
+            if (next && next[1].length <= base + 1) break
+            if (indentOf(row) <= base && (startsBlock(i) || blank(L[i - 1]))) break
+            if (f && indentOf(row) > base) fence = f[1]
+            body.push(row.slice(Math.min(inner, indentOf(row))))
+          }
+          let task = ''
+          const box = /^\[([ xX])\][ \t]+/.exec(body[0])
+          if (box) { task = '<i class="pj-chk"' + (box[1] === ' ' ? '' : ' data-on') + '></i>'; body[0] = body[0].slice(box[0].length) }
+          const parts = blocks(body.join('\n'), depth + 1)
+          const only = parts.length === 1 && /^<p>/.test(parts[0].html)
+          items.push('<li' + (task ? ' class="pj-task"' : '') + '>' + task + (only ? parts[0].html.slice(3, -4) : parts.map(p => p.html).join('')) + '</li>')
+          while (i < L.length && blank(L[i])) {
+            // Blank lines between two items of the same list do not end it.
+            let j = i; while (j < L.length && blank(L[j])) j++
+            const again = j < L.length && ITEM.exec(L[j])
+            if (again && again[1].length >= base && again[1].length <= base + 1 && /\d/.test(again[2]) === ordered) i = j; else break
+          }
+        }
+        out.push({ html: ordered ? '<ol' + (start !== 1 && start >= 0 ? ' start="' + start + '"' : '') + '>' + items.join('') + '</ol>' : '<ul>' + items.join('') + '</ul>' })
+        continue
+      }
+      if ((m = /^ {0,3}\*\*([^*\n]{1,80})\*\*[:：]?[ \t]*$/.exec(line)) && (i + 1 >= L.length || blank(L[i + 1]) || ITEM.test(L[i + 1]))) { out.push({ html: '<h4>' + inline(m[1]) + '</h4>' }); i++; continue }
+      const para = [line]
+      for (i++; i < L.length && !blank(L[i]) && !(depth < DEPTH && startsBlock(i)); i++) para.push(L[i])
+      out.push({ html: '<p>' + lines(para.map(l => l.replace(/^ +/, '')).join('\n')) + '</p>' })
+    }
+    return out
+  }
+  function html(src, depth = 0) { return blocks(src, depth).map(b => b.html).join('') }
+  return { blocks, html, inline }
+})()
+/* end pjMarkdown */
+
+// The running/queued readout in the page header while Overview is open. The
+// projects, their state and their tasks are drawn by projectPage, below.
+const activityPanel = (() => {
+  let capacityNode = null, scheduled = false
+  const tr = (zh, english) => langOf() === 'en' ? english : zh
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n }
   const text = (n, value) => { if (n.textContent !== value) n.textContent = value }
+  function setup() {
+    if (capacityNode) return
+    capacityNode = node('span', 'la-capacity'); capacityNode.setAttribute('data-i18n-skip', ''); capacityNode.dataset.for = 'overview'
+    capacityNode.append(node('span'), node('span', 'la-slots'), node('b', 'la-cap'), node('span', 'la-q'))
+  }
+  function paint() {
+    if (!capacityNode?.isConnected) return
+    const concurrency = S?.live?.concurrency, capacity = concurrency?.max ?? S?.agent?.maxConcurrent ?? 0
+    const running = concurrency?.active ?? Object.values(S?.live?.groups || {}).filter(g => g.busy).length
+    const [capLabel, slots, capText, capQueue] = capacityNode.children
+    text(capLabel, tr('并发', 'Slots'))
+    const want = capacity > 0 && capacity <= 8 ? capacity : 0
+    if (slots.children.length !== want) slots.replaceChildren(...Array.from({ length: want }, () => node('i')))
+    ;[...slots.children].forEach((slot, i) => slot.classList.toggle('on', i < running))
+    // The running count as a readout beside disk and memory: the number, then the cap as a small dimmed unit.
+    if (capText.textContent !== running + (capacity > 0 ? '/' + capacity : '')) capText.replaceChildren(String(running), ...(capacity > 0 ? [node('small', '', '/' + capacity)] : []))
+    text(capQueue, S?.live?.queue ? tr('排队 ', 'queued ') + S.live.queue : '')
+  }
   function schedule() {
     if (scheduled || document.hidden) return
     scheduled = true; requestAnimationFrame(() => { scheduled = false; paint() })
   }
-  function setup() {
-    if (root) return
-    root = node('section', 'la'); root.setAttribute('data-i18n-skip', '')
-    /* The panel owns its whole look and uses the console's tokens (--hover, --sel,
-       --faint, --focus, the 11/12/13/14 type scale); the console adds no overrides. */
-    const style = node('style'); style.textContent = `
-      .la{margin:8px 0 0}.la [hidden]{display:none!important}.la .la-panel{padding:0;overflow:hidden}
-      .la .la-head{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:42px;padding:10px 16px;border-bottom:1px solid var(--line)}
-      .la h2{font-size:14px;line-height:20px;font-weight:600;letter-spacing:0;margin:0;display:flex;align-items:baseline;gap:8px;min-width:0}
-      .la h2 small{display:inline;margin:0;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .la-sum{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
-      .la-capacity{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
-      .la-capacity .la-slots{display:inline-flex;gap:3px}.la-capacity .la-slots i{display:block;width:12px;height:4px;border-radius:2px;background:var(--line-hi)}.la-capacity .la-slots i.on{background:var(--ember)}
-      .la button{font:inherit;color:inherit}
-      .la .la-select,.la .la-toggle{width:100%;border:0;border-radius:0;background:transparent;text-align:left;cursor:pointer}
-      .la .la-group{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;border-bottom:1px solid var(--line);transition:background-color .18s ease}
-      .la .la-group:last-child{border-bottom:0}.la .la-group:before{content:'';position:absolute;inset:10px auto 10px 0;width:2px;border-radius:0 2px 2px 0;background:var(--ember);opacity:0;transform:scaleY(.4);transition:opacity .18s,transform .18s}
-      .la .la-select{min-width:0;display:grid;grid-template-columns:minmax(210px,.8fr) minmax(240px,1.2fr);gap:24px;align-items:center;padding:10px 12px 10px 16px}
-      .la .la-who{min-width:0}.la .la-l1{display:flex;align-items:center;gap:8px;min-width:0}
-      .la .la-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--ok)}
-      .la .la-dot[data-s=busy]{background:var(--ember);box-shadow:0 0 0 3px rgba(var(--ember-rgb),.18);animation:la-pulse 1.8s ease-in-out infinite}
-      .la .la-dot[data-s=att]{background:var(--fail)}.la .la-dot[data-s=off]{background:var(--muted)}
-      @keyframes la-pulse{50%{box-shadow:0 0 0 5px rgba(var(--ember-rgb),.06)}}
-      .la .la-name{flex:0 1 auto;min-width:4.5em;font-size:14px;line-height:20px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .la .la-pill{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;line-height:18px;padding:0 7px;border-radius:999px;white-space:nowrap;font-variant-numeric:tabular-nums}
-      .la .la-pill[data-s=busy]{color:var(--ember);background:rgba(var(--ember-rgb),.10)}.la .la-pill[data-s=att]{color:var(--fail);background:rgba(var(--fail-rgb),.10)}.la .la-pill[data-s=off]{color:var(--faint);background:var(--sel)}
-      .la .la-l2{font-size:12px;line-height:18px;color:var(--faint);margin:1px 0 0 15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-      .la .la-ctx{min-width:0;font-variant-numeric:tabular-nums}
-      .la .la-ctx-t{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:12px;line-height:20px;color:var(--faint);white-space:nowrap}
-      .la .la-ctx-t b{font-size:15px;font-weight:600;color:var(--ink)}.la .la-ctx-t b[data-hi]{color:var(--warn)}.la .la-ctx-t b[data-na]{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400;color:var(--muted)}.la .la-ctx-t span{flex:none}
-      .la .la-track{position:relative;height:6px;margin-top:4px;background:var(--line);overflow:hidden;border-radius:3px}
-      .la .la-mark{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);opacity:.34;pointer-events:none}.la .la-mark[data-k=turn]{opacity:.72}
-      .la .la-ctx-n{font-size:11px;line-height:16px;margin-top:2px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.la .la-ctx-n[data-s=run]{color:var(--ember)}.la .la-ctx-n[data-s=warn]{color:var(--warn)}
-      .la .la-fill{height:100%;border-radius:3px;background:var(--ember);transform-origin:left;transition:transform .3s ease-out;transform:scaleX(0)}.la .la-fill[data-hi]{background:var(--warn)}
-      .la .la-actions{display:flex;gap:6px;flex-shrink:0;padding:0 12px 0 0}
-      .la .la-act{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:1px solid var(--line-hi);border-radius:8px;background:transparent;color:var(--dim);font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color .15s,border-color .15s,transform .15s}
-      .la .la-act .ic{width:13px;height:13px}.la .la-act:hover:not(:disabled){background:var(--hover);border-color:var(--muted)}.la .la-act:active:not(:disabled){transform:scale(.96)}
-      .la .la-act[data-action=say]{color:var(--ember);border-color:rgba(var(--ember-rgb),.35);background:rgba(var(--ember-rgb),.06)}.la .la-act[data-action=say]:hover:not(:disabled){background:rgba(var(--ember-rgb),.12);border-color:rgba(var(--ember-rgb),.5)}
-      .la .la-act:disabled{cursor:default;opacity:.38}.la .la-act[data-action=say]:disabled{color:var(--dim);border-color:var(--line-hi);background:transparent}
-      .la .la-group:hover{background:var(--hover)}
-      .la .la-group.selected{background:rgba(var(--ember-rgb),.06)}.la .la-group.selected:before{opacity:1;transform:scaleY(1)}
-      .la button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-      .la small{display:block;color:var(--faint);font-size:12px;line-height:18px}
-      .la .la-groups{overflow:auto}
-      .la .la-task-body{margin-top:12px}.la .la-list{padding:0;overflow:hidden}
-      .la .la-row{border-bottom:1px solid var(--line)}.la .la-rows>.la-row:last-child{border-bottom:0}
-      .la .la-toggle{display:grid;grid-template-columns:42px 8px minmax(0,1fr) auto 10px;gap:10px;align-items:center;padding:8px 14px 8px 16px;font-size:13px;line-height:20px;transition:background-color .15s}
-      .la .la-toggle:hover{background:var(--hover)}.la [aria-expanded=true].la-toggle{background:var(--inset-bg)}
-      .la .la-time{font-family:var(--mono);font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
-      .la .la-tdot{width:7px;height:7px;border-radius:50%;background:var(--ok)}.la .la-tdot[data-s=busy]{background:var(--ember);box-shadow:0 0 0 3px rgba(var(--ember-rgb),.18)}.la .la-tdot[data-s=att]{background:var(--fail)}.la .la-tdot[data-s=off]{background:var(--muted)}
-      .la .la-title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.la .la-by{color:var(--faint);margin-right:6px}
-      .la .la-doing{display:block;font-size:12px;line-height:18px;color:var(--ember);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
-      .la .la-state{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
-      .la .la-chev{width:6px;height:6px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);margin-top:-4px;justify-self:center;transition:transform .18s,margin .18s}
-      .la [aria-expanded=true] .la-chev{transform:rotate(225deg);margin-top:3px}
-      .la .la-fold{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .2s ease,opacity .2s ease}.la .la-fold.open{grid-template-rows:1fr;opacity:1}
-      .la .la-fold-inner{min-height:0;overflow:hidden}.la .la-fold.open .la-fold-inner{background:var(--inset-bg)}
-      .la .la-detail{padding:2px 16px 12px 86px;overflow-wrap:anywhere}
-      .la .la-code{font:11.5px/18px var(--mono);color:var(--dim);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px;max-height:360px;overflow:auto}
-      .la .la-reply{white-space:pre-wrap;color:var(--ink)}.la .la-reply[data-empty]{color:var(--muted)}
-      .la .la-error{color:var(--fail);white-space:pre-wrap;margin:6px 0 0}
-      .la .la-meta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;padding-top:7px;border-top:1px dashed var(--line-hi);font:11px/16px var(--mono);color:var(--dim)}
-      .la .la-meta i{font-style:normal;color:var(--muted);margin-right:4px}.la .la-meta .la-tool:before{content:'⌁ ';color:var(--muted)}
-      .la .la-source{margin-top:8px;font:11px/17px var(--mono);color:var(--dim)}.la .la-source summary{cursor:pointer;color:var(--faint);font-family:var(--sans);font-size:12px}.la .la-source summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
-      .la .la-source p{white-space:pre-wrap;margin:6px 0 0;padding-left:10px;border-left:2px solid var(--line-hi)}
-      .la .la-notice{font-size:12px;line-height:18px;color:var(--faint);margin:8px 2px}.la .la-plain{font-size:12px;color:var(--faint)}
-      .la .la-more{display:block;width:100%;padding:8px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--faint);font-size:12px;cursor:pointer;text-align:center}.la .la-more:hover{color:var(--ink);background:var(--hover)}
-      .la .empty{padding:12px 16px;font-size:13px;color:var(--faint)}
-      @media(max-width:760px){.la .la-act span{display:none}.la .la-act{width:30px;padding:0;justify-content:center}}
-      @media(max-width:640px){.la .la-head{padding:10px 12px;gap:10px}.la .la-group{align-items:start}.la .la-select{grid-column:1/-1;grid-row:1;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px 12px}.la .la-who{padding-right:108px}.la .la-actions{grid-column:2;grid-row:1;z-index:1;padding:8px 10px 0 0}
-        .la .la-toggle{grid-template-columns:38px 8px minmax(0,1fr) 10px;padding:8px 12px}.la .la-state{grid-column:3;grid-row:2}.la .la-detail{padding:2px 12px 12px}}
-      @media(prefers-reduced-motion:reduce){.la *{transition:none!important;animation:none!important}}`
-    root.append(style)
-    const panel = node('div', 'card la-panel'), head = node('div', 'la-head')
-    // The running/queued readout lives in the console's page-header slot while Overview is open.
-    capacityNode = node('span', 'la-capacity'); capacityNode.setAttribute('data-i18n-skip', ''); capacityNode.dataset.for = 'overview'
-    capacityNode.append(node('span'), node('span', 'la-slots'), node('b', 'la-cap'), node('span', 'la-q'))
-    head.append(node('h2')); panel.append(head)
-    groupBody = node('div', 'la-groups'); panel.append(groupBody); root.append(panel)
-    const note = node('div', 'la-notice'); note.dataset.la = 'note'; note.setAttribute('role', 'status'); root.append(note)
-    taskBody = node('div', 'card la-list la-task-body'); taskBody.hidden = true
-    const bar = node('div', 'la-head'), title = node('h2'); title.dataset.la = 'activity'; title.append(node('span'), node('small'))
-    const sum = node('span', 'la-sum'); sum.dataset.la = 'sum'; bar.append(title, sum); taskBody.append(bar)
-    listBody = node('div', 'la-rows'); taskBody.append(listBody)
-    const more = node('button', 'la-more'); more.type = 'button'; more.dataset.la = 'more'; more.onclick = () => { count += 5; schedule() }; taskBody.append(more)
-    root.append(taskBody)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule() })
+  new MutationObserver(schedule).observe(document.documentElement, { attributes: true, attributeFilter: ['data-lang'] })
+  return {
+    preserve() {},
+    mount() { setup(); const slot = document.getElementById('pSlot'); if (slot && capacityNode.parentNode !== slot) slot.append(capacityNode); schedule() },
+    // Called on load and on every reconnect: the open project reads its conversation again.
+    sync() { projectPage.resync(); return Promise.resolve() },
+    reset() {},
+    receive(data) { projectPage.activity(data) },
+    live() { schedule() },
+    connected(value) { projectPage.connected(value) },
   }
-  async function act(action, button, chatId) {
-    if (!chatId || button.disabled) return
-    if (action === 'say') { openSay(chatId); return }
-    const actionKey = chatId + ':' + action
-    actionPending.add(actionKey); button.disabled = true
-    try {
-      const result = await api(action === 'stop' ? '/api/groups/stop' : '/api/groups/interrupt','POST',{chatId})
-      toast(action === 'new' ? tr('已开新对话','New conversation started') : result.ok ? tr('已请求停止，等待任务结束','Stop requested; waiting for the task to end') : tr('没有可停止的任务','Nothing to stop'),'ok')
-      await sync()
-    } catch (e) { toast(e.message,'err') }
-    finally { actionPending.delete(actionKey); schedule() }
+})()
+
+// One page per project (a group, a channel or a local conversation): its
+// state, its conversation and the box to write to it; and the list of projects
+// in the sidebar. What a row is, how rows group into a task and which state a
+// task shows come with the data (/api/conversation, S.groupsView); this file
+// draws them and keeps every word in both languages.
+const projectPage = (() => {
+  const en = () => langOf() === 'en'
+  const tr = (zh, english) => en() ? english : zh
+  const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n }
+  const put = (n, value) => { if (n.textContent !== value) n.textContent = value }
+  const html = (n, value) => { if (n._html !== value) { n._html = value; n.innerHTML = value } }
+  const num = n => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n)
+  const zone = () => S?.timezone || 'Asia/Shanghai'
+  const stamp = ts => ts ? new Date(ts).toLocaleTimeString(en() ? 'en-GB' : 'zh-CN', { hour: '2-digit', minute: '2-digit', timeZone: zone() }) : ''
+  const dayKey = ts => new Intl.DateTimeFormat('en-CA', { timeZone: zone() }).format(new Date(ts))
+  function dayLabel(ts) {
+    const key = dayKey(ts), now = Date.now()
+    if (key === dayKey(now)) return tr('今天', 'Today')
+    if (key === dayKey(now - 864e5)) return tr('昨天', 'Yesterday')
+    return new Intl.DateTimeFormat(en() ? 'en-US' : 'zh-CN', { timeZone: zone(), month: 'short', day: 'numeric', weekday: 'short',
+      ...(key.slice(0, 4) !== dayKey(now).slice(0, 4) ? { year: 'numeric' } : {}) }).format(new Date(ts))
   }
   const clock = ms => {
-    const t = Math.max(0, Math.floor((ms || 0) / 1000)), m = Math.floor(t / 60), sec = t % 60
-    return m ? (en() ? `${m}m ${String(sec).padStart(2,'0')}s` : `${m}分${String(sec).padStart(2,'0')}秒`) : (en() ? sec + 's' : sec + '秒')
+    const t = Math.max(0, Math.floor((ms || 0) / 1000)), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = String(t % 60).padStart(2, '0')
+    if (h) return en() ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}小时${String(m).padStart(2, '0')}分`
+    return m ? (en() ? `${m}m ${sec}s` : `${m}分${sec}秒`) : (en() ? +sec + 's' : +sec + '秒')
   }
-  const backend = g => g.provider || (g.runner === 'codex' ? 'Codex' : 'Claude')
-  const modelLabel = g => g.model ? (typeof modelName === 'function' ? modelName(g.model) : g.model) || g.model : tr('执行器默认型号','Executor default')
-  // One state for the dot and the small pill; an idle group shows no pill at all.
-  function groupState(g) {
-    if (g.held || g.queueFaulted) return ['att', tr('需要处理','Needs attention')]
-    if (g.paused) return ['off', tr('已暂停','Paused')]
-    if (g.finalizing) return ['busy', tr('收尾中','Finishing')]
-    if (g.waitingForCapacity) return ['busy', tr('等待名额','Waiting for a slot')]
-    if (g.busy) return ['busy', tr('运行中 ','Running ') + clock(g.sinceMs) + (g.queue ? ' · ' + tr('排队 ','queued ') + g.queue : '')]
-    if (g.queue) return ['busy', tr('排队 ','Queued ') + g.queue]
-    return [S?.live?.running ? 'idle' : 'off', '']
+
+  const STATUS = { idle: ['空闲', 'Idle'], busy: ['处理中', 'Working'], held: ['挂起', 'On hold'], paused: ['已暂停', 'Paused'], fault: ['需要处理', 'Needs attention'], off: ['未运行', 'Not running'] }
+  const PHASE = { run: ['处理中', 'Working'], finish: ['收尾中', 'Wrapping up'], wait: ['等待空位', 'Waiting for a slot'], queue: ['排队中', 'Queued'], pending: ['处理中', 'Working'] }
+  const TAG = { queued: ['排队中', 'Queued'], running: ['处理中', 'Working'], sending: ['回复发送中', 'Sending reply'], waiting: ['等待处理', 'Waiting'],
+    silent: ['无需回复', 'No reply needed'], settled: ['记录已结清', 'Record settled'], stopped: ['已停止', 'Stopped'], recalled: ['已撤回', 'Recalled'],
+    timeout: ['已超时', 'Timed out'], error: ['失败', 'Failed'], 'not-started': ['未启动', 'Not started'], unknown: ['结果待核实', 'Unconfirmed'] }
+  const KEY = { fresh: ['新对话', 'New conversation'], pause: ['暂停', 'Pause'], resume: ['恢复', 'Resume'], stop: ['停止', 'Stop'] }
+  const KEY_ICON = { fresh: 'rotate', pause: 'pause', resume: 'play', stop: 'square' }
+  const WHY = { unsupported: ['这一版不支持', 'not in this version'], local: ['本机对话不用暂停', 'a local conversation needs no pause'], held: ['挂起中不可用', 'on hold'],
+    paused: ['暂停中不可用', 'paused'], fault: ['需要先处理', 'needs attention first'], off: ['服务没在运行', 'the service is not running'],
+    busy: ['空闲时可用', 'available when idle'], idle: ['没有运行中的任务', 'no task is running'], blocked: ['现在不能发', 'not accepted right now'] }
+  const SAY_BLOCKED = { 'not-serving': ['服务还没就绪', 'the service is not ready'], paused: ['已暂停，恢复后再发', 'paused; resume first'], held: ['挂起中，先处理上面那一条', 'on hold; settle the notice above first'],
+    upgrading: ['正在升级，一分钟后再试', 'upgrading; try again in a minute'], busy: ['正在停止任务，稍后再发', 'a task is stopping; try again shortly'], 'queue-full': ['排队已经满了，稍后再发', 'the queue is full; try again shortly'] }
+  const ACCESS = { full: ['完全访问', 'Full access'], allowlist: ['白名单', 'Allowlist'], readonly: ['只读', 'Read-only'] }
+  const PLATFORM = { feishu: ['飞书', 'Feishu'], wecom: ['企业微信', 'WeCom'], slack: ['Slack', 'Slack'], local: ['本机', 'Local'] }
+  const NOUN = { group: ['群', 'group'], channel: ['频道', 'channel'], dm: ['私聊', 'DM'], chat: ['单聊', 'chat'], conversation: ['对话', 'conversation'] }
+  const word = (table, code) => table[code] ? tr(...table[code]) : ''
+
+  let selected = '', navRoot = null, listNode = null, listSig = '', page = null, online = true, restored = false, query = '', table = null, tableSig = ''
+  const unread = new Set(), chats = new Map(), drafts = new Map()
+
+  const enabled = () => !!S?.runtimeCapabilities
+  const groups = () => S?.groups || []
+  const groupOf = id => groups().find(g => g.chatId === id) || null
+  const viewOf = id => typeof gvOf === 'function' ? gvOf(id) : null
+  const liveOf = id => S?.live?.groups?.[id] || {}
+  const nameOf = g => (typeof gName === 'function' ? gName(g) : g.name) || g.chatId.slice(-8)
+  const pageOn = () => !!document.getElementById('project')?.classList.contains('on')
+  const control = (v, id) => (v?.controls || []).find(c => c && c.id === id) || null
+  const lampOf = (v, g) => {
+    const s = v?.status || (g?.paused ? 'paused' : 'off')
+    return s === 'busy' ? 'busy' : s === 'held' || s === 'fault' ? 'ask' : s === 'idle' ? 'idle' : 'off'
   }
-  function groupNode(g) {
-    let n = groupNodes.get(g.chatId)
-    if (!n) {
-      n = node('div', 'la-group'); n.dataset.chatId = g.chatId
-      const select = node('button', 'la-select'); select.type = 'button'
-      const who = node('div', 'la-who'), l1 = node('div', 'la-l1')
-      l1.append(node('span', 'la-dot'), node('span', 'la-name'), node('span', 'la-pill'))
-      who.append(l1, node('div', 'la-l2'))
-      const ctx = node('div', 'la-ctx'), top = node('div', 'la-ctx-t'), track = node('div', 'la-track')
-      top.append(node('b'), node('span')); track.append(node('div', 'la-fill')); ctx.append(top, track, node('div', 'la-ctx-n'))
-      select.append(who, ctx); n.append(select)
-      const actions = node('div','la-actions')
-      for (const [action,icon] of [['say','say'],['stop','square'],['new','rotate']]) {
-        const button = node('button','la-act'); button.type = 'button'; button.dataset.action = action
-        button.innerHTML = IC[icon]; button.append(node('span'))
-        button.onclick = () => void act(action,button,g.chatId); actions.append(button)
+  const modelText = g => {
+    const b = g.brain || { provider: g.effectiveProvider || g.provider || S.defaultProvider, model: '' }
+    return [b.provider, b.model ? (typeof modelName === 'function' ? modelName(b.model) : '') || b.model : ''].filter(Boolean).join(' · ')
+  }
+  const chatOf = id => {
+    let st = chats.get(id)
+    if (!st) { st = { blocks: [], before: null, loaded: false, loading: false, older: false, error: '', session: null, storageError: false, dirty: false, timer: 0, lastAt: 0, nodes: new Map(), first: true }; chats.set(id, st) }
+    return st
+  }
+
+  function style() {
+    if (document.getElementById('pjStyle')) return
+    const css = node('style'); css.id = 'pjStyle'; css.textContent = `
+      .la-capacity{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+      .la-capacity .la-slots{display:inline-flex;gap:3px}.la-capacity .la-slots i{display:block;width:12px;height:4px;border-radius:2px;background:var(--line-hi)}
+      /* sidebar: the projects */
+      .app[data-nav=projects] nav button:is([data-tab=groups],[data-tab=playground]){display:none}
+      .pjnav{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;margin-top:10px}.pjnav[hidden]{display:none}
+      .pjnav-h{flex:none;display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 3px 0 11px;font:400 11px/16px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+      :root[data-lang=zh] .pjnav-h{letter-spacing:.03em}
+      .pjnav-h .iconbtn{width:22px;height:22px;background:transparent;border-color:transparent;box-shadow:none;color:var(--faint)}.pjnav-h .iconbtn:hover{color:var(--ink);background:var(--sb-tint)}
+      .pjnav-h .iconbtn .ic{--s:14}
+      .pj-q{flex:none;height:26px;margin:0 0 4px;padding:0 8px;font-size:12px}.pj-q[hidden]{display:none}
+      .pj-list{flex:0 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px;padding:3px;border-radius:7px;background:var(--sb-well);box-shadow:var(--sb-sunk);scrollbar-width:thin}
+      .pj-item{position:relative;flex:none;display:flex;align-items:center;border:1px solid transparent;border-radius:var(--r-ctl)}
+      .pj-go{appearance:none;flex:1;min-width:0;display:flex;align-items:center;gap:9px;height:28px;padding:0 6px 0 9px;border:0;border-radius:inherit;background:none;color:var(--dim);font:400 13px/20px var(--sans);text-align:left;cursor:pointer;transition:var(--tr-ui)}
+      .pj-go:hover{color:var(--ink)}.pj-go:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+      .pj-item.on{background:var(--sb-key);box-shadow:var(--sb-lift)}.pj-item.on .pj-go{color:var(--ink);font-weight:500}
+      .pj-item.dragging{opacity:.4}
+      .pj-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .pj-new{flex:none;width:6px;height:6px;border-radius:50%;background:var(--ember)}.pj-new[hidden]{display:none}
+      .pj-plat{flex:none;display:inline-flex;align-items:center;color:var(--muted)}.pj-plat .ic{--s:14;margin:0}
+      .pj-item .drag{position:absolute;right:2px;top:50%;transform:translateY(-50%);display:none;padding:4px 2px;color:var(--faint);cursor:grab;background:inherit}.pj-item .drag .ic{--s:12}
+      .pj-list[data-sort] .pj-item:hover .drag{display:inline-flex}.pj-list[data-sort] .pj-item:hover :is(.pj-plat,.pj-new){visibility:hidden}
+      .pj-lamp{flex:none;width:7px;height:7px;border-radius:50%;background:var(--sb-lamp);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.14)}
+      .pj-lamp[data-s=busy]{background:var(--st-busy);box-shadow:0 0 0 2.5px rgba(var(--signal-rgb),.17);animation:sb-lamp 1.8s ease-in-out infinite}
+      .pj-lamp:is([data-s=ask],[data-s=bad]){background:none;box-shadow:inset 0 0 0 1.5px var(--st-fail)}.pj-lamp[data-s=off]{background:none;box-shadow:inset 0 0 0 1.5px var(--sb-fg3)}
+      .pj-lamp[data-s=ok]{background:var(--ok-dot);box-shadow:none}
+      .pj-none{padding:8px 9px;font-size:12px;line-height:18px;color:var(--faint)}
+      .pj-unb{appearance:none;flex:none;margin:6px 3px 0;padding:4px 8px;border:0;border-radius:var(--r-ctl);background:none;color:var(--dim);font:400 12px/18px var(--sans);text-align:left;cursor:pointer}
+      .pj-unb:hover{color:var(--ink);background:var(--sb-tint)}.pj-unb[hidden]{display:none}.pj-unb .pj-lamp{display:inline-block;margin-right:8px;vertical-align:1px}
+      .pj-menu{position:fixed;z-index:60;min-width:168px;padding:4px;border-radius:8px;background:var(--sb-plate-plain);box-shadow:var(--sb-edge),0 8px 24px -8px rgba(0,0,0,.35)}
+      .pj-menu button{appearance:none;display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 10px;border:0;border-radius:var(--r-ctl);background:none;color:var(--ink);font:400 13px/20px var(--sans);text-align:left;cursor:pointer}
+      .pj-menu button:hover,.pj-menu button:focus-visible{background:var(--sb-tint-on);outline:0}.pj-menu .ic{--s:14;color:var(--faint)}
+      /* overview: one row per project */
+      .pj-ov{margin:8px 0;padding:0;overflow:hidden}.pj-ov [hidden]{display:none!important}
+      .pj-ov-h{display:flex;align-items:center;gap:12px;min-height:42px;padding:8px 12px 8px 16px;box-shadow:inset 0 -1px 0 var(--sb-part)}
+      .pj-ov-h b{font-size:13px;line-height:20px;font-weight:500}.pj-ov-h span{flex:1;min-width:0;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+      .pj-ov-h .iconbtn .ic{--s:14}
+      .pj-row{display:grid;grid-template-columns:minmax(150px,1.5fr) minmax(110px,.9fr) minmax(150px,1.3fr) minmax(130px,1fr) 84px minmax(110px,.9fr);column-gap:16px;align-items:center;width:100%;min-height:36px;padding:0 16px;border:0;background:none;color:var(--dim);font:400 12px/18px var(--sans);text-align:left;box-shadow:inset 0 -1px 0 var(--sb-part)}
+      .pj-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .pj-row.pj-th{min-height:28px;font:400 10px/14px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}:root[data-lang=zh] .pj-row.pj-th{letter-spacing:.03em}
+      button.pj-row{appearance:none;cursor:pointer;transition:background-color var(--dur) var(--ease)}button.pj-row:hover{background:var(--sb-tint)}button.pj-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+      button.pj-row:last-child{box-shadow:none}
+      .pj-row .pj-c-name{display:flex;align-items:center;gap:9px;font-size:13px;line-height:20px;font-weight:500;color:var(--ink)}.pj-row .pj-c-name span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+      .pj-row .pj-c-name .pj-plat{flex:none}.pj-row .pj-c-name .pj-plat .ic{--s:14}
+      .pj-row .pj-c-state[data-s=busy]{color:var(--ember)}.pj-row .pj-c-state[data-s=ask]{color:var(--fail)}.pj-row .pj-c-state[data-s=off]{color:var(--muted)}
+      .pj-row .pj-c-model[data-na]{color:var(--muted)}.pj-row .pj-c-model small{font-size:11px;color:var(--faint)}
+      .pj-row .pj-c-ctx{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}.pj-row .pj-c-ctx .pj-track{flex:1;max-width:96px;min-width:0;margin:0}.pj-row .pj-c-ctx b{flex:none;min-width:30px;font-weight:400;color:var(--dim)}
+      .pj-row .pj-c-ctx b[data-hi]{color:var(--warn-ink,var(--warn));font-weight:500}.pj-row .pj-c-ctx[data-na] .pj-track{display:none}
+      .pj-row .pj-c-access[data-risk]{color:var(--ink)}
+      .pj-ov-none{padding:14px 16px;font-size:13px;color:var(--faint)}
+      @media(max-width:1000px){.pj-row{grid-template-columns:minmax(140px,1.5fr) minmax(100px,.9fr) minmax(140px,1.3fr) minmax(110px,1fr)}.pj-row>:nth-child(n+5){display:none}}
+      @media(max-width:640px){.pj-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);padding:0 12px}.pj-row>:nth-child(n+3){display:none}.pj-ov-h{padding-left:12px}}
+      /* page header: the project's name, where it lives, its run keys */
+      .main:has(#project.on) .ptitle>[data-for=project]{display:inline-flex;align-items:center;gap:9px;min-width:0}
+      .main:has(#project.on) .pslot>[data-for=project]{display:flex}
+      .main:has(#project.on) .svwrap{display:none}
+      .main:has(#project.on) .phead{padding-right:24px}
+      .pjmeta{display:none;align-items:center;gap:8px;min-width:0;flex:0 1 auto;overflow:hidden;font-size:11px;line-height:18px;color:var(--faint);white-space:nowrap}
+      .main:has(#project.on) .pjmeta{display:flex}
+      .pjmeta .pj-badge{flex:none;padding:0 6px;border-radius:2px;box-shadow:inset 0 0 0 .5px var(--line-hi);font:400 10px/16px var(--mono);letter-spacing:.04em;color:var(--dim)}
+      .pjmeta .pj-badge[data-risk]{color:var(--ink);box-shadow:inset 0 0 0 1px var(--sb-fg3)}
+      .pjmeta .pj-path{min-width:0;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono)}.pjmeta .pj-bad{flex:none;color:var(--fail)}
+      .pj-keys{align-items:center;gap:6px}.pj-keys .iconbtn[aria-disabled=true]{opacity:.38;cursor:default}
+      .pj-keys .iconbtn.live{color:var(--ember)}.pj-keys .pj-div{width:1px;height:16px;margin:0 2px;background:var(--line-hi)}
+      /* the page: strip, flow, dock */
+      .main:has(#project.on) .pbody{padding:0;overflow:hidden;display:flex;flex-direction:column;scrollbar-gutter:auto}
+      #project{max-width:none}#project.on{flex:1;min-height:0;display:flex;flex-direction:column}
+      .pj{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}.pj [hidden]{display:none!important}
+      /* the strip: one line, four cells divided by hairlines; label, value, a short aside */
+      .pj-strip{flex:none;display:flex;height:40px;background:var(--sb-plate-plain);box-shadow:inset 0 -1px 0 var(--sb-part),0 1px 0 var(--sb-part-hi);position:relative;z-index:1}
+      .pj-cell{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:10px;height:100%;padding:0 16px;border:0;border-left:1px solid var(--sb-part);box-shadow:inset 1px 0 0 var(--sb-part-hi);background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap}
+      .pj-cell:first-child{padding-left:24px;border-left:0;box-shadow:none}.pj-cell[data-cell=model]{flex:1 1 0}.pj-cell[data-cell=context]{flex:1.3 1 0}.pj-cell:last-child{padding-right:24px}
+      button.pj-cell{appearance:none;cursor:pointer;transition:background-color var(--dur) var(--ease)}button.pj-cell:hover{background:var(--sb-tint)}button.pj-cell:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+      .pj-k{flex:none;font:400 10px/16px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}:root[data-lang=zh] .pj-k{letter-spacing:.03em}
+      .pj-v{flex:0 1 auto;display:flex;align-items:baseline;gap:8px;min-width:0;font-size:13px;line-height:20px;font-weight:500;color:var(--ink)}
+      .pj-v>span{min-width:0;overflow:hidden;text-overflow:ellipsis}.pj-v .pj-lamp{align-self:center}.pj-v small{flex:none;font:400 11px/20px var(--mono);color:var(--faint)}
+      .pj-v[data-na]{font-weight:400;color:var(--muted)}.pj-v[data-s=busy]{color:var(--ember)}.pj-v[data-s=ask]{color:var(--fail)}.pj-v[data-hi]{color:var(--warn-ink,var(--warn))}
+      .pj-s{flex:0 1 auto;min-width:0;font-size:11px;line-height:20px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}.pj-s:empty{display:none}
+      .pj-s[data-s=run]{color:var(--ember)}.pj-s[data-s=warn]{color:var(--warn-ink,var(--warn))}
+      .pj-track{position:relative;flex:1 1 48px;max-width:160px;min-width:32px;height:4px;border-radius:2px;background:var(--sb-well);box-shadow:var(--sb-sunk);overflow:hidden}
+      .pj-fill{height:100%;border-radius:2px;background:var(--sb-fg);transform-origin:left;transform:scaleX(0);transition:transform .3s ease-out}.pj-fill[data-run]{background:var(--st-busy)}.pj-fill[data-hi]{background:var(--warn)}
+      .pj-mark{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);opacity:.34}.pj-mark[data-k=turn]{opacity:.72}
+      .pj-hold{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 24px;font-size:12px;line-height:18px;color:var(--ink);background:var(--sb-tint);box-shadow:inset 0 -1px 0 var(--sb-part)}
+      .pj-hold .pj-lamp{flex:none}.pj-hold code{font-family:var(--mono);padding:0 4px;border-radius:2px;background:var(--sb-tint-on)}.pj-hold .btn{margin-left:auto}
+      .pj-flow{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:20px 24px 28px;scrollbar-gutter:stable}
+      .pj-col{max-width:720px;display:flex;flex-direction:column;gap:20px}
+      .pj-hello{margin:12vh 0 0;max-width:440px;font-size:13px;line-height:21px;color:var(--faint);text-wrap:pretty}.pj-hello b{display:block;margin-bottom:4px;font-size:15px;line-height:24px;font-weight:500;color:var(--ink)}
+      .pj-more{align-self:flex-start;appearance:none;border:0;background:none;padding:2px 0;color:var(--faint);font:400 12px/18px var(--sans);cursor:pointer}.pj-more:hover{color:var(--ink)}
+      .pj-day{display:flex;align-items:center;gap:10px;font:400 11px/16px var(--mono);letter-spacing:.03em;color:var(--faint)}.pj-day:after{content:'';flex:1;height:1px;background:var(--line)}
+      /* one task: what was asked on a plate, then one line about the work, the answer on the page itself, its cost under it */
+      .pj-turn{display:flex;flex-direction:column;gap:8px;min-width:0}
+      .pj-ask{align-self:flex-start;max-width:100%;min-width:0;display:flex;flex-direction:column;gap:8px;padding:8px 12px 9px;border-radius:8px;background:var(--sb-tint);box-shadow:inset 0 0 0 .5px var(--sb-part)}
+      .pj-ask>div+div{padding-top:8px;border-top:1px solid var(--sb-part)}
+      .pj-who{display:flex;align-items:center;gap:8px;min-height:18px;min-width:0;font-size:12px;line-height:18px;color:var(--dim);white-space:nowrap}
+      .pj-who b{font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis}.pj-who time{flex:none;font:400 11px/18px var(--mono);color:var(--faint)}
+      .pj-who .pj-wait{flex:none;font-size:11px;color:var(--faint)}
+      .pj-text{font-size:13px;line-height:21px;color:var(--ink);white-space:pre-wrap;word-break:break-word;min-width:0}
+      .pj-ans{display:flex;flex-direction:column;gap:6px;min-width:0;padding-left:12px}
+      .pj-hd{display:flex;align-items:center;gap:8px;min-height:24px;min-width:0;font-size:12px;line-height:18px;color:var(--dim);white-space:nowrap}
+      .pj-hd b{flex:none;font-weight:500;color:var(--ink)}.pj-hd time,.pj-hd .pj-dur{flex:none;font:400 11px/18px var(--mono);color:var(--faint);font-variant-numeric:tabular-nums}
+      .pj-tag{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:11px;line-height:18px;color:var(--dim)}
+      .pj-tag[data-tone=busy]{color:var(--ember)}.pj-tag[data-tone=att]{color:var(--fail)}
+      .pj-stop{flex:none;margin-left:auto;width:24px;height:24px}.pj-stop .ic{--s:12}
+      .pj-proc{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;gap:6px;height:22px;font:400 11px/18px var(--mono);color:var(--faint)}
+      .pj-proc span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      button.pj-proc{appearance:none;margin-left:-6px;padding:0 6px;border:0;border-radius:var(--r-ctl);background:none;cursor:pointer;transition:var(--tr-ui)}
+      button.pj-proc:hover{color:var(--ink);background:var(--sb-tint)}button.pj-proc:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+      button.pj-proc:before{content:'';flex:none;width:5px;height:5px;margin:0 2px 0 1px;border-right:1.25px solid currentColor;border-bottom:1.25px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+      button.pj-proc[aria-expanded=true]:before{transform:rotate(45deg)}
+      .pj-steps{margin:0 0 2px;padding:4px 10px;border-left:1px solid var(--line-hi);display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:18px;color:var(--dim)}
+      .pj-steps .pj-tools{font-family:var(--mono);font-size:11px;color:var(--faint);white-space:normal;word-break:break-word}
+      .pj-doing{font-size:12px;line-height:18px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .pj-err{font-size:12px;line-height:18px;color:var(--fail);white-space:pre-wrap;word-break:break-word}
+      .pj-note{font-size:12px;line-height:18px;color:var(--faint)}
+      .pj-ft{display:flex;align-items:center;gap:8px;min-height:22px;min-width:0}
+      .pj-use{flex:1;min-width:0;font:400 11px/16px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+      .pj-acts{flex:none;display:inline-flex;gap:2px;margin-left:auto;opacity:0;transition:opacity .12s}.pj-turn:hover .pj-acts,.pj-msg:hover .pj-acts,.pj-acts:focus-within{opacity:1}
+      @media(hover:none){.pj-acts{opacity:1}}
+      .pj-acts button,.pj-code-h button{appearance:none;flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:var(--r-ctl);background:none;color:var(--faint);cursor:pointer;transition:var(--tr-ui)}
+      .pj-acts button:hover,.pj-code-h button:hover{color:var(--ink);background:var(--sb-tint)}:is(.pj-acts,.pj-code-h) button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+      :is(.pj-acts,.pj-code-h) .ic{--s:12;margin:0}
+      .pj-sub{display:flex;align-items:baseline;gap:8px;padding-left:12px;font-size:12px;line-height:18px;color:var(--faint)}.pj-sub time{flex:none;font:400 11px/18px var(--mono)}
+      .pj-sub span{min-width:0;white-space:pre-wrap;word-break:break-word}
+      .pj-msg{display:flex;flex-direction:column;gap:4px;min-width:0;padding-left:12px}.pj-msg[data-tone=command] .pj-text{font-family:var(--mono);font-size:12px;color:var(--dim)}
+      .pj-msg.note{flex-direction:row;align-items:baseline;gap:8px;font-size:12px;line-height:18px;color:var(--faint)}.pj-msg.note time{flex:none;font:400 11px/18px var(--mono)}
+      .pj-msg.note span{min-width:0;white-space:pre-wrap;word-break:break-word}
+      /* what a message says: paragraphs by spacing, lists that hang, tables with hairlines, code in a sunk well */
+      .pj-md{font-size:13px;line-height:21px;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+      .pj-md[data-empty]{color:var(--faint)}
+      .pj-md :where(p,h3,h4,ul,ol,li,blockquote,pre,table){margin:0}.pj-md>*+*{margin-top:8px}
+      .pj-md :is(h3,h4){font-weight:600;color:var(--ink);text-wrap:balance}.pj-md h3{font-size:15px;line-height:24px}.pj-md h4{font-size:13px;line-height:21px}
+      .pj-md>*+:is(h3,h4){margin-top:16px}.pj-md>:is(h3,h4)+*{margin-top:4px}
+      .pj-md strong{font-weight:600}.pj-md del{color:var(--faint)}
+      .pj-md :is(ul,ol){padding-left:22px}.pj-md li+li{margin-top:2px}.pj-md li>*+*{margin-top:4px}
+      .pj-md li::marker{color:var(--faint);font-variant-numeric:tabular-nums}
+      .pj-md li.pj-task{list-style:none;position:relative}
+      .pj-chk{position:absolute;left:-17px;top:5px;width:11px;height:11px;border-radius:2px;box-shadow:inset 0 0 0 1.25px var(--sb-fg3)}.pj-chk[data-on]{background:var(--sb-fg2);box-shadow:none}
+      .pj-md blockquote{padding:0 0 0 12px;border-left:2px solid var(--line-hi);color:var(--dim)}.pj-md blockquote>*+*{margin-top:6px}
+      .pj-md hr{border:0;height:1px;margin:12px 0;background:var(--line)}
+      .pj-md a{color:inherit;text-decoration:underline;text-decoration-color:var(--sb-fg3);text-underline-offset:2px}.pj-md a:hover{text-decoration-color:currentColor}
+      .pj-md code{font-family:var(--mono);font-size:12px;padding:1px 5px;border-radius:2px;background:var(--sb-tint);box-shadow:inset 0 0 0 .5px var(--sb-line);overflow-wrap:anywhere}
+      .pj-code{max-width:100%;border-radius:4px;background:var(--sb-well);box-shadow:var(--sb-sunk);overflow:hidden}
+      .pj-code-h{display:flex;align-items:center;justify-content:space-between;height:26px;padding:0 2px 0 12px;font:400 10px/16px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+      .pj-code pre{padding:0 12px 10px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:400 12px/18px var(--mono);white-space:pre;overflow:auto;tab-size:2}
+      .pj-code pre code{padding:0;background:none;box-shadow:none;font:inherit;overflow-wrap:normal}
+      .pj-code.fold:not(.open) pre{max-height:216px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
+      .pj-code-more{appearance:none;display:block;width:100%;height:24px;padding:0;border:0;background:none;box-shadow:inset 0 1px 0 var(--sb-part);color:var(--faint);font:400 11px/16px var(--sans);cursor:pointer}
+      .pj-code-more:hover{color:var(--ink)}
+      .pj-tbl{width:fit-content;max-width:100%;overflow-x:auto;border-radius:4px;box-shadow:inset 0 0 0 .5px var(--line-hi)}
+      .pj-tbl table{border-collapse:collapse;font-size:12px;line-height:18px}
+      .pj-tbl :is(th,td){padding:5px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--sb-part);overflow-wrap:normal;word-break:normal}
+      .pj-tbl :is(th,td)+:is(th,td){border-left:1px solid var(--sb-part)}.pj-tbl tbody tr:last-child td{border-bottom:0}
+      .pj-tbl th{font-weight:500;color:var(--dim);background:var(--sb-tint);white-space:nowrap}
+      .pj-live>:is(p,h3,h4):last-child:after,.pj-live>:is(ul,ol):last-child>li:last-child:after,.pj-live>.pj-code:last-child code:after{content:'';display:inline-block;width:6px;height:13px;margin-left:3px;vertical-align:-2px;border-radius:1px;background:var(--sb-fg3);animation:pj-caret 1.1s steps(2,jump-none) infinite}
+      @keyframes pj-caret{to{opacity:.15}}@media(prefers-reduced-motion:reduce){.pj-live :after{animation:none!important}}
+      .pj-latest{position:absolute;right:24px;bottom:84px;z-index:2}
+      .pj-warn{flex:none;padding:6px 24px;font-size:12px;line-height:18px;color:var(--faint);box-shadow:inset 0 1px 0 var(--sb-part)}
+      /* the box to write in: one plate; what is attached sits above the words, the keys on the line with them */
+      .pj-dock{flex:none;background:var(--sb-plate-plain);box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part);padding:10px 24px 8px}
+      .pj-in{max-width:720px;display:flex;flex-direction:column;border-radius:8px;background:var(--input-bg);box-shadow:var(--sb-sunk);transition:var(--tr-ui)}
+      .pj-in:focus-within{box-shadow:var(--sb-sunk),0 0 0 1px var(--sb-fg2)}
+      .pj-line{display:flex;align-items:flex-end;gap:6px;padding:6px 6px 6px 12px}
+      .pj-in textarea,.pj-in textarea:focus{flex:1;min-width:0;height:auto;min-height:28px;max-height:200px;padding:4px 0;border:0;border-radius:0;background:none;box-shadow:none;outline:0;resize:none;font-size:13px;line-height:20px}
+      .pj-in .btn.ikey{flex:none;width:28px;height:28px;padding:0}
+      /* what goes with the next message: images as small squares, files as name plates; a thin bar while one uploads */
+      .pj-tray{display:flex;flex-wrap:wrap;gap:6px;padding:8px 8px 0}
+      .pj-att{position:relative;flex:none;display:flex;align-items:center;gap:8px;height:48px;max-width:220px;padding:0 28px 0 6px;border-radius:6px;background:var(--sb-plate-plain);box-shadow:inset 0 0 0 .5px var(--line-hi);overflow:hidden}
+      .pj-att.img{width:48px;padding:0}.pj-att img{display:block;width:100%;height:100%;object-fit:cover}
+      .pj-att[data-s=err]{box-shadow:inset 0 0 0 1.25px var(--st-fail);cursor:pointer}.pj-att[data-s=err] img{opacity:.45}
+      .pj-att[data-s=up] img{opacity:.6}
+      .pj-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--sb-fg2);transform-origin:left;transition:transform .15s linear}
+      .pj-rm{appearance:none;position:absolute;top:4px;right:4px;width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:var(--sb-tint-on);color:var(--dim);cursor:pointer}
+      .pj-att.img .pj-rm{top:3px;right:3px;background:rgba(0,0,0,.55);color:#fff}.pj-rm:hover{color:var(--ink)}.pj-att.img .pj-rm:hover{color:#fff;background:rgba(0,0,0,.75)}
+      .pj-rm .ic{--s:12;margin:0}.pj-rm:focus-visible{outline:2px solid var(--focus);outline-offset:0}
+      .pj-ext{flex:none;width:30px;height:34px;display:inline-flex;align-items:center;justify-content:center;border-radius:3px;background:var(--sb-tint);box-shadow:inset 0 0 0 .5px var(--sb-part);font:400 10px/14px var(--mono);letter-spacing:.02em;color:var(--dim);overflow:hidden}
+      .pj-fn{min-width:0;display:flex;flex-direction:column;font-size:12px;line-height:16px;color:var(--ink);text-align:left}
+      .pj-fn b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pj-fn small{font:400 11px/14px var(--mono);color:var(--faint);white-space:nowrap}
+      .pj-att[data-s=err] .pj-fn small{color:var(--fail)}
+      .pj-hint{padding:6px 12px 0;font-size:11px;line-height:16px;color:var(--faint)}
+      .pj-clip{appearance:none;flex:none;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;margin-left:-6px;padding:0;border:0;border-radius:var(--r-ctl);background:none;color:var(--faint);cursor:pointer;transition:var(--tr-ui)}
+      .pj-clip:hover{color:var(--ink);background:var(--sb-tint)}.pj-clip:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}.pj-clip:disabled{opacity:.38;cursor:default;background:none}.pj-clip .ic{--s:16;margin:0}
+      .pj-drop{position:absolute;inset:8px;z-index:5;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(var(--fg-rgb),.04);box-shadow:inset 0 0 0 1.5px var(--sb-fg3);font-size:13px;line-height:20px;color:var(--dim);pointer-events:none}
+      /* files a message carried */
+      .pj-files{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+      .pj-thumb{appearance:none;position:relative;flex:none;height:96px;min-width:64px;max-width:200px;padding:0;border:0;border-radius:6px;overflow:hidden;background:var(--sb-tint);box-shadow:inset 0 0 0 .5px var(--line-hi);cursor:zoom-in}
+      .pj-thumb img{display:block;height:100%;width:auto;max-width:200px;object-fit:cover}.pj-thumb:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+      .pj-fchip{appearance:none;display:inline-flex;align-items:center;gap:8px;height:44px;max-width:240px;padding:0 12px 0 6px;border:0;border-radius:6px;background:var(--sb-plate-plain);box-shadow:inset 0 0 0 .5px var(--line-hi);color:inherit;font:inherit;cursor:pointer}
+      .pj-fchip:hover{background:var(--sb-tint)}.pj-fchip:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+      :is(.pj-fchip,.pj-thumb).gone{cursor:default;opacity:.6}.pj-fchip.gone:hover{background:var(--sb-plate-plain)}
+      .pj-lb{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px;background:rgba(0,0,0,.78)}
+      .pj-lb img{max-width:100%;max-height:calc(100% - 44px);border-radius:4px;box-shadow:0 8px 32px rgba(0,0,0,.5);cursor:zoom-out}
+      .pj-lb-bar{display:flex;align-items:center;gap:10px;max-width:100%;font-size:12px;line-height:18px;color:#e8e8e8}.pj-lb-bar>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .pj-foot{max-width:720px;margin-top:6px;font-size:11px;line-height:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      @media(max-width:1000px){.pj-cell[data-cell=session]{display:none}.pj-cell[data-cell=model] .pj-s{display:none}.pjmeta .pj-path{display:none}}
+      @media(max-width:860px){
+        .pjnav{order:4;flex:1 1 100%;flex-direction:row;align-items:center;gap:6px;margin:0 0 6px}.pjnav-h{padding:0 0 0 2px;gap:4px}.pj-q,.pj-unb{display:none}
+        .pj-list{flex:1;flex-direction:row;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.pj-list::-webkit-scrollbar{display:none}.pj-item{flex:none;max-width:180px}.pj-item .drag{display:none!important}
+        .main:has(#project.on) .pbody{display:block;overflow:visible}#project.on{flex:none;height:calc(100dvh - 176px);min-height:420px}
+        .pj-strip{height:auto;flex-wrap:wrap}.pj-cell{flex:1 1 50%;height:36px;padding:0 12px}.pj-cell:first-child{padding-left:16px}.pj-cell[data-cell=context]{flex:1 1 100%;padding-left:16px;border-left:0;box-shadow:inset 0 1px 0 var(--sb-part)}.pj-cell[data-cell=context] .pj-track{max-width:none}.pj-flow{padding:16px 16px 20px}.pj-dock{padding:10px 16px}.pj-hold,.pj-warn{padding-left:16px;padding-right:16px}.pj-latest{right:16px}
       }
-      n.append(actions)
-      select.onclick = () => {
-        // A second click on the selected project closes its task activity again.
-        if (selected === g.chatId) { selected = ''; schedule(); return }
-        selected = g.chatId; count = 5
-        schedule(); requestAnimationFrame(() => {
-          if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            taskBody.getAnimations().forEach(animation => animation.cancel())
-            taskBody.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'ease-out'})
-          }
-        })
+      @media(prefers-reduced-motion:reduce){.pj-lamp[data-s=busy]{animation:none}.pj-fill{transition:none}}`
+    document.head.append(css)
+  }
+
+  // ── sidebar ──
+  function buildNav() {
+    navRoot = document.getElementById('pjNav')
+    if (!navRoot || navRoot.dataset.built) return
+    navRoot.dataset.built = '1'; navRoot.setAttribute('data-i18n-skip', '')
+    const head = node('div', 'pjnav-h'), add = node('button', 'iconbtn sm'); add.type = 'button'; add.dataset.pj = 'add'; add.innerHTML = IC.plus
+    add.onclick = () => addMenu(add)
+    head.append(node('span'), add)
+    const search = node('input', 'pj-q'); search.type = 'search'; search.autocomplete = 'off'; search.spellcheck = false; search.dataset.pj = 'q'
+    search.oninput = () => { query = search.value; paintNav() }
+    const unbound = node('button', 'pj-unb'); unbound.type = 'button'; unbound.dataset.pj = 'unbound'; unbound.onclick = openUnbound
+    navRoot.append(head, search, node('div', 'pj-list'), unbound)
+  }
+  function itemNode(g) {
+    const item = node('div', 'pj-item'); item.dataset.pj = g.chatId; item.setAttribute('role', 'listitem')
+    const go = node('button', 'pj-go'); go.type = 'button'
+    go.append(node('i', 'pj-lamp'), node('span', 'pj-nm'), node('i', 'pj-new'), node('span', 'pj-plat'))
+    go.onclick = () => open(g.chatId)
+    const grip = node('span', 'drag'); grip.draggable = true; grip.innerHTML = IC.grip
+    item.append(go, grip)
+    return item
+  }
+  function paintNav() {
+    if (!navRoot) return
+    const on = enabled()
+    navRoot.hidden = !on
+    const app = document.querySelector('.app'); if (app) { if (on) app.dataset.nav = 'projects'; else delete app.dataset.nav }
+    if (!on) return
+    const [head, search, , unbound] = navRoot.children
+    put(head.children[0], tr('项目', 'Projects'))
+    const addTip = tr('添加项目', 'Add a project'); head.children[1].title = addTip; head.children[1].setAttribute('aria-label', addTip)
+    const all = groups(), filter = !!S.groupsView?.filter
+    search.hidden = !filter; search.placeholder = tr('搜索名称或目录', 'Search name or folder'); search.setAttribute('aria-label', search.placeholder)
+    if (!filter && query) { query = ''; search.value = '' }
+    const q = query.trim().toLowerCase()
+    const shown = !q ? all : all.filter(g => [nameOf(g), g.workdir].some(x => String(x || '').toLowerCase().includes(q)))
+    const mixed = new Set(all.map(g => g.platform || 'feishu')).size > 1
+    const sig = shown.map(g => g.chatId).join('|') + '#' + (q ? 'q' : '')
+    if (sig !== listSig || !listNode?.isConnected) {
+      // A new list node each time the set or the order changes: the sort engine wires one list once.
+      listSig = sig
+      const fresh = node('div', 'pj-list'); fresh.setAttribute('role', 'list')
+      fresh.append(...shown.map(itemNode))
+      if (!shown.length) fresh.append(node('div', 'pj-none'))
+      ;(listNode?.isConnected ? listNode : navRoot.children[2]).replaceWith(fresh); listNode = fresh
+      if (!q && shown.length > 1 && typeof makeSortable === 'function') {
+        fresh.dataset.sort = '1'
+        makeSortable(fresh, { item: '.pj-item', key: c => c.dataset.pj,
+          save: order => api('/api/groups/order', 'POST', { order }).then(r => { S = r; listSig = ''; return r }) })
       }
-      groupNodes.set(g.chatId, n)
     }
-    const select = n.children[0], [who, c] = select.children, [l1, l2] = who.children, ctx = g.context
-    const [stateKind, stateText] = groupState(g)
-    l1.children[0].dataset.s = stateKind; text(l1.children[1], nameOf(g))
-    text(l1.children[2], stateText); l1.children[2].dataset.s = stateKind; l1.children[2].hidden = !stateText
-    text(l2, backend(g) + ' · ' + modelLabel(g))
-    const blocked = !S?.live?.running || g.paused || g.held || g.queueFaulted
-    const busy = g.busy || g.pending > 0 || g.queue > 0 || g.waitingForCapacity || g.finalizing
-    for (const [action,zh,eng] of [['say','插话','Message'],['stop','停止','Stop'],['new','新对话','New conversation']]) {
-      const button = n.querySelector('[data-action='+action+']')
-      button.disabled = actionPending.has(g.chatId + ':' + action) || blocked || (action === 'stop' ? !busy : action === 'new' ? !!busy : !!g.sayBlocked)
-      text(button.lastChild, tr(zh,eng))
-      button.setAttribute('aria-label',tr(zh,eng) + ' · ' + nameOf(g))
-      const why = !S?.live?.running ? tr('服务未运行','The service is not running') : g.paused ? tr('该群已暂停','This group is paused') : g.held || g.queueFaulted ? tr('该群需要先处理','This group needs attention first')
-        : action === 'stop' && !busy ? tr('当前没有运行中的任务','No task is running') : action === 'new' && busy ? tr('任务进行中，先停止再开新对话','A task is running; stop it first') : action === 'say' && g.sayBlocked ? tr('该群暂时不能插话','Messages are paused for this group') : ''
-      button.title = button.disabled && why ? why : action === 'say' ? tr('向这个群插一句，这句话和回复都会发进群','Send a message; it and the reply go to this group') : action === 'new' ? tr('开始新对话，清空当前上下文','Start a new conversation with fresh context') : tr('停止当前任务，保留会话','Stop the current task and keep the session')
+    const empty = listNode.querySelector('.pj-none')
+    if (empty) put(empty, all.length ? tr('没有匹配的项目', 'No project matches') : tr('还没有项目，点上面的加号添加', 'No projects yet: add one with the plus above'))
+    for (const item of listNode.querySelectorAll('.pj-item')) {
+      const g = groupOf(item.dataset.pj); if (!g) continue
+      const v = viewOf(g.chatId), go = item.children[0], [lamp, name, fresh, plat] = go.children
+      lamp.dataset.s = lampOf(v, g); put(name, nameOf(g))
+      fresh.hidden = !unread.has(g.chatId)
+      const platform = g.platform || 'feishu'
+      html(plat, !mixed ? '' : platform === 'local' ? IC.monitor : PLATFORM[platform] ? platLogo(platform) : '')
+      const current = g.chatId === selected && pageOn()
+      item.classList.toggle('on', current); if (current) go.setAttribute('aria-current', 'page'); else go.removeAttribute('aria-current')
+      const state = v ? (v.status === 'busy' && PHASE[v.phase] ? word(PHASE, v.phase) : word(STATUS, v.status)) : ''
+      go.title = [nameOf(g) + (state ? ' · ' + state : ''), modelText(g), word(ACCESS, v?.access), typeof tildePath === 'function' ? tildePath(g.workdir) : g.workdir].filter(Boolean).join('\n')
     }
-    const valid = ctx?.usedTokens != null, capacity = ctx?.windowTokens > 0
-    const percent = valid && capacity ? Math.round(ctx.usedTokens / ctx.windowTokens * 100) : null
-    const [big, side] = c.children[0].children, hi = percent != null && percent >= 85
-    if (percent != null) { text(big, percent + '%'); text(side, num(ctx.usedTokens) + ' / ' + num(ctx.windowTokens)) }
-    else if (valid) { text(big, num(ctx.usedTokens)); text(side, tr('容量未知','Window unknown')) }
-    else { text(big, ctx?.quality === 'compacted' ? tr('压缩后待上报','Awaiting usage after compaction') : !g.sessionId && !g.busy ? tr('未开始','No session yet') : tr('待上报','Awaiting usage')); text(side, tr('上下文','Context')) }
-    big.toggleAttribute('data-na', !valid); big.toggleAttribute('data-hi', hi)
-    const fill = c.children[1].children[0]; fill.toggleAttribute('data-hi', hi)
+    const rows = typeof unbRows === 'function' ? unbRows() : []
+    unbound.hidden = !rows.length
+    // A hidden lamp still counts for the page's one-signal-colour rules: none is left behind.
+    if (!rows.length) html(unbound, '')
+    else html(unbound, '<i class="pj-lamp" data-s="ask"></i>' + esc(tr(rows.length + ' 个会话还没连接项目', rows.length === 1 ? '1 conversation has no project' : rows.length + ' conversations have no project')))
+  }
+  function closeMenu() { document.querySelector('.pj-menu')?.remove(); document.removeEventListener('pointerdown', menuAway, true); document.removeEventListener('keydown', menuKey, true) }
+  function menuAway(e) { if (!e.target.closest?.('.pj-menu')) closeMenu() }
+  function menuKey(e) { if (e.key === 'Escape') closeMenu() }
+  // The plus: a group or channel of a connected platform, or a conversation on this machine.
+  function addMenu(anchor) {
+    closeMenu()
+    const platforms = S?.platforms || {}, anyPlatform = Object.values(platforms).some(Boolean), local = !!S?.runtimeCapabilities?.localChat
+    const choices = []
+    if (anyPlatform) choices.push(['chats', tr('添加群项目', 'Add a group project'), () => openBind()])
+    if (local) choices.push(['monitor', tr('新建本机对话', 'New local conversation'), () => lcOpenNew()])
+    if (!choices.length) { openBind(); return }
+    if (choices.length === 1 || !anchor) { choices[0][2](); return }
+    const menu = node('div', 'pj-menu'); menu.setAttribute('role', 'menu'); menu.setAttribute('data-i18n-skip', '')
+    for (const [icon, label, run] of choices) {
+      const b = node('button'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.innerHTML = IC[icon]; b.append(node('span', '', label))
+      b.onclick = () => { closeMenu(); run() }; menu.append(b)
+    }
+    document.body.append(menu)
+    const r = anchor.getBoundingClientRect()
+    menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px'; menu.style.top = r.bottom + 4 + 'px'
+    menu.querySelector('button').focus()
+    document.addEventListener('pointerdown', menuAway, true); document.addEventListener('keydown', menuKey, true)
+  }
+  // Conversations people used that have no project yet: the same list and keys as before, in a dialog.
+  function openUnbound() {
+    const modal = document.getElementById('modal'); if (!modal || typeof unbPaint !== 'function') return
+    modal.className = 'modal'
+    modal.innerHTML = '<div id="unbBox"></div><div class="mfoot"><button type="button" class="btn" id="pjUnbClose">' + IC.x + '<span>关闭</span></button></div>'
+    document.getElementById('modalBg').classList.add('show')
+    document.getElementById('pjUnbClose').onclick = closeModal
+    unbPaint()
+  }
+
+  // ── overview: the projects at a glance ──
+  // One row per project: what it is doing, which model it runs, how full its
+  // context is, what it may touch and when it next runs by itself. A row opens
+  // the project's page; the run keys live there.
+  function buildTable() {
+    if (table) return
+    const root = node('div', 'card pj-ov'); root.setAttribute('data-i18n-skip', '')
+    const head = node('div', 'pj-ov-h'), add = node('button', 'iconbtn sm'); add.type = 'button'; add.innerHTML = IC.plus; add.onclick = () => addMenu(add)
+    head.append(node('b'), node('span'), add)
+    const th = node('div', 'pj-row pj-th'); for (let i = 0; i < 6; i++) th.append(node('span'))
+    const body = node('div'); body.setAttribute('role', 'list')
+    root.append(head, th, body)
+    table = { root, head, th, body }
+  }
+  function rowNode(g) {
+    const row = node('button', 'pj-row'); row.type = 'button'; row.dataset.pj = g.chatId; row.setAttribute('role', 'listitem')
+    const name = node('span', 'pj-c-name'); name.append(node('i', 'pj-lamp'), node('span'), node('span', 'pj-plat'))
+    const ctx = node('span', 'pj-c-ctx'), track = node('span', 'pj-track'); track.append(node('span', 'pj-fill')); track.firstChild.style.display = 'block'; ctx.append(track, node('b'))
+    row.append(name, node('span', 'pj-c-state'), node('span', 'pj-c-model'), ctx, node('span', 'pj-c-access'), node('span', 'pj-c-sched'))
+    row.onclick = () => open(g.chatId)
+    return row
+  }
+  function paintTable() {
+    if (!table?.root.isConnected || !enabled()) return
+    const all = groups()
+    const sig = all.map(g => g.chatId).join('|')
+    if (sig !== tableSig) { tableSig = sig; table.body.replaceChildren(...(all.length ? all.map(rowNode) : [node('div', 'pj-ov-none')])) }
+    const [title, sum, add] = table.head.children
+    put(title, tr('项目', 'Projects'))
+    const count = code => all.filter(g => lampOf(viewOf(g.chatId), g) === code).length, busy = count('busy'), ask = count('ask')
+    put(sum, !all.length ? '' : [tr(all.length + ' 个', String(all.length)), busy ? tr(busy + ' 个处理中', busy + ' working') : '', ask ? tr(ask + ' 个等你处理', ask + ' need you') : ''].filter(Boolean).join(' · '))
+    const addTip = tr('添加项目', 'Add a project'); add.title = addTip; add.setAttribute('aria-label', addTip)
+    ;[tr('项目', 'Project'), tr('状态', 'Status'), tr('模型', 'Model'), tr('上下文', 'Context'), tr('权限', 'Access'), tr('定时任务', 'Scheduled')].forEach((label, i) => put(table.th.children[i], label))
+    table.th.hidden = !all.length
+    const none = table.body.querySelector('.pj-ov-none')
+    if (none) put(none, tr('还没有项目。点右上角的加号，把一个群或一个本机目录交给 SintBot。', 'No projects yet. Use the plus to hand SintBot a group or a folder on this computer.'))
+    for (const row of table.body.querySelectorAll('.pj-row')) {
+      const g = groupOf(row.dataset.pj); if (!g) continue
+      const v = viewOf(g.chatId), lv = liveOf(g.chatId), [name, state, model, ctx, access, sched] = row.children
+      const lamp = lampOf(v, g), platform = g.platform || 'feishu'
+      name.children[0].dataset.s = lamp; put(name.children[1], nameOf(g))
+      html(name.children[2], platform === 'local' ? IC.monitor : PLATFORM[platform] ? platLogo(platform) : '')
+      name.children[2].title = word(PLATFORM, platform)
+      const status = v?.status || 'off', label = status === 'busy' && PHASE[v.phase] ? word(PHASE, v.phase) : word(STATUS, status)
+      const since = status === 'busy' && v.phase === 'run' && lv.sinceMs > 0 ? Date.now() - lv.sinceMs : 0
+      state.dataset.s = lamp
+      const stateSig = [label, since ? 'r' : '', v?.queued || 0, langOf()].join('|')
+      if (state.dataset.sig !== stateSig) {
+        state.dataset.sig = stateSig; state.replaceChildren(document.createTextNode(label))
+        if (since) { const t = node('span'); t.dataset.since = String(since); t.textContent = clock(lv.sinceMs); state.append(' ', t) }
+        if (v?.queued > 0) state.append(' · ' + tr('排队 ' + v.queued, v.queued + ' queued'))
+      } else if (since) { const t = state.querySelector('[data-since]'); if (t && Math.abs(Number(t.dataset.since) - since) > 4000) t.dataset.since = String(since) }
+      const b = g.brain || {}
+      if (v?.modelMissing) { html(model, esc((b.provider || '') + ' · ' + tr('型号未选', 'No model chosen'))); model.setAttribute('data-na', '') }
+      else { html(model, esc(modelText(g) || tr('执行器默认型号', 'Executor default')) + (b.effort ? ' <small>' + esc(b.effort) + '</small>' : '')); model.removeAttribute('data-na') }
+      model.title = model.textContent
+      const used = lv.context?.usedTokens, windowTokens = lv.context?.windowTokens > 0 ? lv.context.windowTokens : g.contextWindow > 0 ? g.contextWindow : 0
+      const percent = used != null && windowTokens ? Math.round(used / windowTokens * 100) : null, hi = percent != null && percent >= 85
+      ctx.toggleAttribute('data-na', percent == null)
+      const fill = ctx.firstChild.firstChild; fill.style.transform = 'scaleX(' + (percent == null ? 0 : Math.max(0, Math.min(100, percent)) / 100) + ')'; fill.toggleAttribute('data-hi', hi)
+      put(ctx.children[1], percent != null ? percent + '%' : used != null ? num(used) : '—'); ctx.children[1].toggleAttribute('data-hi', hi)
+      ctx.title = used != null ? num(used) + (windowTokens ? ' / ' + num(windowTokens) : '') : ''
+      put(access, word(ACCESS, v?.access) || '—'); access.toggleAttribute('data-risk', !!v?.accessRisk)
+      const plan = S.scheduleSummary?.[g.chatId], when = plan?.count > 0 && plan.nextRun && typeof gvSchedWhen === 'function' ? gvSchedWhen(plan.nextRun, plan.tz) : ''
+      put(sched, plan?.count > 0 ? tr(plan.count + ' 个', String(plan.count)) + (when ? ' · ' + tr('下次 ', 'next ') + when : '') : '—')
+      row.title = [nameOf(g), typeof tildePath === 'function' ? tildePath(g.workdir) : g.workdir].filter(Boolean).join('\n')
+    }
+  }
+  function mountOverview() {
+    const target = document.getElementById('ovProjects'); if (!target || !enabled()) return
+    style(); buildTable()
+    if (table.root.parentNode !== target) target.append(table.root)
+    paintTable()
+  }
+
+  // ── page ──
+  function buildPage() {
+    const host = document.getElementById('project')
+    if (!host || page) return
+    host.setAttribute('data-i18n-skip', '')
+    const root = node('div', 'pj')
+    const strip = node('div', 'pj-strip')
+    const cell = (name, tag = 'div') => { const c = node(tag, 'pj-cell'); if (tag === 'button') c.type = 'button'; c.dataset.cell = name; c.append(node('span', 'pj-k'), node('span', 'pj-v'), node('span', 'pj-s')); strip.append(c); return c }
+    const cells = { status: cell('status'), model: cell('model', 'button'), context: cell('context'), session: cell('session') }
+    const track = node('div', 'pj-track'); track.append(node('div', 'pj-fill')); cells.context.insertBefore(track, cells.context.children[2])
+    cells.model.onclick = () => { if (selected && typeof gpOpen === 'function') gpOpen(selected, cells.model) }
+    const hold = node('div', 'pj-hold'); hold.hidden = true; hold.setAttribute('role', 'status')
+    const flow = node('div', 'pj-flow'); flow.setAttribute('aria-live', 'polite')
+    const col = node('div', 'pj-col'); flow.append(col)
+    const latest = node('button', 'btn sm pj-latest'); latest.type = 'button'; latest.hidden = true
+    latest.onclick = () => { flow.scrollTop = flow.scrollHeight }
+    const warn = node('div', 'pj-warn'); warn.hidden = true; warn.setAttribute('role', 'status')
+    const dock = node('div', 'pj-dock'), box = node('div', 'pj-in'), input = node('textarea'), send = node('button', 'btn primary ikey')
+    input.rows = 1; send.type = 'button'; send.innerHTML = IC.send
+    // What goes with the next message: picked, pasted or dropped on the page.
+    const tray = node('div', 'pj-tray'), hint = node('div', 'pj-hint'), clip = node('button', 'pj-clip'), picker = node('input')
+    tray.hidden = true; hint.hidden = true
+    clip.type = 'button'; clip.innerHTML = IC.paperclip; picker.type = 'file'; picker.multiple = true; picker.hidden = true
+    clip.onclick = () => picker.click()
+    picker.onchange = () => { addFiles([...picker.files]); picker.value = '' }
+    const line = node('div', 'pj-line'); line.append(clip, input, send, picker)
+    box.append(tray, hint, line); dock.append(box, node('div', 'pj-foot'))
+    const drop = node('div', 'pj-drop'); drop.hidden = true
+    root.append(strip, hold, flow, latest, warn, dock, drop); host.replaceChildren(root)
+    // A screenshot or a copied file pasted in goes with the message; pasted words stay words.
+    input.addEventListener('paste', e => {
+      const files = [...(e.clipboardData?.files || [])]
+      if (!files.length || !filesOn() || input.disabled) return
+      const words = (e.clipboardData.getData('text/plain') || '').trim()
+      // A copied file brings its name along as text; text of its own (a copied table, say) wins.
+      if (words && !files.some(f => words === f.name || words.split(/\r?\n/).includes(f.name))) return
+      e.preventDefault(); addFiles(files)
+    })
+    // Files dropped anywhere on the page.
+    let depth = 0
+    const carriesFiles = e => [...(e.dataTransfer?.types || [])].includes('Files')
+    root.addEventListener('dragenter', e => { if (!carriesFiles(e) || !filesOn() || input.disabled) return; e.preventDefault(); depth++; drop.hidden = false; put(drop, tr('松开即可添加到这条消息', 'Drop to add to this message')) })
+    root.addEventListener('dragover', e => {
+      if (!carriesFiles(e)) return
+      // Where the page cannot take them the browser would open the file in place of the console: refused instead.
+      e.preventDefault(); e.dataTransfer.dropEffect = drop.hidden ? 'none' : 'copy'
+    })
+    root.addEventListener('dragleave', () => { if (depth > 0 && --depth === 0) drop.hidden = true })
+    root.addEventListener('drop', e => { if (carriesFiles(e)) e.preventDefault(); if (drop.hidden) return; depth = 0; drop.hidden = true; addFiles([...(e.dataTransfer?.files || [])]) })
+    // Anywhere else in the console a dropped file is refused too, so the console stays open.
+    if (!document.documentElement.dataset.pjDrop) {
+      document.documentElement.dataset.pjDrop = '1'
+      for (const type of ['dragover', 'drop']) document.addEventListener(type, e => { if (carriesFiles(e)) e.preventDefault() })
+    }
+    const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(200, Math.max(28, input.scrollHeight)) + 'px' }
+    input.addEventListener('input', () => { grow(); if (selected) drafts.set(selected, input.value) })
+    // Enter while the input method is composing confirms a candidate; it is not a send.
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); void submit() } })
+    send.onclick = () => void submit()
+    flow.addEventListener('click', e => {
+      const key = e.target.closest?.('[data-act]'), code = key?.closest('.pj-code')
+      if (!code) return
+      if (key.dataset.act === 'copy') copyText(code.querySelector('code')?.textContent || '')
+      else if (key.dataset.act === 'unfold') { code.classList.toggle('open'); dress(code) }
+    })
+    flow.addEventListener('scroll', () => {
+      const away = flow.scrollHeight - flow.scrollTop - flow.clientHeight
+      latest.hidden = away < 400
+      const st = selected && chats.get(selected)
+      if (st && st.before && !st.older && flow.scrollTop < 80) void loadOlder(selected)
+    }, { passive: true })
+    // header pieces: title, meta, keys
+    const title = document.querySelector('.ptitle>[data-for="project"]')
+    const meta = document.getElementById('pjMeta')
+    const keys = node('span', 'pj-keys'); keys.dataset.for = 'project'; keys.setAttribute('data-i18n-skip', '')
+    document.getElementById('pSlot')?.append(keys)
+    page = { root, cells, track, hold, flow, col, latest, warn, input, send, tray, hint, clip, foot: dock.children[1], title, meta, keys, grow, keySig: '' }
+    // A running task's clock walks every second; the service's heartbeat comes every few.
+    setInterval(() => {
+      if (document.hidden) return
+      for (const n of document.querySelectorAll(':is(#project.on,#overview.on,.phead) [data-since]')) put(n, clock(Date.now() - Number(n.dataset.since)))
+    }, 1000)
+  }
+
+  function paintHead() {
+    if (!page) return
+    const g = groupOf(selected); if (!g) return
+    const v = viewOf(selected), lv = liveOf(selected), name = nameOf(g)
+    // title: lamp and name
+    if (page.title) html(page.title, '<i class="pj-lamp" data-s="' + lampOf(v, g) + '"></i><span>' + esc(name) + '</span>')
+    if (page.meta) {
+      const path = typeof tildePath === 'function' ? tildePath(g.workdir) : g.workdir || ''
+      html(page.meta, '<span class="pj-badge">' + esc(word(PLATFORM, g.platform || 'feishu')) + '</span>' +
+        (v && ACCESS[v.access] ? '<span class="pj-badge"' + (v.accessRisk ? ' data-risk' : '') + ' title="' + esc(v.accessRisk ? tr('完全访问：可以读写这台电脑上的文件', 'Full access: may read and change files on this computer') : '') + '">' + esc(word(ACCESS, v.access)) + '</span>' : '') +
+        '<span class="pj-path" title="' + esc(g.workdir || '') + '">' + esc(path) + '</span>' + (v?.dirMissing ? '<span class="pj-bad">' + esc(tr('目录不存在', 'Folder missing')) + '</span>' : ''))
+    }
+    // run keys, as the view gives them
+    const controls = ['fresh', 'pause', 'stop'].map(id => control(v, id)).filter(c => c && KEY[c.kind])
+    const sig = JSON.stringify([selected, controls, v?.accent, lv.sayBlocked, langOf()])
+    if (sig !== page.keySig) {
+      page.keySig = sig
+      page.keys.replaceChildren()
+      for (const c of controls) {
+        const why = c.on ? '' : word(WHY, c.why), tip = word(KEY, c.kind) + (why ? tr('（', ' (') + why + tr('）', ')') : '')
+        if (c.id === 'stop') page.keys.append(node('span', 'pj-div'))
+        const b = node('button', 'iconbtn' + (v?.accent && c.kind === v.accent ? ' live' : '')); b.type = 'button'; b.innerHTML = IC[KEY_ICON[c.kind]]
+        b.title = tip; b.setAttribute('aria-label', tip); if (!c.on) b.setAttribute('aria-disabled', 'true')
+        b.onclick = () => { if (typeof gvKey === 'function') void gvKey(selected, c.id, b) }
+        page.keys.append(b)
+      }
+      page.keys.append(node('span', 'pj-div'))
+      const gear = node('button', 'iconbtn'); gear.type = 'button'; gear.innerHTML = IC.settings
+      const tip = tr('设置：模型、权限、定时任务', 'Settings: model, access, scheduled tasks'); gear.title = tip; gear.setAttribute('aria-label', tip)
+      gear.onclick = () => { if (typeof gpOpen === 'function') gpOpen(selected, gear) }
+      page.keys.append(gear)
+    }
+    // status
+    const [sk, sv, ss] = page.cells.status.children
+    put(sk, tr('状态', 'Status'))
+    const status = v?.status || 'off', lampState = lampOf(v, g)
+    const label = status === 'busy' && PHASE[v.phase] ? word(PHASE, v.phase) : word(STATUS, status)
+    const since = status === 'busy' && v.phase === 'run' && lv.sinceMs > 0 ? Date.now() - lv.sinceMs : 0
+    const stateSig = [lampState, label, since ? 'r' : '', langOf()].join('|')
+    if (sv.dataset.sig !== stateSig) {
+      sv.dataset.sig = stateSig; sv.dataset.s = lampState
+      sv.replaceChildren(Object.assign(node('i', 'pj-lamp'), {}), node('span', '', label))
+      sv.firstChild.dataset.s = lampState
+      if (since) { const t = node('small'); t.dataset.since = String(since); t.textContent = clock(lv.sinceMs); sv.append(t) }
+    } else if (since) { const t = sv.querySelector('[data-since]'); if (t && Math.abs(Number(t.dataset.since) - since) > 4000) t.dataset.since = String(since) }
+    put(ss, v?.queued > 0 ? tr('排队 ' + v.queued + ' 条', v.queued + ' queued') : '')
+    page.cells.status.title = status === 'paused' ? tr('已暂停：不处理新消息，配置和会话保留', 'Paused: new messages wait; settings and session are kept')
+      : status === 'off' ? tr('服务没在运行', 'The service is not running')
+      : status === 'fault' ? tr('服务没能打开这个项目', 'The service could not open this project') : ''
+    // model
+    const [mk, mv, ms] = page.cells.model.children
+    put(mk, tr('模型', 'Model'))
+    const b = g.brain || {}
+    if (v?.modelMissing) { put(mv, (b.provider || '') + ' · ' + tr('型号未选', 'No model chosen')); mv.setAttribute('data-na', '') }
+    else { put(mv, modelText(g) || tr('执行器默认型号', 'Executor default')); mv.removeAttribute('data-na') }
+    const pending = g.pendingBrain
+    const pendText = pending ? [pending.provider !== b.provider ? pending.provider : '', pending.model ? (typeof modelName === 'function' ? modelName(pending.model) : '') || pending.model : '', pending.effort].filter(Boolean).join(' · ') : ''
+    put(ms, pending ? tr('下个任务起：', 'From the next task: ') + (pendText || pending.provider)
+      : [b.effort || '', b.speed === 'fast' ? 'Fast' : ''].filter(Boolean).join(' · '))
+    page.cells.model.title = tr('思考深度 ', 'Reasoning ') + (b.effort || tr('默认', 'default')) + '\n' + tr('点这里打开设置，改模型和思考深度', 'Click to open settings and change the model and reasoning')
+    // context, as the service measured it; the two lines and the last tidy come from the service's view
+    const [ck, cv, , cs] = page.cells.context.children
+    put(ck, tr('上下文', 'Context'))
+    const ctx = lv.context, used = ctx?.usedTokens, windowTokens = ctx?.windowTokens > 0 ? ctx.windowTokens : g.contextWindow > 0 ? g.contextWindow : 0
+    const valid = used != null, percent = valid && windowTokens ? Math.round(used / windowTokens * 100) : null, hi = percent != null && percent >= 85
+    if (percent != null) html(cv, '<span>' + percent + '%</span><small>' + esc(num(used) + ' / ' + num(windowTokens)) + '</small>')
+    else if (valid) html(cv, '<span>' + esc(num(used)) + '</span><small>' + esc(tr('容量未知', 'window unknown')) + '</small>')
+    else html(cv, '<span>' + esc(ctx?.quality === 'compacted' ? tr('压缩后待上报', 'Awaiting usage after compaction') : !lv.sessionId && !lv.busy ? tr('未开始', 'No session yet') : tr('待上报', 'Awaiting usage')) + '</span>')
+    cv.toggleAttribute('data-na', !valid); cv.toggleAttribute('data-hi', hi)
+    const fill = page.track.firstChild
     fill.style.transform = 'scaleX(' + (percent == null ? 0 : Math.max(0, Math.min(100, percent)) / 100) + ')'
-    const quality = ctx?.quality === 'reported' ? tr('最新上报','latest report') : ctx?.quality === 'historical' ? tr('历史采样','historical sample') : tr('上次上报','last report')
-    // Compaction on the bar, as the service gives it (g.compaction): the two
-    // lines as ticks, and one short line for a running compaction or the last
-    // outcome. Nothing is decided here.
-    const cv = g.compaction || null, track = c.children[1], note = c.children[2]
-    const marks = cv && capacity ? cv.marks.filter(m => m.tokens < ctx.windowTokens) : []
-    const key = marks.map(m => m.kind + ':' + (m.tokens / ctx.windowTokens * 100).toFixed(2)).join('|')
-    if (track.dataset.marks !== key) {
-      track.dataset.marks = key
-      track.querySelectorAll('.la-mark').forEach(m => m.remove())
-      for (const m of marks) { const tick = node('i', 'la-mark'); tick.dataset.k = m.kind; tick.style.left = (m.tokens / ctx.windowTokens * 100).toFixed(2) + '%'; track.append(tick) }
+    fill.toggleAttribute('data-hi', hi); fill.toggleAttribute('data-run', !hi && status === 'busy')
+    const cmp = lv.compaction || null, marks = cmp && windowTokens ? (cmp.marks || []).filter(m => m.tokens < windowTokens) : []
+    const markSig = marks.map(m => m.kind + ':' + (m.tokens / windowTokens * 100).toFixed(2)).join('|')
+    if (page.track.dataset.marks !== markSig) {
+      page.track.dataset.marks = markSig
+      page.track.querySelectorAll('.pj-mark').forEach(m => m.remove())
+      for (const m of marks) { const tick = node('i', 'pj-mark'); tick.dataset.k = m.kind; tick.style.left = (m.tokens / windowTokens * 100).toFixed(2) + '%'; page.track.append(tick) }
     }
-    const last = cv?.last, at = last?.at ? ' ' + stamp(last.at) : ''
-    const noteText = cv?.state === 'holding' ? tr('正在整理上下文，新消息等它完成后处理','Tidying context; new messages wait until it finishes')
-      : cv?.state === 'compacting' ? tr('正在整理上下文','Tidying context')
-      : last?.code === 'compacted' ? tr('上次整理','Last tidied') + at + (last.pre && last.post ? ' · ' + num(last.pre) + ' → ' + num(last.post) : '')
-      : last?.code === 'interrupted' ? tr('上次整理被打断','Last tidy was interrupted') + at
-      : last?.code === 'failed' ? tr('上次整理没成功','Last tidy failed') + at : ''
-    text(note, noteText); note.hidden = !noteText
-    if (cv?.state) note.dataset.s = 'run'; else if (last && last.code !== 'compacted') note.dataset.s = 'warn'; else delete note.dataset.s
-    const lines = marks.map(m => m.kind === 'idle' ? tr('整理线 ','Tidy line ') + num(m.tokens) + tr('（一轮结束后空闲时整理）',' (tidied after a turn, while idle)')
-      : tr('压缩线 ','Compaction line ') + num(m.tokens) + tr('（到了就在任务中途压缩）',' (compacted mid-task once reached)'))
-    c.title = tr('上下文','Context') + (ctx ? ' · ' + quality + (ctx.measuredAt ? ' · ' + stamp(ctx.measuredAt) : '') : '') + (lines.length ? '\n' + lines.join('\n') : '')
-    n.title = [nameOf(g), g.workdir || g.project, tr('思考深度 ','Reasoning ') + (g.reasoningEffort || tr('默认','default')), g.sessionId ? tr('会话 ','Session ') + String(g.sessionId).slice(-6) : ''].filter(Boolean).join('\n')
-    n.classList.toggle('selected',selected === g.chatId); select.setAttribute('aria-pressed', String(selected === g.chatId)); return n
-  }
-  async function showDetail(r, n) {
-    const k = key(r), body = n.querySelector('.la-detail')
-    if (!open.has(k)) return
-    if (!r.details) { body.replaceChildren(node('div','la-code la-plain',tr('历史记录未保存消息和回复详情。','Message and reply details were not recorded.'))); delete body.dataset.rev; return }
-    if (detailErrors.get(k) === r.detailRevision) return
-    let d = detailCache.get(k)
-    if (!d || d.detailRevision !== r.detailRevision) {
-      if (detailPending.has(k)) return
-      detailPending.add(k)
-      body.replaceChildren(node('div','la-code la-plain',tr('加载详情…','Loading details…'))); delete body.dataset.rev
-      try {
-        const value = await api('/api/activity/detail?chatId=' + encodeURIComponent(r.chatId) + '&id=' + encodeURIComponent(r.id))
-        if (epoch !== value.epoch) return
-        d = { ...value, lang: langOf() }; detailCache.set(k, d)
-        while (detailCache.size > 40) detailCache.delete(detailCache.keys().next().value)
-      } catch { detailErrors.set(k,r.detailRevision);body.replaceChildren(node('div','la-code la-error',tr('详情暂时打不开，收起再展开可重试。','Details unavailable. Close and reopen to retry.'))); return }
-      finally { detailPending.delete(k) }
+    const last = cmp?.last, at = last?.at ? ' ' + stamp(last.at) : ''
+    // On the line: only a tidy under way or one that went wrong; the last good one is in the tooltip.
+    const tidied = last?.code === 'compacted' ? tr('上次整理', 'Last tidied') + at + (last.pre && last.post ? ' · ' + num(last.pre) + ' → ' + num(last.post) : '') : ''
+    put(cs, cmp?.state === 'holding' ? tr('正在整理，新消息等它完成', 'Tidying; new messages wait')
+      : cmp?.state === 'compacting' ? tr('正在整理', 'Tidying')
+      : last?.code === 'interrupted' ? tr('上次整理被打断', 'Last tidy was interrupted') + at
+      : last?.code === 'failed' ? tr('上次整理没成功', 'Last tidy failed') + at : '')
+    if (cmp?.state) cs.dataset.s = 'run'; else if (last && last.code !== 'compacted') cs.dataset.s = 'warn'; else delete cs.dataset.s
+    const quality = ctx?.quality === 'reported' ? tr('最新上报', 'latest report') : ctx?.quality === 'historical' ? tr('历史采样', 'historical sample') : tr('上次上报', 'last report')
+    const lines = marks.map(m => m.kind === 'idle' ? tr('整理线 ', 'Tidy line ') + num(m.tokens) + tr('（一轮结束后空闲时整理）', ' (tidied after a turn, while idle)')
+      : tr('压缩线 ', 'Compaction line ') + num(m.tokens) + tr('（到了就在任务中途压缩）', ' (compacted mid-task once reached)'))
+    page.cells.context.title = [ctx ? quality + (ctx.measuredAt ? ' · ' + stamp(ctx.measuredAt) : '') : '', tidied, ...lines].filter(Boolean).join('\n')
+    // this session's running total
+    const [nk, nv, ns] = page.cells.session.children, session = chats.get(selected)?.session
+    put(nk, tr('本段对话', 'This session'))
+    const turns = session && Number.isFinite(session.turns) ? session.turns : null
+    put(nv, turns == null ? '—' : tr(turns + ' 轮', turns + (turns === 1 ? ' turn' : ' turns'))); nv.toggleAttribute('data-na', turns == null)
+    put(ns, session && (session.in || session.out) ? '↑' + num(session.in || 0) + ' ↓' + num(session.out || 0) : '')
+    page.cells.session.title = tr('从上一次「新对话」算起的轮数和用量', 'Turns and tokens since the last new conversation')
+    // on hold: the last task's outcome is unknown
+    const held = status === 'held'
+    page.hold.hidden = !held
+    if (!held) html(page.hold, '')
+    if (held) {
+      const noun = word(NOUN, v.noun) || word(NOUN, 'group'), canSeal = !!S.runtimeCapabilities?.sealHeld
+      html(page.hold, '<i class="pj-lamp" data-s="ask"></i><span>' + esc(tr('上一个任务结果不明，已暂停处理。', 'The last task’s outcome is unknown; this project is on hold.')) + '</span>' +
+        (v.resumeCommand ? '<span>' + esc(tr('在' + noun + '里发', 'Send')) + ' <code>' + esc(v.resumeCommand) + '</code> ' + esc(tr('即可恢复' + (canSeal ? '，或者' : '。'), en() ? 'in the ' + noun + ' to resume' + (canSeal ? ', or' : '.') : '')) + '</span>' : '') +
+        (lv.sealError ? '<span class="pj-bad" title="' + esc(lv.sealError) + '">' + esc(tr('上次封存没有完成', 'The last seal did not finish')) + '</span>' : '') +
+        (canSeal ? '<button type="button" class="btn sm primary" data-pj="seal">' + esc(tr('封存并继续', 'Seal and continue')) + '</button>' : ''))
+      const seal = page.hold.querySelector('[data-pj=seal]'); if (seal) seal.onclick = () => sealHeldGroup(selected, name)
     }
-    if (!open.has(k) || !n.isConnected) return
-    const sig = d.detailRevision + ':' + langOf()
-    if (body.dataset.rev === sig) return
-    body.dataset.rev = sig; body.replaceChildren()
-    // Rendered like source: small monospace text in a quiet block, the numbers on one line below it.
-    const box = node('div','la-code'); body.append(box)
-    const reply = node('div','la-reply',d.reply || (active(d) ? tr('任务进行中，等待回复…','Task in progress; awaiting reply…') : tr('（无回复内容）','(No reply content)')))
-    if (!d.reply) reply.dataset.empty = ''
-    box.append(reply)
-    if (d.err) box.append(node('div','la-error',d.err))
-    const meta = node('div','la-meta')
-    for (const tool of d.tools || []) meta.append(node('span','la-tool',tool.name + (tool.count > 1 ? '×' + tool.count : '')))
-    function metric(label,value) { const item = node('span'); item.append(node('i','',label),document.createTextNode(value)); meta.append(item) }
-    if (d.startedAt) metric(tr('排队','queue'),(Math.max(0,d.startedAt-d.ts)/1000).toFixed(1)+'s')
-    if (d.tokens) {
-      const cr=d.tokens.cr||0,cw=d.tokens.cw||0
-      metric(tr('用量','tokens'),`↑${num((d.tokens.in||0)+cr+cw)} ↓${num(d.tokens.out||0)}`)
-      if (cr||cw) metric(tr('缓存','cache'),num(cr)+(cw ? ' / ' + tr('写 ','write ') + num(cw) : ''))
+    paintDock(g, v, lv)
+  }
+
+  function paintDock(g, v, lv) {
+    const say = control(v, 'say'), local = g.platform === 'local'
+    const blocked = !say || !say.on
+    const why = !say ? word(WHY, 'off') : say.on ? '' : say.why === 'blocked' ? (word(SAY_BLOCKED, lv.sayBlocked) || word(WHY, 'blocked')) : say.why === 'paused' ? word(SAY_BLOCKED, 'paused') : say.why === 'held' ? word(SAY_BLOCKED, 'held') : word(WHY, say.why)
+    const st = chats.get(selected)
+    page.input.disabled = blocked
+    page.input.placeholder = blocked ? why : v?.status === 'busy' ? tr('补充一句…', 'Add to the task…') : tr('交代一件事…', 'Ask for something…')
+    page.send.disabled = blocked || !!st?.sending || trayOf(selected).some(item => item.state === 'up')
+    const sendTip = tr('发送', 'Send'); page.send.title = sendTip; page.send.setAttribute('aria-label', sendTip)
+    const clipTip = tr('添加图片或文件（也可以粘贴截图、拖进来）', 'Add images or files (or paste a screenshot, or drop them here)')
+    page.clip.title = clipTip; page.clip.setAttribute('aria-label', clipTip); page.clip.hidden = !filesOn(); page.clip.disabled = blocked
+    paintTray()
+    const noun = word(NOUN, v?.noun) || word(NOUN, 'group')
+    put(page.foot, local
+      ? tr('Enter 发送，Shift+Enter 换行 · 发 /help 看可用命令 · 对话记录只保存在这台电脑上', 'Enter to send, Shift+Enter for a new line · /help lists the commands · the conversation stays on this computer')
+      : tr('这句话会标着「管理员」发进' + noun + '，回复也发进' + noun + ' · Enter 发送，Shift+Enter 换行', 'Sent to the ' + noun + ' as the administrator; the reply goes there too · Enter to send, Shift+Enter for a new line'))
+  }
+
+  // ── conversation ──
+  const keyOf = b => b.type + ':' + b.id
+  // What the service said, in the page's language (its sentences are in the console's dictionary).
+  const said = e => { const text = e?.message || String(e); return typeof trText === 'function' ? trText(text) : text }
+  function whoLine(name, ts, extra) {
+    const line = node('div', 'pj-who'); line.append(node('b', '', name))
+    if (ts) line.append(node('time', '', stamp(ts)))
+    if (extra) line.append(...[].concat(extra))
+    return line
+  }
+  function tagNode(b) {
+    if (!b.tag || !TAG[b.tag]) return null
+    const tag = node('span', 'pj-tag'); tag.dataset.tone = b.tone
+    const lamp = node('i', 'pj-lamp'); // A task that failed is not waiting for anyone: its ring is not the sidebar's "needs you" lamp.
+    lamp.dataset.s = b.tone === 'busy' ? 'busy' : b.tone === 'att' ? 'bad' : b.tone === 'ok' ? 'idle' : 'off'
+    tag.append(lamp, node('span', '', word(TAG, b.tag)))
+    return tag
+  }
+  function copyText(text) {
+    const told = ok => toast(ok ? tr('已复制', 'Copied') : tr('复制失败，手动选中后复制', 'Could not copy; select the text and copy it'), ok ? 'ok' : 'err')
+    // A console opened over plain http on the local network has no clipboard API: select and copy instead.
+    const byHand = () => { const t = node('textarea'); t.value = text; t.style.cssText = 'position:fixed;left:0;top:0;opacity:0'; document.body.append(t); t.select(); let ok = false; try { ok = document.execCommand('copy') } catch {} t.remove(); told(ok) }
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => told(true), byHand); else byHand()
+  }
+  // The words on the keys inside a drawn message: the markup itself carries none.
+  function dress(el) {
+    for (const key of el.matches?.('[data-act]') ? [el] : el.querySelectorAll('[data-act]')) {
+      if (key.dataset.act === 'copy') { const tip = tr('复制代码', 'Copy code'); key.innerHTML = IC.copy; key.title = tip; key.setAttribute('aria-label', tip) }
+      else if (key.dataset.act === 'unfold') key.textContent = key.closest('.pj-code')?.classList.contains('open') ? tr('收起', 'Show less') : tr('展开全部 ' + key.dataset.n + ' 行', 'Show all ' + key.dataset.n + ' lines')
     }
-    // The subagents the task started, beside the main session's usage above
-    // (settled by the service's core; tokens absent when not known).
-    if (d.subs?.n > 0) {
-      const s = d.subs, t = s.tokens, parts = [tr(s.n + ' 个', String(s.n)) + (t ? ` ↑${num((t.in||0)+(t.cr||0)+(t.cw||0))} ↓${num(t.out||0)}` : '')]
-      if (s.depth > 1) parts.push(tr('最深 ' + s.depth + ' 层','depth ' + s.depth))
-      if (s.failed > 0) parts.push(tr(s.failed + ' 个没跑完',s.failed + ' not finished'))
-      metric(tr('子代理','subagents'),parts.join(' · '))
+  }
+  // One child per block of the text. A block whose markup did not change is
+  // left as it is, so a text that is still arriving redraws only its end.
+  function markdown(source, box) {
+    box ||= node('div', 'pj-md')
+    const parts = pjMarkdown.blocks(source)
+    parts.forEach((part, i) => {
+      const cur = box.children[i]
+      if (cur && cur._src === part.html) return
+      const holder = document.createElement('template'); holder.innerHTML = part.html
+      const el = holder.content.firstElementChild; if (!el) return
+      el._src = part.html
+      if (cur?.classList.contains('open')) el.classList.add('open')
+      dress(el)
+      if (cur) cur.replaceWith(el); else box.append(el)
+    })
+    while (box.children.length > parts.length) box.lastElementChild.remove()
+    return box
+  }
+  function actions(text) {
+    const acts = node('span', 'pj-acts')
+    const key = (icon, zh, en, run) => { const k = node('button'); k.type = 'button'; k.innerHTML = icon; const tip = tr(zh, en); k.title = tip; k.setAttribute('aria-label', tip); k.onclick = run; acts.append(k) }
+    key(IC.copy, '复制回答', 'Copy the answer', () => copyText(text))
+    key(IC.corner, '引用到输入框', 'Quote in the box below', () => {
+      if (!page || page.input.disabled) return
+      const lines = text.trim().split('\n').filter(l => l.trim()).slice(0, 3).map(l => '> ' + l.slice(0, 200))
+      const had = page.input.value.replace(/\s+$/, '')
+      page.input.value = (had ? had + '\n\n' : '') + lines.join('\n') + '\n\n'
+      if (selected) drafts.set(selected, page.input.value)
+      page.grow(); page.input.focus(); page.input.setSelectionRange(page.input.value.length, page.input.value.length)
+    })
+    return acts
+  }
+  function turnNode(b, old) {
+    const el = node('article', 'pj-turn'); el.dataset.tone = b.tone
+    const parts = new Set(b.parts || [])
+    if (b.asks?.length) {
+      const ask = node('div', 'pj-ask')
+      b.asks.forEach((a, i) => {
+        const one = node('div')
+        one.append(whoLine(a.sender || tr('有人', 'Someone'), i === 0 ? b.ts : 0, b.open && a.state === 'accepted' && b.tag === 'running' ? node('span', 'pj-wait', tr('还没读到', 'not read yet')) : null))
+        if (a.text || !a.files?.length) one.append(node('div', 'pj-text', a.text || ''))
+        if (a.files?.length) one.append(filesNode(selected, a.files))
+        ask.append(one)
+      })
+      el.append(ask)
     }
-    if (meta.children.length) box.append(meta)
-    if (d.messages?.length || d.milestones?.length) {
-      const source = node('details','la-source'); source.append(node('summary','',tr('请求、补充与阶段进度','Request, follow-ups and progress')))
-      for (const message of d.messages || []) source.append(node('p','',(message.sender || '—')+' · '+(message.state==='landed'?tr('已读到','Read'):tr('已受理','Accepted'))+'\n'+message.text))
-      for (const milestone of d.milestones || []) source.append(node('p','',milestone))
-      body.append(source)
+    for (const n of b.notes || []) { const line = node('div', 'pj-sub'); line.append(node('span', '', n.text || ''), node('time', '', stamp(n.ts))); el.append(line) }
+    const running = b.open && (b.tag === 'running' || b.tag === 'sending')
+    const ans = node('div', 'pj-ans')
+    // One line about the work: who, how it stands, when and how long, what it took.
+    const hd = node('div', 'pj-hd'); hd.append(node('b', '', 'SintBot'))
+    const tag = tagNode(b); if (tag) hd.append(tag)
+    if (!b.open && b.endedAt) hd.append(node('time', '', stamp(b.endedAt)))
+    if (!b.open && b.ms) hd.append(node('span', 'pj-dur', clock(b.ms)))
+    if (running && b.startedAt) { const t = node('span', 'pj-dur'); t.dataset.since = String(b.startedAt); t.textContent = clock(Date.now() - b.startedAt); hd.append(t) }
+    let steps = null
+    if (parts.has('process')) {
+      const tools = (b.tools || []).map(t => t.name + (t.count > 1 ? '×' + t.count : ''))
+      const subs = b.subs?.n > 0 ? tr(b.subs.n + ' 个子代理', b.subs.n + (b.subs.n === 1 ? ' subagent' : ' subagents')) : ''
+      const count = (b.milestones || []).length
+      const head = [count ? tr(count + ' 步', count + (count === 1 ? ' step' : ' steps')) : '', tools.slice(0, 6).join(' ') + (tools.length > 6 ? ' …' : ''), subs].filter(Boolean).join(' · ')
+      if (!count && !subs && tools.length <= 6) {
+        // Nothing to unfold: the tools are all on the line already.
+        const flat = node('span', 'pj-proc'); flat.append(node('span', '', head)); hd.append(flat)
+      } else {
+        const open = old ? old.querySelector('button.pj-proc')?.getAttribute('aria-expanded') === 'true' : running && count > 0
+        const fold = node('button', 'pj-proc'); fold.type = 'button'; fold.setAttribute('aria-expanded', String(open)); fold.append(node('span', '', head))
+        const tip = tr('过程', 'Process'); fold.title = tip
+        steps = node('div', 'pj-steps'); steps.hidden = !open
+        for (const m of b.milestones || []) steps.append(node('div', '', m))
+        if (tools.length > 6) steps.append(node('div', 'pj-tools', tools.join('  ')))
+        if (b.subs?.n > 0) {
+          const sub = b.subs, t = sub.tokens
+          steps.append(node('div', 'pj-tools', [subs + (t ? ` ↑${num((t.in || 0) + (t.cr || 0) + (t.cw || 0))} ↓${num(t.out || 0)}` : ''), sub.depth > 1 ? tr('最深 ' + sub.depth + ' 层', 'depth ' + sub.depth) : '', sub.failed > 0 ? tr(sub.failed + ' 个没跑完', sub.failed + ' not finished') : ''].filter(Boolean).join(' · ')))
+        }
+        const list = steps
+        fold.onclick = () => { const now = fold.getAttribute('aria-expanded') !== 'true'; fold.setAttribute('aria-expanded', String(now)); list.hidden = !now }
+        hd.append(fold)
+      }
     }
-    if (d.truncated) body.append(node('div','la-notice',tr('内容较长，记录已截断。','Long content was truncated in this record.')))
-  }
-  // Replied tasks carry no label; only the states worth a glance get a pill.
-  const taskKind = s => ['running','sending','queued','等待处理'].includes(s) ? 'busy' : ['error','timeout','unknown'].includes(s) ? 'att' : ['stopped','recalled','not-started'].includes(s) ? 'off' : 'ok'
-  function rowNode(r) {
-    const k = key(r); let n = rowNodes.get(k)
-    if (!n) {
-      n = node('article', 'la-row'); const button = node('button','la-toggle'); button.type = 'button'
-      const title = node('div','la-title'); title.append(node('span','la-by'), node('span'), node('span','la-doing'))
-      button.append(node('span','la-time'), node('span','la-tdot'), title, node('span','la-state'), node('span','la-chev')); n.append(button)
-      const fold = node('div','la-fold'), inner = node('div','la-fold-inner'), detail = node('div','la-detail')
-      fold.id = 'la-detail-' + rowNodes.size + '-' + Math.random().toString(36).slice(2,8)
-      inner.append(detail); fold.append(inner); n.append(fold)
-      button.setAttribute('aria-controls', fold.id)
-      button.onclick = () => { open.has(k) ? open.delete(k) : open.add(k);detailErrors.delete(k);schedule() }
-      rowNodes.set(k,n)
+    if (running) {
+      const stop = control(viewOf(selected), 'stop')
+      if (stop?.on) {
+        const key = node('button', 'iconbtn pj-stop'); key.type = 'button'; key.innerHTML = IC.square
+        const tip = tr('停止这个任务', 'Stop this task'); key.title = tip; key.setAttribute('aria-label', tip)
+        key.onclick = () => { if (typeof gvKey === 'function') void gvKey(selected, 'stop', key) }
+        hd.append(key)
+      }
     }
-    const b = n.children[0], [time, dot, title, state] = b.children, kind = taskKind(r.status)
-    text(time, stamp(r.ts)); dot.dataset.s = kind
-    text(title.children[0], r.sender || ''); title.children[0].hidden = !r.sender
-    // `textEn`: the service's own words for a row without a message (src/c2console.js getActivity)
-    text(title.children[1], (en() && r.textEn) || r.text || tr('内容未记录','Content not recorded'))
-    const doing = active(r) && r.doing?.length ? tr('正在：','Now: ') + r.doing.join(' · ') : ''
-    text(title.children[2], doing); title.children[2].hidden = !doing
-    title.title = title.children[1].textContent
-    const parts = []
-    if (kind !== 'ok') { const pill = node('span','la-pill',status(r.status) + (r.status === 'running' && r.startedAt ? ' ' + clock(Date.now() - r.startedAt) : '')); pill.dataset.s = kind; parts.push(pill) }
-    else if (!['answered','已结账'].includes(r.status)) parts.push(node('span','',status(r.status)))
-    const tail = [r.ms ? clock(r.ms) : '', r.messageCount > 1 ? (en() ? r.messageCount + ' messages' : r.messageCount + ' 条消息') : ''].filter(Boolean).join(' · ')
-    if (tail) parts.push(node('span','',tail))
-    const sig = parts.map(x => x.className + ':' + x.textContent).join('|')
-    if (state.dataset.sig !== sig) { state.dataset.sig = sig; state.replaceChildren(...parts) }
-    b.setAttribute('aria-expanded', String(open.has(k)))
-    n.children[1].classList.toggle('open', open.has(k)); n.children[1].inert = !open.has(k)
-    if (open.has(k)) void showDetail(r,n)
-    return n
+    ans.append(hd)
+    if (steps) ans.append(steps)
+    if (b.bare) ans.append(node('div', 'pj-note', b.tag === 'running' ? tr('正在处理这条消息', 'Processing this message') : tr('消息已登记，等待处理', 'Message recorded, waiting to be processed')))
+    if (b.open) {
+      // What it has said so far: one box kept across redraws, so only the end of the text is drawn again.
+      el._live = old?._live || node('div', 'pj-md pj-live'); ans.append(el._live); paintLive(el, b)
+    } else if (parts.has('answer')) ans.append(markdown(b.reply || ''))
+    else if (!b.bare && !parts.has('error') && b.tag !== 'silent') ans.append(node('div', 'pj-note', tr('（没有回复内容）', '(No reply content)')))
+    if (running && b.doing?.length) ans.append(node('div', 'pj-doing', tr('正在：', 'Now: ') + b.doing.join(' · ')))
+    if (parts.has('error')) ans.append(node('div', 'pj-err', b.err || ''))
+    if (b.truncated) ans.append(node('div', 'pj-note', tr('内容较长，记录里截断了。', 'Long content was cut short in this record.')))
+    const use = []
+    if (parts.has('usage') && b.tokens) {
+      const t = b.tokens, cr = t.cr || 0, cw = t.cw || 0, wait = b.startedAt && b.ts ? b.startedAt - b.ts : 0
+      use.push('↑' + num((t.in || 0) + cr + cw) + ' ↓' + num(t.out || 0),
+        cr || cw ? tr('缓存 ', 'cache ') + num(cr) + (cw ? ' / ' + tr('写 ', 'write ') + num(cw) : '') : '',
+        wait > 1500 ? tr('排队 ', 'queued ') + clock(wait) : '',
+        b.model ? (typeof modelName === 'function' ? modelName(b.model) : '') || b.model : '', b.effort || '')
+    }
+    const line = use.filter(Boolean).join(" · "), spoke = parts.has("answer") && (b.reply || "").trim()
+    if (line || spoke) {
+      const ft = node('div', 'pj-ft'); ft.append(node('div', 'pj-use', line)); ft.lastChild.title = line
+      if (spoke) ft.append(actions(b.reply))
+      ans.append(ft)
+    }
+    el.append(ans)
+    return el
   }
-  function reconcile(container, nodes) {
-    const wanted = new Set(nodes)
-    for (const child of [...container.children]) if (!wanted.has(child)) child.remove()
-    nodes.forEach((n,i) => { if (container.children[i] !== n) container.insertBefore(n,container.children[i] || null) })
+  function paintLive(el, b) {
+    const box = el._live; if (!box) return
+    const text = b.reply || ''
+    if (box._text !== text) { box._text = text; markdown(text, box) }
+    box.hidden = !text.trim()
   }
-  function paint() {
-    if (!root?.isConnected) return
-    lang = langOf()
-    text(root.querySelector('.la-panel h2'),tr('群项目','Projects'))
-    const concurrency = S?.live?.concurrency, capacity = concurrency?.max ?? S?.agent?.maxConcurrent ?? 0
-    const running = concurrency?.active ?? [...groups.values()].filter(g=>g.busy).length
-    const [capLabel, slots, capText, capQueue] = capacityNode.children
-    text(capLabel, tr('并发','Slots'))
-    const want = capacity > 0 && capacity <= 8 ? capacity : 0
-    if (slots.children.length !== want) slots.replaceChildren(...Array.from({ length: want }, () => node('i')))
-    ;[...slots.children].forEach((slot, i) => slot.classList.toggle('on', i < running))
-    // running count as a readout beside disk and memory: the number, then the cap as a small dimmed unit; queued stays plain text beside it
-    if (capText.textContent !== running + (capacity > 0 ? '/' + capacity : '')) capText.replaceChildren(String(running), ...(capacity > 0 ? [node('small', '', '/' + capacity)] : []))
-    text(capQueue, S?.live?.queue ? tr('排队 ','queued ') + S.live.queue : '')
-    if (loaded && selected && !groups.has(selected)) selected = ''
-    reconcile(groupBody, groups.size ? [...groups.values()].map(groupNode) : [node('div','empty',loaded ? tr('暂无群项目','No projects') : tr('正在同步…','Syncing…'))])
-    const group = groups.get(selected)
-    taskBody.hidden = !group
-    const title = root.querySelector('[data-la=activity]')
-    text(title.children[0], tr('任务活动','Task activity')); text(title.children[1], group ? nameOf(group) : '')
-    const all = [...rows.values()].filter(r => selected && r.chatId===selected)
-      .sort((a,b) => Number(!active(a))-Number(!active(b)) || b.ts-a.ts)
-    const shown = all.filter(active).concat(all.filter(r=>!active(r)).slice(0,count))
-    const runningRows = all.filter(r => ['running','sending'].includes(r.status)).length
-    text(root.querySelector('[data-la=sum]'), all.length ? (runningRows ? tr('运行 ','Running ') + runningRows + ' · ' : '') + (en() ? all.length + ' tasks' : '共 ' + all.length + ' 条') : '')
-    reconcile(listBody, shown.length ? shown.map(rowNode) : [node('div','empty',loaded ? tr('该群暂无任务活动','No task activity for this group') : tr('正在同步…','Syncing…'))])
-    const more = root.querySelector('[data-la=more]'); more.hidden=shown.length>=all.length;text(more,tr('查看更早的任务','Show earlier tasks'))
-    const note = root.querySelector('[data-la=note]')
-    text(note, !connected ? tr('连接已断开，显示的是最后收到的记录','Disconnected; showing the last records received') : error ? tr('部分活动记录暂不可用','Some activity records are unavailable') : !selected ? tr('点一个群项目，查看它的任务活动','Select a project to view its tasks') : '')
-    note.hidden = !note.textContent
-    for (const id of groupNodes.keys()) if (!groups.has(id)) groupNodes.delete(id)
-    for (const k of rowNodes.keys()) if (!rows.has(k)) { rowNodes.delete(k); open.delete(k); detailCache.delete(k);detailErrors.delete(k) }
+  function messageNode(b) {
+    if (b.type === 'out' && b.tone === 'note') {
+      const el = node('div', 'pj-msg note'); el.append(node('span', '', b.text || ''), node('time', '', stamp(b.ts))); return el
+    }
+    const el = node('div', 'pj-msg'); el.dataset.tone = b.tone || 'plain'
+    if (b.type === 'in') {
+      const ask = node('div', 'pj-ask'), one = node('div')
+      one.append(whoLine(b.sender || tr('有人', 'Someone'), b.ts))
+      if (b.text || !b.files?.length) one.append(node('div', 'pj-text', b.text || ''))
+      if (b.files?.length) one.append(filesNode(selected, b.files))
+      ask.append(one)
+      el.style.paddingLeft = '0'; el.append(ask)
+    } else {
+      const hd = node('div', 'pj-hd'); hd.append(node('b', '', 'SintBot'), node('time', '', stamp(b.ts)))
+      if ((b.text || '').trim()) hd.append(actions(b.text))
+      el.append(hd, markdown(b.text || ''))
+    }
+    return el
   }
-  function apply(data, full) {
-    if (!data?.epoch) return
-    if (loaded && data.epoch===epoch && data.revision<revision) return
-    if (full || data.epoch!==epoch) { rows.clear(); groups.clear() }
-    if (data.epoch!==epoch) { detailCache.clear(); open.clear(); revision=-1 }
-    epoch=data.epoch;revision=data.revision;error=!!data.storageError
-    for (const r of data.activity || []) rows.set(key(r),r)
-    for (const g of data.groups || []) groups.set(g.chatId,g)
-    for (const k of data.removed || []) rows.delete(k)
-    loaded=true;schedule()
+  function paintFlow() {
+    if (!page || !selected) return
+    const st = chatOf(selected), g = groupOf(selected), flow = page.flow, col = page.col
+    const near = flow.scrollHeight - flow.scrollTop - flow.clientHeight < 120
+    const wanted = []
+    if (!st.loaded && !st.error) wanted.push(cached(st, 'hello', 'l' + langOf(), () => node('div', 'pj-hello', tr('读取中…', 'Loading…'))))
+    else if (st.error && !st.blocks.length) wanted.push(cached(st, 'hello', 'e' + st.error + langOf(), () => {
+      const box = node('div', 'pj-hello'); box.append(node('b', '', tr('对话读取失败', 'The conversation could not be read')), document.createTextNode(st.error + ' '))
+      const again = node('button', 'pj-more', tr('再试一次', 'Try again')); again.type = 'button'; again.onclick = () => void load(selected); box.append(again); return box }))
+    else if (!st.blocks.length) wanted.push(cached(st, 'hello', 'n' + (g?.platform || '') + langOf(), () => {
+      const box = node('div', 'pj-hello')
+      if (g?.platform === 'local') box.append(node('b', '', tr('在这台电脑上直接对话', 'Talk to it on this computer')),
+        document.createTextNode(tr('直接说要做什么。它会在上面的项目目录里，用这台电脑上的 Claude Code 或 Codex 处理，结果回到这里。', 'Say what you need. Claude Code or Codex on this computer works in the folder above and answers here.')))
+      else box.append(node('b', '', tr('这里还没有对话', 'No conversation here yet')),
+        document.createTextNode(tr('交给 SintBot 的消息和它的回复会显示在这里。在群里找它，或者在下面直接写。', 'Messages given to SintBot and its replies appear here. Ask it in the chat, or write below.')))
+      return box }))
+    else {
+      if (st.before) wanted.push(cached(st, 'more', String(st.older) + langOf(), () => {
+        const more = node('button', 'pj-more', st.older ? tr('读取中…', 'Loading…') : tr('更早的对话', 'Earlier conversation')); more.type = 'button'; more.onclick = () => void loadOlder(selected); return more }))
+      let day = ''
+      for (const b of st.blocks) {
+        const ts = b.ts || 0, key = ts ? dayKey(ts) : day
+        if (key && key !== day) { day = key; wanted.push(cached(st, 'day:' + key, dayLabel(ts), () => node('div', 'pj-day', dayLabel(ts)))) }
+        const stopOn = b.type === 'turn' && b.open ? String(!!control(viewOf(selected), 'stop')?.on) : ''
+        // A running task's text is not part of what makes its node: it is drawn into the node's own box.
+        const liveTurn = b.type === 'turn' && b.open
+        const el = cached(st, keyOf(b), JSON.stringify(liveTurn ? { ...b, reply: '' } : b) + stopOn + langOf(), old => b.type === 'turn' ? turnNode(b, old) : messageNode(b))
+        if (liveTurn) paintLive(el, b)
+        wanted.push(el)
+      }
+    }
+    const keep = new Set(wanted)
+    for (const child of [...col.children]) if (!keep.has(child)) child.remove()
+    wanted.forEach((n, i) => { if (col.children[i] !== n) col.insertBefore(n, col.children[i] || null) })
+    const live = new Set(wanted.map(n => n._key))
+    for (const k of [...st.nodes.keys()]) if (!live.has(k)) st.nodes.delete(k)
+    if (st.first || near) { flow.scrollTop = flow.scrollHeight; if (st.loaded && flow.clientHeight > 0) st.first = false }
+    const problem = !online ? tr('连接已断开，显示的是最后收到的内容', 'Disconnected; showing what was last received')
+      : st.storageError ? tr('对话记录没能写入磁盘，新的内容可能缺失', 'The conversation record could not be written; new content may be missing') : ''
+    put(page.warn, problem); page.warn.hidden = !problem
+    put(page.latest, tr('回到最新', 'Latest'))
   }
-  function sync() {
-    if (pending) return pending
-    frames=[]
-    pending=api('/api/activity?limit=100').then(data=>{
-      apply(data,true); for(const frame of frames)apply(frame,false)
-    }).catch(()=>{error=true;schedule()}).finally(()=>{pending=null;frames=[]})
-    return pending
+  function cached(st, key, sig, make) {
+    const hit = st.nodes.get(key)
+    if (hit && hit.sig === sig) return hit.el
+    const el = make(hit?.el || null); el._key = key
+    st.nodes.set(key, { sig, el })
+    return el
   }
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){schedule();void sync()}})
-  new MutationObserver(schedule).observe(document.documentElement,{attributes:true,attributeFilter:['data-lang']})
+  // The newest page beside what was read before: its own blocks and every
+  // block that was still open give way to it (a task that closed moves to
+  // where its line was written; one merged into another is gone), earlier
+  // closed blocks stay in front. With nothing in common (a long time away),
+  // the newest page stands alone and earlier pages are read again from it.
+  // A message drawn alone before its task was there, and now part of a task
+  // on the newest page (asked in it, or a note under it), goes too.
+  const pjMergeTail = (cached, blocks) => {
+    const key = b => b.type + ':' + b.id, fresh = new Set(blocks.map(key))
+    if (!cached.some(b => fresh.has(key(b)))) return null
+    const held = new Set(blocks.filter(b => b.type === 'turn').flatMap(b => [...(b.asks || []), ...(b.notes || [])].map(m => m.id)))
+    return cached.filter(b => !fresh.has(key(b)) && !b.open && !(b.type !== 'turn' && held.has(b.id))).concat(blocks)
+  }
+  /* end pjMergeTail */
+  function mergeTail(st, blocks, before) {
+    const merged = st.loaded ? pjMergeTail(st.blocks, blocks) : null
+    if (!merged) { st.blocks = blocks; st.before = before; return }
+    st.blocks = merged
+  }
+  async function load(chatId) {
+    const st = chatOf(chatId)
+    if (st.loading) { st.dirty = true; return }
+    st.loading = true; st.dirty = false; st.lastAt = Date.now()
+    try {
+      const r = await api('/api/conversation?chatId=' + encodeURIComponent(chatId) + '&limit=40')
+      mergeTail(st, Array.isArray(r.blocks) ? r.blocks : [], r.before || null)
+      st.loaded = true; st.error = ''; st.session = r.session || null; st.storageError = !!r.storageError
+    } catch (e) { st.error = said(e); if (!st.loaded) st.blocks = [] }
+    finally { st.loading = false }
+    if (chatId === selected) { paintFlow(); paintHead() }
+    if (st.dirty) refresh(chatId)
+  }
+  async function loadOlder(chatId) {
+    const st = chatOf(chatId)
+    if (!st.before || st.older) return
+    st.older = true; if (chatId === selected) paintFlow()
+    try {
+      const r = await api('/api/conversation?chatId=' + encodeURIComponent(chatId) + '&limit=40&before=' + encodeURIComponent(st.before))
+      const seen = new Set(st.blocks.map(keyOf)), older = (Array.isArray(r.blocks) ? r.blocks : []).filter(b => !seen.has(keyOf(b)))
+      st.blocks = older.concat(st.blocks); st.before = r.before || null
+    } catch (e) { toast(said(e), 'err') }
+    finally { st.older = false }
+    if (chatId !== selected) return
+    const flow = page.flow, height = flow.scrollHeight, top = flow.scrollTop
+    paintFlow(); flow.scrollTop = top + (flow.scrollHeight - height)
+  }
+  // At most one read at a time and one a moment: a running task reports several times a second.
+  function refresh(chatId) {
+    const st = chatOf(chatId)
+    if (st.timer) return
+    const wait = Math.max(120, 700 - (Date.now() - st.lastAt))
+    // A page nobody is looking at reads nothing; it reads again when it comes back to the front.
+    st.timer = setTimeout(() => { st.timer = 0; if (chatId === selected && pageOn() && !document.hidden) void load(chatId); else st.stale = true }, wait)
+  }
+  const WHERE = {
+    queued: w => tr('已排队' + (w.ahead ? '，前面还有 ' + w.ahead + ' 条' : ''), 'Queued' + (w.ahead ? ', ' + w.ahead + ' ahead' : '')),
+    following: () => tr('已受理，模型读到后才算加入当前任务', 'Accepted; it joins the task once the model reads it'),
+    joined: () => tr('已加入正在处理的任务', 'Joined the running task'),
+    duplicate: () => tr('这句已经提交过，不会重复处理', 'Already submitted; it will not run twice'),
+    unconfirmed: () => tr('已记下，但还没确认开始处理；稍后看这里的回复', 'Recorded, not yet confirmed as started; watch for the reply here'),
+  }
+  // ── attachments ──
+  const FILE_BYTES = 25 * 1024 * 1024, FILE_COUNT = 9
+  const SHOWN = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+  const trays = new Map()   // chatId -> what goes with its next message
+  const trayOf = id => { let tray = trays.get(id); if (!tray) { tray = []; trays.set(id, tray) } return tray }
+  const filesOn = () => !!S?.runtimeCapabilities?.files && (S.runtimeCapabilities.allowed?.POST || []).includes('/api/upload')
+  const sizeText = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n < 10485760 ? (n / 1048576).toFixed(1) : Math.round(n / 1048576)) + ' MB'
+  const extText = name => (/\.([A-Za-z0-9]{1,5})$/.exec(name || '')?.[1] || '').toUpperCase() || tr('文件', 'FILE')
+  function fnNode(name, small) { const fn = node('span', 'pj-fn'); fn.append(node('b', '', name), node('small', '', small)); return fn }
+  function addFiles(list) {
+    if (!selected || !page || page.input.disabled || !filesOn() || !list.length) return
+    const chatId = selected, tray = trayOf(chatId)
+    for (const file of list) {
+      if (tray.length >= FILE_COUNT) { toast(tr('一条消息最多带 ' + FILE_COUNT + ' 个附件', 'At most ' + FILE_COUNT + ' attachments per message'), 'err'); break }
+      if (file.size > FILE_BYTES) { toast(tr(file.name + ' 太大：单个文件不能超过 25 MB', file.name + ' is too large: each file can be at most 25 MB'), 'err'); continue }
+      if (!file.size) { toast(tr(file.name + ' 是空的', file.name + ' is empty'), 'err'); continue }
+      // A pasted screenshot comes without a name of its own.
+      const name = file.name && file.name !== 'image.png' ? file.name : tr('截图', 'Screenshot') + '-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '') + '.' + ((file.type || '').split('/')[1] || 'png')
+      const image = SHOWN.has(file.type)
+      const item = { key: requestId(), name, size: file.size, type: file.type || '', image, state: 'up', loaded: 0, id: null, url: image ? URL.createObjectURL(file) : '', file, xhr: null, error: '' }
+      tray.push(item); upload(chatId, item)
+    }
+    paintTray(); page.input.focus()
+  }
+  function upload(chatId, item) {
+    const xhr = new XMLHttpRequest(); item.xhr = xhr
+    xhr.open('POST', '/api/upload?chatId=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(item.name))
+    xhr.setRequestHeader('X-Sbot-Token', TOKEN)
+    xhr.setRequestHeader('Content-Type', item.type || 'application/octet-stream')
+    xhr.upload.onprogress = e => { if (e.lengthComputable) { item.loaded = e.loaded / e.total; if (item.bar) item.bar.style.transform = 'scaleX(' + item.loaded + ')' } }
+    const settle = (ok, error) => {
+      item.xhr = null; item.state = ok ? 'ok' : 'err'; item.error = error || ''
+      if (ok) item.file = null
+      if (chatId === selected) { paintTray(); paintDock(groupOf(chatId), viewOf(chatId), liveOf(chatId)) }
+    }
+    xhr.onload = () => {
+      let answer = {}; try { answer = JSON.parse(xhr.responseText) } catch {}
+      if (xhr.status === 200 && answer.file?.id) { item.id = answer.file.id; settle(true) }
+      else settle(false, said({ message: answer.error || tr('上传失败', 'Upload failed') }))
+    }
+    xhr.onerror = () => settle(false, tr('上传失败：连接断了', 'Upload failed: the connection dropped'))
+    xhr.send(item.file)
+  }
+  function removeItem(chatId, key) {
+    const tray = trayOf(chatId), at = tray.findIndex(item => item.key === key)
+    if (at < 0) return
+    const [item] = tray.splice(at, 1); item.xhr?.abort(); if (item.url) URL.revokeObjectURL(item.url)
+    if (chatId === selected) { paintTray(); paintDock(groupOf(chatId), viewOf(chatId), liveOf(chatId)); page.input.focus() }
+  }
+  function trayNode(chatId, item) {
+    const el = node('div', 'pj-att' + (item.image ? ' img' : '')); el.dataset.s = item.state
+    el.title = item.state === 'err' ? item.error + ' · ' + tr('点一下重试', 'click to try again') : item.name + ' · ' + sizeText(item.size)
+    if (item.image) { const img = node('img'); img.src = item.url; img.alt = item.name; el.append(img) }
+    else el.append(node('span', 'pj-ext', extText(item.name)), fnNode(item.name, item.state === 'err' ? tr('没传上', 'Not uploaded') : sizeText(item.size)))
+    if (item.state === 'up') { item.bar = node('i', 'pj-bar'); item.bar.style.transform = 'scaleX(' + item.loaded + ')'; el.append(item.bar) } else item.bar = null
+    if (item.state === 'err' && item.file) el.onclick = () => { item.state = 'up'; item.loaded = 0; upload(chatId, item); paintTray(); paintDock(groupOf(chatId), viewOf(chatId), liveOf(chatId)) }
+    const rm = node('button', 'pj-rm'); rm.type = 'button'; rm.innerHTML = IC.x
+    const tip = tr('移除 ', 'Remove ') + item.name; rm.title = tip; rm.setAttribute('aria-label', tip)
+    rm.onclick = e => { e.stopPropagation(); removeItem(chatId, item.key) }
+    el.append(rm)
+    return el
+  }
+  function paintTray() {
+    if (!page || !selected) return
+    const tray = trayOf(selected)
+    page.tray.hidden = !tray.length
+    page.tray.replaceChildren(...tray.map(item => trayNode(selected, item)))
+    // A model card marked as not seeing images gets a placeholder line for each one it reads.
+    const g = groupOf(selected), name = g && (g.brain?.provider || g.effectiveProvider || g.provider || S.defaultProvider)
+    const blind = tray.some(item => item.image) && (S.providers || []).find(p => p.name === name)?.vision === false
+    put(page.hint, blind ? tr('这个模型看不了图：它读到的每张图片都会换成一句占位文字', 'This model cannot see images: each one it reads turns into a placeholder line') : '')
+    page.hint.hidden = !blind
+  }
+  // A file a message carried, read with this page's key: never through an address that holds it.
+  const blobs = new Map()
+  const fileUrl = (chatId, id) => '/api/upload?chatId=' + encodeURIComponent(chatId) + '&id=' + encodeURIComponent(id)
+  const fetchFile = (chatId, id) => fetch(fileUrl(chatId, id), { headers: { 'X-Sbot-Token': TOKEN } }).then(r => r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))
+  // The images of the other projects are let go when a project is opened
+  // (their page is no longer drawn): only the open one's stay in memory.
+  function dropImages(keep) {
+    for (const [key, made] of blobs) {
+      if (key.startsWith(keep + ':')) continue
+      blobs.delete(key); made.then(url => URL.revokeObjectURL(url), () => {})
+    }
+  }
+  function imageOf(chatId, id) {
+    const key = chatId + ':' + id
+    if (!blobs.has(key)) blobs.set(key, fetchFile(chatId, id).then(blob => URL.createObjectURL(blob)).catch(error => { blobs.delete(key); throw error }))
+    return blobs.get(key)
+  }
+  async function download(chatId, f) {
+    try {
+      const url = URL.createObjectURL(await fetchFile(chatId, f.id)), a = node('a')
+      a.href = url; a.download = f.name || 'file'; document.body.append(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60e3)
+    } catch { toast(tr('这个文件已经不在了', 'This file is no longer there'), 'err') }
+  }
+  function filesNode(chatId, files) {
+    const row = node('div', 'pj-files')
+    for (const f of files) {
+      if (f.gone) { const chip = node('span', 'pj-fchip gone'); chip.append(node('span', 'pj-ext', extText(f.name)), fnNode(f.name || tr('附件', 'Attachment'), tr('已清理', 'Removed'))); row.append(chip); continue }
+      if (f.shown) {
+        const key = node('button', 'pj-thumb'), img = node('img'); key.type = 'button'
+        key.title = f.name; key.setAttribute('aria-label', tr('查看 ', 'View ') + f.name); img.alt = f.name; key.append(img)
+        imageOf(chatId, f.id).then(url => { img.src = url }, () => { key.classList.add('gone'); key.title = tr('这个文件已经不在了', 'This file is no longer there') })
+        key.onclick = () => { if (!key.classList.contains('gone')) viewer(chatId, f, key) }
+        row.append(key)
+      } else {
+        const key = node('button', 'pj-fchip'); key.type = 'button'; key.title = tr('下载 ', 'Download ') + f.name
+        key.append(node('span', 'pj-ext', extText(f.name)), fnNode(f.name, sizeText(f.size)))
+        key.onclick = () => void download(chatId, f)
+        row.append(key)
+      }
+    }
+    return row
+  }
+  function viewer(chatId, f, from) {
+    const box = node('div', 'pj-lb'), img = node('img'), bar = node('div', 'pj-lb-bar')
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', f.name); img.alt = f.name
+    const save = node('button', 'btn sm'); save.type = 'button'; save.innerHTML = IC.download + '<span>' + esc(tr('下载', 'Download')) + '</span>'
+    const shut = node('button', 'btn sm ikey'); shut.type = 'button'; shut.innerHTML = IC.x
+    const tip = tr('关闭', 'Close'); shut.title = tip; shut.setAttribute('aria-label', tip)
+    bar.append(node('span', '', f.name + ' · ' + sizeText(f.size)), save, shut); box.append(img, bar)
+    imageOf(chatId, f.id).then(url => { img.src = url }, () => {})
+    const close = () => { box.remove(); document.removeEventListener('keydown', onKey, true); from?.focus() }
+    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
+    save.onclick = e => { e.stopPropagation(); void download(chatId, f) }
+    shut.onclick = close
+    box.onclick = e => { if (e.target === box || e.target === img) close() }
+    document.addEventListener('keydown', onKey, true); document.body.append(box); shut.focus()
+  }
+  // What stays in the box once a message went: the words typed and the files
+  // added while it was on its way. Words that still begin with what was sent
+  // lose that part; any other words stay whole.
+  const pjAfterSend = (typed, sent, tray, keys) => ({
+    text: typed === sent ? '' : sent && typed.startsWith(sent) ? typed.slice(sent.length).replace(/^\s+/, '') : typed,
+    keep: tray.filter(item => !keys.has(item.key)),
+    gone: tray.filter(item => keys.has(item.key)) })
+  /* end pjAfterSend */
+  function requestId() { const a = new Uint8Array(16); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join('') }
+  async function submit() {
+    const chatId = selected, g = groupOf(chatId), st = chatOf(chatId)
+    if (!g || st.sending || page.input.disabled) return
+    const text = page.input.value, tray = trayOf(chatId)
+    if (tray.some(item => item.state === 'up')) { toast(tr('附件还在上传，传完再发', 'Attachments are still uploading'), 'err'); return }
+    if (tray.some(item => item.state === 'err')) { toast(tr('有附件没传上：点它重试，或者移除', 'An attachment did not upload: click it to try again, or remove it'), 'err'); return }
+    const files = tray.map(item => item.id), keys = new Set(tray.map(item => item.key))
+    if (!text.trim() && !files.length) return
+    // One key per submission: the same text and files sent again after a failure land on the same line.
+    const sig = text + '\u0000' + files.join(',')
+    if (st.pendingText !== sig) { st.pendingText = sig; st.pendingId = requestId() }
+    st.sending = true; page.send.disabled = true
+    try {
+      let where, posted = null
+      const withFiles = files.length ? { files } : {}
+      if (g.platform === 'local') where = (await api('/api/local/send', 'POST', { chatId, text, requestId: st.pendingId, ...withFiles })).where
+      else {
+        const r = await api('/api/groups/say', 'POST', { chatId, text: text.trim(), show: true, reply: true, requestId: st.pendingId, ...withFiles })
+        where = r.sayInjected?.where; posted = r.sayInjected?.files || null; delete r.sayInjected   // one-time field: not part of the state
+        S = r
+      }
+      st.pendingText = null
+      const left = pjAfterSend(chatId === selected ? page.input.value : (drafts.get(chatId) ?? ''), text, trays.get(chatId) || [], keys)
+      for (const item of left.gone) { item.xhr?.abort(); if (item.url) URL.revokeObjectURL(item.url) }
+      if (left.keep.length) trays.set(chatId, left.keep); else trays.delete(chatId)
+      if (left.text) drafts.set(chatId, left.text); else drafts.delete(chatId)
+      if (chatId === selected) { if (page.input.value !== left.text) { page.input.value = left.text; page.grow() } paintTray() }
+      const note = where && WHERE[where.state] ? WHERE[where.state](where) : ''
+      if (posted?.failed > 0) toast(tr(posted.failed + ' 个附件没能发进' + word(NOUN, viewOf(chatId)?.noun || 'group') + '；模型照样能读到', posted.failed + (posted.failed === 1 ? ' attachment' : ' attachments') + ' could not be posted in the ' + word(NOUN, viewOf(chatId)?.noun || 'group') + '; the model can still read them'), 'err')
+      else if (note) toast(note, 'ok')
+    } catch (e) { toast(said(e), 'err') }
+    finally {
+      st.sending = false
+      if (chatId === selected) { st.first = true; paintHead(); await load(chatId); page.input.focus() }
+    }
+  }
+
+  // ── selection ──
+  function remember(view) { try { sessionStorage.setItem('sbot-view', view) } catch {} }
+  function open(chatId, { focus = true } = {}) {
+    if (!enabled() || !groupOf(chatId)) return false
+    style(); buildNav(); buildPage()
+    if (typeof GP !== 'undefined' && GP.chatId && GP.chatId !== chatId && typeof gpClose === 'function') gpClose()
+    if (selected && page) drafts.set(selected, page.input.value)
+    const changed = selected !== chatId
+    selected = chatId; unread.delete(chatId); remember('p:' + chatId)
+    if (typeof showTab === 'function') showTab('project')
+    const st = chatOf(chatId)
+    if (changed) { page.col.replaceChildren(); st.nodes.clear(); st.first = true; page.keySig = ''; page.input.value = drafts.get(chatId) || ''; page.grow(); dropImages(chatId) }
+    paintNav(); paintHead(); paintFlow()
+    void load(chatId)
+    if (focus && !page.input.disabled) page.input.focus({ preventScroll: true })
+    return true
+  }
+  function render() {
+    style(); buildNav(); paintNav()
+    if (!enabled()) return
+    buildPage()
+    if (selected && !groupOf(selected)) {
+      // The open project was removed.
+      chats.delete(selected); selected = ''
+      if (page) { if (page.title) html(page.title, ''); if (page.meta) html(page.meta, ''); page.keys.replaceChildren(); page.keySig = ''; html(page.hold, ''); page.hold.hidden = true }
+      if (pageOn() && typeof showTab === 'function') showTab('overview')
+    }
+    if (!restored && S) {
+      restored = true
+      let view = ''; try { view = sessionStorage.getItem('sbot-view') || '' } catch {}
+      const all = groups()
+      if (view.startsWith('p:') && groupOf(view.slice(2))) open(view.slice(2), { focus: false })
+      else if (view && view !== 'project' && document.getElementById(view)?.classList.contains('tab')) { if (typeof showTab === 'function') showTab(view) }
+      // An installation of local conversations alone opens on the first one.
+      else if (!view && all.length && all.every(g => g.platform === 'local')) open(all[0].chatId, { focus: false })
+    }
+    if (selected && pageOn()) { paintHead(); paintFlow() }
+  }
+  function entered() {
+    // The project page became the open tab again.
+    if (!selected) return
+    unread.delete(selected); paintNav(); paintHead()
+    const st = chatOf(selected); st.first = st.first || false
+    void load(selected)
+  }
+  new MutationObserver(() => { paintNav(); paintTable(); if (selected && pageOn()) { if (page) page.keySig = ''; paintHead(); paintFlow() } })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-lang'] })
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && selected && pageOn()) void load(selected) })
+
   return {
-    preserve(){focusBeforeRender=root?.contains(document.activeElement)?document.activeElement:null;groupScroll=groupBody?.scrollTop||0},
-    // The running/queued readout sits in the console's page-header slot (shown there while Overview is the open tab).
-    mount(){setup();const target=document.getElementById('liveActivity');if(target&&root.parentNode!==target)target.append(root);const slot=document.getElementById('pSlot');if(slot&&capacityNode.parentNode!==slot)slot.append(capacityNode);groupBody.scrollTop=groupScroll;if(focusBeforeRender?.isConnected)focusBeforeRender.focus({preventScroll:true});focusBeforeRender=null;schedule();void sync()},
-    sync,
-    // Switching to Overview starts with no project selected.
-    reset(){if(selected){selected='';count=5;schedule()}},
-    receive(data){if(pending){frames.push(data);if(frames.length>200)frames.shift()}else apply(data,false)},
-    live(live){for(const [id,value]of Object.entries(live?.groups||{})){const g=groups.get(id);if(g)Object.assign(g,value)}schedule()},
-    connected(value){connected=value;schedule()},
+    render, open, entered, mountOverview,
+    current: () => selected,
+    // Tick: lamps in the sidebar, the open project's strip and keys.
+    live() { if (!enabled()) return; if (selected && !groupOf(selected)) { render(); return } paintNav(); paintTable(); if (selected && pageOn()) { paintHead(); if (chats.get(selected)?.blocks.some(b => b.open)) paintFlow() } },
+    // activity-update frames: a task of the open project changed, or one elsewhere ended.
+    activity(frame) {
+      if (!enabled() || !frame) return
+      for (const row of frame.activity || []) {
+        if (!row?.chatId) continue
+        if (row.chatId === selected && pageOn()) refresh(selected)
+        else {
+          const st = chats.get(row.chatId); if (st) st.stale = true
+          // After a reconnect every recent task arrives as changed: only one that ended just now is news.
+          const ended = Number(row.endedAt) || 0, clockNow = Date.now() + (typeof svSkew === 'number' ? svSkew : 0)
+          if (row.kind === 'done' && ended && clockNow - ended < 60e3 && groupOf(row.chatId)) { unread.add(row.chatId); paintNav() }
+        }
+      }
+      if ((frame.removed || []).length && selected && pageOn()) refresh(selected)
+    },
+    // What a running task is saying: the part that changed since the last frame.
+    said(frame) {
+      if (!enabled() || !frame?.chatId || typeof frame.text !== 'string') return
+      const st = chats.get(frame.chatId); if (!st || !st.loaded) return
+      const b = st.blocks.find(x => x.type === 'turn' && x.open && x.id === frame.id), had = b ? b.reply || '' : ''
+      // A frame that does not fit what is here (one was missed, or the task is not on the page yet): read the page again.
+      if (!b || had.length < frame.at) { if (frame.chatId === selected && pageOn()) refresh(frame.chatId); else st.stale = true; return }
+      b.reply = had.slice(0, frame.at) + frame.text
+      if (b.reply.length !== frame.size) { if (frame.chatId === selected && pageOn()) refresh(frame.chatId); else st.stale = true }
+      if (frame.chatId !== selected || !pageOn() || document.hidden) { st.stale = true; return }
+      const el = st.nodes.get(keyOf(b))?.el, flow = page.flow
+      if (!el?._live) { paintFlow(); return }
+      const near = flow.scrollHeight - flow.scrollTop - flow.clientHeight < 120
+      paintLive(el, b)
+      if (near) flow.scrollTop = flow.scrollHeight
+    },
+    // A line was added to a conversation's record.
+    conversation(event) {
+      if (!enabled() || !event?.chatId) return
+      if (event.chatId === selected && pageOn()) refresh(selected)
+      else if (event.t === 'out' && groupOf(event.chatId)) { unread.add(event.chatId); paintNav() }
+    },
+    connected(value) { online = !!value; if (selected && pageOn()) paintFlow() },
+    resync() { if (selected && pageOn()) void load(selected) },
+    add: anchor => addMenu(anchor || null),
+    // "Manage projects" from elsewhere: the open project, the first one, or adding one.
+    manage() { const all = groups(); if (!all.length) addMenu(null); else open(groupOf(selected) ? selected : all[0].chatId) },
+    remember,
   }
 })()

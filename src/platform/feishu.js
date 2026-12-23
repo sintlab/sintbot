@@ -997,6 +997,15 @@ function createFeishuPlatform({ appId, appSecret, botOpenId = null, onlyWhenMent
       return sendText(chatId, content)
     },
 
+    // A file from this machine into the conversation: as an image when asked
+    // and it is small enough for one, as a file otherwise. The console uses it
+    // for the files an administrator gives with a message.
+    // `name` is the name the administrator's file had (it is stored under another).
+    async sendFilePath(chatId, absPath, { image = false, size = 0, name = '' } = {}) {
+      if (image && size > 0 && size <= 10 * 1024 * 1024) return sendChatImage(client, chatId, absPath)
+      return sendChatFile(client, chatId, absPath, typeof name === 'string' && name ? name : undefined)
+    },
+
     // One interactive reply under a group command (the /model card). Like
     // replyOnce it is best-effort and never retried; the caller falls back
     // to the text reply when this does not confirm.
@@ -1621,8 +1630,9 @@ async function uploadImage(client, absPath) {
   return key
 }
 
-async function uploadFile(client, absPath) {
-  const r = await client.im.file.create({ data: { file_type: 'stream', file_name: path.basename(absPath), file: fs.createReadStream(absPath) } })
+// `name`: what the file is called in the conversation (its own name by default).
+async function uploadFile(client, absPath, name = path.basename(absPath)) {
+  const r = await client.im.file.create({ data: { file_type: 'stream', file_name: name, file: fs.createReadStream(absPath) } })
   const key = r && ((r.data && r.data.file_key) || r.file_key)
   if (!key) throw new Error('文件上传失败:未返回 file_key')
   return key
@@ -1713,8 +1723,8 @@ async function updateCardEntity(client, cardId, cardJson, sequence = null) {
   }), '更新卡')
 }
 
-async function sendChatFile(client, chatId, absPath) {
-  const file_key = await uploadFile(client, absPath)
+async function sendChatFile(client, chatId, absPath, name) {
+  const file_key = await uploadFile(client, absPath, name || path.basename(absPath))
   await client.im.message.create({
     params: { receive_id_type: 'chat_id' },
     data: { receive_id: chatId, msg_type: 'file', content: JSON.stringify({ file_key }) },

@@ -16,6 +16,8 @@ const READ_PATHS = ['/api/wecom/chats', '/api/wecom/attach', '/api/feishu/attach
   '/api/conversation',
   // A file the console gave with a message, by id, and how much a conversation's files take (src/ui/uploads.js).
   '/api/upload', '/api/uploads',
+  // An image a message names that did not come from the console (src/ui/media.js).
+  '/api/media',
   '/api/codex/models', '/api/usage',
   // The overview's model usage card, from the usage caches.
   '/api/usage/view',
@@ -152,6 +154,8 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
   conversations = null,
   // The files given with messages from the console (src/ui/uploads.js); null where this run keeps none.
   uploads = null,
+  // The other images the page shows (src/ui/media.js), and the folder a conversation's platform saves files it receives in; null where this run keeps none.
+  media = null, inboxOf = () => null,
   assertWriterLock, validateConfig, applyConfig, beforeWrite = () => true,
   appliedResets = () => [], now = Date.now,
   // Whether a group's task settings would wait, and the change held for its
@@ -439,6 +443,26 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
       return found.ids.length ? { text: found.text, files: uploads.describe(chatId, found.ids) } : { text, files: null }
     } catch { return { text, files: null } }
   }
+  // A message's words and the images its markers name (the core reads the
+  // markers), each as the reference the page asks /api/media for.
+  const gallery = items => ({ items, ...conversationStep({ op: 'gallery', n: items.length }) })
+  function splitMedia(text, inbox) {
+    if (!media || typeof text !== 'string' || !text.includes('[图片 ')) return { text, media: null }
+    try {
+      const found = conversationStep({ op: 'media', text, inbox })
+      if (!found.refs.length) return { text, media: null }
+      return { text: found.text, media: gallery(found.refs.map(r => ({ ref: r.kind === 'feishu' ? `f:${r.message}:${r.key}` : `i:${r.name}` }))) }
+    } catch { return { text, media: null } }
+  }
+  // What a message shows: its words, files that are not images, and its images (the console's own among them).
+  function shown(chatId, filesDir, inbox, raw) {
+    const { text: words, files } = splitFiles(chatId, filesDir, raw)
+    const { text, media: images } = splitMedia(words, inbox)
+    const own = (files || []).filter(f => f.shown && !f.gone), rest = (files || []).filter(f => !(f.shown && !f.gone))
+    let pics = images
+    if (own.length) { try { pics = gallery([...own.map(f => ({ ref: 'u:' + f.id, name: f.name })), ...(images?.items || [])]) } catch { pics = images } }
+    return { text, ...(rest.length ? { files: rest } : own.length && !pics ? { files } : {}), ...(pics ? { media: pics } : {}) }
+  }
   function conversationPage(chatId, { before = null, limit } = {}) {
     const cfg = getConfig()
     if (typeof chatId !== 'string' || !chatId || !Object.hasOwn(cfg.groups || {}, chatId) || !conversations) return null
@@ -453,7 +477,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
         const full = activity.detail(chatId, row.id)
         if (!full) continue
         seen.add(row.id)
-        open.push({ line: { ...turnLine(full), doing: Array.isArray(full.doing) ? full.doing : [], reply: activity.liveText?.(chatId, row.id) || '' }, open: true, bare: false })
+        open.push({ line: { ...turnLine(full), doing: Array.isArray(full.doing) ? full.doing : [], doingEn: Array.isArray(full.doingEn) ? full.doingEn : [], reply: activity.liveText?.(chatId, row.id) || '' }, open: true, bare: false })
       }
       const binding = bindings().get(chatId)
       for (const receipt of binding ? pendingReceipts(chatId, binding) : []) {
@@ -485,14 +509,21 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     lines.push(...open.sort((a, b) => byTime(a.line, b.line)))
     const count = list => Array.isArray(list) ? list.reduce((sum, item) => sum + (Number.isSafeInteger(item?.count) && item.count > 0 ? item.count : 1), 0) : 0
     const asked = line => line.messages.filter(m => m && typeof m === 'object')
+    const time = value => Number.isFinite(value) && value >= 0 ? value : null
     const meta = ({ line, open, bare }) => line.t === 'turn'
-      ? { t: 'turn', id: line.id, status: String(line.status ?? ''), open, bare,
+      ? { t: 'turn', id: line.id, status: String(line.status ?? ''), open, bare, from: time(line.startedAt), to: open ? null : time(line.endedAt),
         messageIds: asked(line).map(m => m.sourceMessageId).filter(id => typeof id === 'string' && id),
         reply: !!line.reply, err: !!line.err, tools: count(line.tools), milestones: Array.isArray(line.milestones) ? line.milestones.length : 0,
         subs: Number.isSafeInteger(line.subs?.n) && line.subs.n > 0 ? line.subs.n : 0, tokens: !!line.tokens }
       : line.t === 'in' ? { t: 'in', id: line.id, slash: line.text.trimStart().startsWith('/') }
         : { t: 'out', id: line.id, tone: line.tone, replyTo: typeof line.replyTo === 'string' && line.replyTo ? line.replyTo : null }
-    const { blocks } = conversationStep({ op: 'page', lines: lines.map(meta) })
+    const metas = lines.map(meta)
+    // The images the service sent while the page's turns ran.
+    const starts = metas.filter(m => m.t === 'turn' && m.from !== null).map(m => m.from)
+    let sent = []
+    try { sent = media && starts.length ? media.sent(chatId, Math.min(...starts), now()) : [] } catch { sent = [] }
+    const { blocks } = conversationStep({ op: 'page', lines: metas, sent: sent.map(e => e.ts) })
+    const inbox = media ? inboxOf(chatId) || null : null
     const groupStore = bindings().get(chatId)?.engine?.store || store
     let stats = null
     try { stats = groupStore?.getSessionStats?.(chatId) || null } catch { stats = null }
@@ -502,14 +533,16 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
       blocks: blocks.map(block => {
         const { line, open, bare } = lines[block.line]
         if (block.show !== 'turn') {
-          const { text, files } = splitFiles(chatId, filesDir, line.text)
-          return { id: line.id, type: line.t, ts: line.ts, tone: block.tone, sender: line.sender || '', text, ...(files ? { files } : {}) }
+          return { id: line.id, type: line.t, ts: line.ts, tone: block.tone, sender: line.sender || '', ...shown(chatId, filesDir, inbox, line.text) }
         }
+        let pics = null
+        if (block.sent.length) { try { pics = gallery(block.sent.map(i => ({ ref: 's:' + sent[i].id, name: sent[i].name }))) } catch { pics = null } }
         return { id: line.id, type: 'turn', ts: line.ts, open, bare, tone: block.tone, tag: block.tag, parts: block.parts,
-          asks: asked(line).map(m => { const { text, files } = splitFiles(chatId, filesDir, m.text); return { id: m.sourceMessageId || m.id, sender: m.sender, text, state: m.state, ...(files ? { files } : {}) } }),
+          asks: asked(line).map(m => ({ id: m.sourceMessageId || m.id, sender: m.sender, state: m.state, ...shown(chatId, filesDir, inbox, m.text) })),
+          ...(pics ? { sent: pics } : {}),
           notes: block.notes.map(at => ({ id: lines[at].line.id, ts: lines[at].line.ts, text: lines[at].line.text })),
           reply: line.reply, err: line.err, tools: line.tools, milestones: line.milestones,
-          doing: Array.isArray(line.doing) ? line.doing : [], tokens: line.tokens, subs: line.subs,
+          doing: Array.isArray(line.doing) ? line.doing : [], doingEn: Array.isArray(line.doingEn) ? line.doingEn : [], tokens: line.tokens, subs: line.subs,
           startedAt: line.startedAt, endedAt: line.endedAt, ms: line.ms, model: line.model, runner: line.runner,
           effort: line.effort, truncated: line.truncated }
       }) }
@@ -524,13 +557,20 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     activityDetail(chatId, id) { return getConfig().groups?.[chatId] ? activity?.detail(chatId, id) || null : null },
     conversationPage,
     serves: servesChat,
+    // An image the page names (src/ui/media.js): null when this run keeps none.
+    media: media ? { open: (chatId, ref, opts) => servesChat(chatId) ? media.open(chatId, ref, opts) : Promise.resolve(null) } : null,
     // Files given with messages (src/ui/uploads.js): null when this run keeps none.
     files: uploads ? {
       limits: uploads.limits,
       receive: (chatId, stream, meta) => servesChat(chatId) ? uploads.receive(chatId, stream, meta) : Promise.reject(Object.assign(new Error('unbound'), { reason: 'unbound' })),
       get: (chatId, id) => servesChat(chatId) ? uploads.get(chatId, id) : null,
-      usage: chatId => servesChat(chatId) ? uploads.usage(chatId) : null,
-      clear: chatId => { if (!servesChat(chatId)) return null; held(); return uploads.clear(chatId) },
+      // The images kept for the page (src/ui/media.js) count and go with them.
+      usage: chatId => {
+        if (!servesChat(chatId)) return null
+        const own = uploads.usage(chatId), more = media ? media.usage(chatId) : { count: 0, bytes: 0 }
+        return { count: own.count + more.count, bytes: own.bytes + more.bytes }
+      },
+      clear: chatId => { if (!servesChat(chatId)) return null; held(); return uploads.clear(chatId) + (media ? media.clear(chatId) : 0) },
       attach, sent: (chatId, ids) => uploads.sent(chatId, ids), went: (chatId, ids) => uploads.went(chatId, ids), unsent: (chatId, ids) => uploads.unsent(chatId, ids),
     } : null,
     // What the proxy notice needs from this run: the proxy saved at start,

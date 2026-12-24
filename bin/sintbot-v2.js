@@ -372,6 +372,17 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
     // per conversation under the data directory. Ones never sent go after a day.
     const uploads = require('../src/ui/uploads').createUploads({ dir: path.join(stateDir, 'uploads'), canWrite: assertWriterLock,
       log: message => process.stderr.write(`Console · ${message}\n`) })
+    // The other images the conversation page shows (src/ui/media.js): a
+    // member's Feishu image fetched when the page first asks for it, and a copy
+    // of each one the service sent. Nothing runs on its own.
+    const inboxOf = chatId => { const p = chatPlatform(cfg, chatId); return p === 'slack' ? path.join(stateDir, 'slack-inbox', chatId) : p === 'wecom' ? path.join(stateDir, 'wecom-inbox') : null }
+    const media = require('../src/ui/media').createMedia({ dir: path.join(stateDir, 'media'), canWrite: assertWriterLock, inboxOf,
+      readFeishu: (chatId, message, key, opts) => {
+        const adapter = liveTransport?.platform.forChat(chatId)
+        if (typeof adapter?.readImage !== 'function') return Promise.reject(new Error('no Feishu connection for this conversation'))
+        return adapter.readImage(message, key, opts)
+      },
+      log: message => process.stderr.write(`Console · ${message}\n`) })
     if (!preflightOnly) {
       const sweep = () => { try { uploads.sweep() } catch (error) { process.stderr.write(`Console · uploads not swept: ${error?.message || error}\n`) } }
       sweep(); setInterval(sweep, 60 * 60 * 1000).unref()
@@ -689,6 +700,8 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
             store, activity: engineActivity, log: message => process.stderr.write(`C2 v2 · ${message}\n`),
             // The conversation's folder of files from the console, which its turns may read.
             uploadsFolder: chatId => uploads.folder(chatId, { make: true }),
+            // A Slack conversation's received files, which its turns may read as well.
+            inboxFolder: chatId => route.group?.platform === 'slack' ? path.join(stateDir, 'slack-inbox', chatId) : null,
             durableV2Runtime: runtime, durableV2Payloads: handles,
             durableV2StartTurn: startTurn, durableV2ApplyLocalEffect: applyLocalEffect,
             durableV2VerifyRunnerClosed: ({ result, error }) => result
@@ -788,7 +801,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       onApplied: recordConfig,
       // A removed conversation's record is archived beside its journal.
       // So is the folder of files the console gave with its messages.
-      retireConversation: (chatId, retiredDir) => { uploads.retire(chatId, retiredDir); return conversations.retire(chatId, retiredDir) },
+      retireConversation: (chatId, retiredDir) => { uploads.retire(chatId, retiredDir); media.retire(chatId, retiredDir); return conversations.retire(chatId, retiredDir) },
       log: message => process.stderr.write(`C2 multi-group · ${message}\n`) })
     if (!preflightOnly) {
       // Console software updates. Only a launchd job that starts this exact
@@ -876,7 +889,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       } })
     if (uiEnabled && !preflightOnly) {
       ui = require('../src/c2console').createC2Console({
-        configPath: cfg._path, stateDir, host: uiHost, activity, conversations, uploads, store, wecomAttach, slackAttach, feishuAttach,
+        configPath: cfg._path, stateDir, host: uiHost, activity, conversations, uploads, media, inboxOf, store, wecomAttach, slackAttach, feishuAttach,
         getConfig: () => cfg, getBindings: () => service.bindings,
         getHeld: () => service.held, getCapacity: () => capacity.snapshot(),
         acquireCapacity: options => capacity.acquire(options),
@@ -932,7 +945,9 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
           const p = liveTransport?.platform, slack = p?.get('slack')
           return slack && p.forChat(chatId) === slack ? slack : null
         },
-        canSend: () => service.serving && !service.inMaintenance && assertWriterLock() === true })
+        canSend: () => service.serving && !service.inMaintenance && assertWriterLock() === true,
+        // An image it sent is kept for the conversation page (src/ui/media.js).
+        onImageSent: (chatId, file) => media.noteSent(chatId, file) })
       await slackTools.listen()
     }
     const started = await service.start({ preflightOnly })

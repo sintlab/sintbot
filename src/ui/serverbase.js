@@ -1647,6 +1647,24 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         stream.once('error', () => { if (!res.headersSent) sendJSON(res, 404, { error: '这个文件已经不在了' }); else res.destroy() })
         return
       }
+      // An image a message names that did not come from the console (src/ui/media.js): a member's
+      // Feishu image is fetched the first time it is asked for; read from disk, never whole into memory.
+      if (p === '/api/media' && req.method === 'GET') {
+        // The page may go while a Feishu image is still coming: then nothing is opened for it.
+        let img = null, stream = null, gone = false
+        res.once('close', () => { gone = true; stream?.destroy() })
+        try { img = await runtimePolicy?.media?.open(String(url.searchParams.get('chatId') || ''), String(url.searchParams.get('ref') || ''), { again: url.searchParams.get('again') === '1' }) } catch { img = null }
+        if (gone || res.destroyed) return
+        if (!img) return sendJSON(res, 404, { error: '这个文件已经不在了' })
+        try { stream = fs.createReadStream(img.path, { flags: fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) }) } catch { return sendJSON(res, 404, { error: '这个文件已经不在了' }) }
+        stream.once('open', () => {
+          res.writeHead(200, { 'Content-Type': img.type, 'Content-Length': img.size, 'Content-Disposition': 'inline',
+            'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=86400' })
+          stream.pipe(res)
+        })
+        stream.once('error', () => { if (!res.headersSent) sendJSON(res, 404, { error: '这个文件已经不在了' }); else res.destroy() })
+        return
+      }
       // How many files a conversation keeps and how much room they take; and taking them all away.
       if (p === '/api/uploads' && req.method === 'GET') {
         const usage = runtimePolicy?.files?.usage(String(url.searchParams.get('chatId') || ''))

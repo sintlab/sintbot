@@ -30,7 +30,7 @@ function countOf(value) {
   return Number(value)
 }
 
-function createSlackToolServer({ socketPath, getConfig, getPlatform, canSend = () => true }) {
+function createSlackToolServer({ socketPath, getConfig, getPlatform, canSend = () => true, onImageSent = () => {} }) {
   const peers = new Set()
   const server = net.createServer(socket => {
     socket.setEncoding('utf8')
@@ -71,6 +71,8 @@ function createSlackToolServer({ socketPath, getConfig, getPlatform, canSend = (
           const ack = await adapter.sendMedia(chatId, fs.readFileSync(file), {
             type: request.action === 'send-image' ? 'image' : 'file', filename: path.basename(file), thread })
           if (typeof ack !== 'string' || !ack) throw new Error('发送结果未确认，请勿自动重试')
+          // Kept for the console's conversation page; what fails there costs the send nothing.
+          if (request.action === 'send-image') { try { onImageSent(chatId, file) } catch {} }
           socket.end(JSON.stringify({ ok: true }) + '\n')
           return
         }

@@ -141,7 +141,12 @@ async function runFeishuAction(args, deps = {}) {
     if (action === 'send-file' || action === 'send-image') {
       const abs = feishu.resolveSendPath(cwd, p[0])
       if (action === 'send-file') await feishu.sendChatFile(client, chatId, abs)
-      else await feishu.sendChatImage(client, chatId, abs)
+      else {
+        await feishu.sendChatImage(client, chatId, abs)
+        // A copy for the console's conversation page, in the data directory a group turn is given.
+        const dataDir = (deps.env || process.env).SBOT_DATA_DIR
+        if (dataDir && cfg.groups?.[chatId]) require('./ui/media').noteSent({ dir: require('node:path').join(dataDir, 'media'), chatId, file: abs, now })
+      }
       err(green(`  ✓ 已发送${action === 'send-file' ? '文件' : '图片'}到群 `) + dim(chatId) + '  ' + p[0] + '\n')
       return { action, chatId, path: abs }
     }

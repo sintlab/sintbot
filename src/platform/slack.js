@@ -1293,16 +1293,18 @@ function createSlackPlatform({
   // One received file, saved under the inbox and named in the message as a
   // local path (the same marker WeCom uses). A failure is a marker too: the
   // message still arrives, and the reason stays in the log.
-  async function saveInbound(file, base) {
+  // Each conversation's files in a folder of its own, which its turns are given to read.
+  async function saveInbound(file, base, chatId) {
     const image = String(file.mimetype || '').startsWith('image/')
     const label = image ? '图片' : '文件'
     const name = String(file.name || file.title || '').replace(/[\r\n\]]+/g, ' ').slice(0, 80)
     if (!inboxDir) return `[${label}${name ? ' ' + name : ''} 未下载]`
     if (Number(file.size) > maxFileBytes) return `[${label}${name ? ' ' + name : ''} 过大,未下载]`
     const ext = (/\.[A-Za-z0-9]{1,8}$/.exec(String(file.name || '')) || [''])[0].toLowerCase()
-    const dest = path.join(inboxDir, String(base).replace(/[^\w.-]+/g, '_').slice(0, 96) + ext)
+    const folder = path.join(inboxDir, chatId)
+    const dest = path.join(folder, String(base).replace(/[^\w.-]+/g, '_').slice(0, 96) + ext)
     try {
-      fs.mkdirSync(inboxDir, { recursive: true, mode: 0o700 })
+      fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
       await downloadFile(call, botToken, file.id, dest, { fetchImpl })
       try { fs.chmodSync(dest, 0o600) } catch {}
       return `[${label} path=${dest}]`
@@ -1375,7 +1377,7 @@ function createSlackPlatform({
       ? threadContextOf(event.channel, thread, event.ts) : null
     inOrder(event.channel, async () => {
       const marks = []
-      for (let i = 0; i < files.length; i++) marks.push(await saveInbound(files[i], `${msgId}-${i + 1}`))
+      for (let i = 0; i < files.length; i++) marks.push(await saveInbound(files[i], `${msgId}-${i + 1}`, chatId))
       const text = [body, ...marks].filter(Boolean).join('\n')
       if (!text.trim()) return
       const threadContext = context ? await context : []

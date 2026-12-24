@@ -734,6 +734,7 @@ class Engine {
     this.activity = options.activity || null
     // The folder of files the console gave with this conversation's messages, when it has one.
     this.uploadsFolder = typeof options.uploadsFolder === 'function' ? options.uploadsFolder : null
+    this.inboxFolder = typeof options.inboxFolder === 'function' ? options.inboxFolder : null
     this.tz = normalizeTz(cfg.timezone)
     this.rts = new Map()
     // Messages on their way to a receipt, by chat and message ID (see runDurableV2Message).
@@ -946,6 +947,8 @@ baseSkillEnv(chatId) {
       ...(this.uiLocalUrl && this.uiLocalKey?.() ? { SBOT_UI_KEY: this.uiLocalKey() } : {}),
       // Files from the console: a turn limited to its project may read this folder too.
       ...(() => { let dir = null; try { dir = this.uploadsFolder?.(chatId) || null } catch {} return typeof dir === 'string' && dir ? { SBOT_ATTACH_DIR: dir } : {} })(),
+      // And the folder a platform saved this conversation's files in.
+      ...(() => { let dir = null; try { dir = this.inboxFolder?.(chatId) || null } catch {} return typeof dir === 'string' && dir ? { SBOT_INBOX_DIR: dir } : {} })(),
       // The robot browser's address, and the file `sintbot browser wake` reads,
       // for the scripts a turn or a scheduled task writes.
       ...(this.browserAvailable?.() && this.browserUrl?.() ? { SBOT_BROWSER_URL: this.browserUrl(),
@@ -2848,7 +2851,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
     // every turn starts from zero.
     rt.v2Steps = 0
     rt.v2AliveAt = 0
-    rt.v2Doing = []
+    rt.v2Doing = []; rt.v2DoingEn = []
     // Who is working: the state the executor reports about its subagents.
     rt.v2Agents = null
     rt.v2TurnSubs = null
@@ -3210,6 +3213,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
               // own row, and mixed together nobody can tell whose step it was.
               const doing = event.sub === true ? null : progress.describeTool(tool.name, tool.input, this._chatLang(chatId))
               progress.pushDoing(rt.v2Doing, doing)
+              if (event.sub !== true) progress.pushDoing(rt.v2DoingEn ||= [], progress.describeTool(tool.name, tool.input, 'en'))
               const auto = progress.autoMilestone(tool.name, tool.input, this._chatLang(chatId))
               pushAuto(auto)
               if (plain) addPlainStep(auto)
@@ -3427,7 +3431,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
             text = !trimmed || NO_REPLY.startsWith(trimmed) ? '' : progress.stripMilestones(sofar.replace(/(^|\n)[ \t]*>[^\n]*$/, '$1'))
           }
           this._observeActivity('observe', { chatId, receiptId, generation, event,
-            doing: rt.v2Doing, milestones: event.text?.includes('>>') ? progress.milestonesOf(projection.streamSnapshot().bufferText) : undefined,
+            doing: rt.v2Doing, doingEn: rt.v2DoingEn, milestones: event.text?.includes('>>') ? progress.milestonesOf(projection.streamSnapshot().bufferText) : undefined,
             // Phone numbers and emails covered as on the card, unless the group shows them.
             ...(text === undefined ? {} : { text, pii: job.group?.redactPii !== false }) })
         },

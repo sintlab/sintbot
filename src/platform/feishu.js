@@ -1006,6 +1006,29 @@ function createFeishuPlatform({ appId, appSecret, botOpenId = null, onlyWhenMent
       return sendChatFile(client, chatId, absPath, typeof name === 'string' && name ? name : undefined)
     },
 
+    // The bytes of an image a message in a group carries, for the console's
+    // conversation page; at most `maxBytes`, read until `signal` says stop.
+    async readImage(messageId, imageKey, { maxBytes = 25 * 1024 * 1024, signal = null } = {}) {
+      // The SDK's generic request, so the stop signal reaches the HTTP request itself.
+      const res = await client.request({ method: 'GET', url: `open-apis/im/v1/messages/${encodeURIComponent(messageId)}/resources/${encodeURIComponent(imageKey)}`,
+        params: { type: 'image' }, responseType: 'stream', ...(signal ? { signal } : {}) })
+      const stream = typeof res?.pipe === 'function' ? res : typeof res?.data?.pipe === 'function' ? res.data : null
+      if (!stream) throw new Error('no image stream')
+      const stop = () => stream.destroy(new Error('stopped'))
+      signal?.addEventListener?.('abort', stop, { once: true })
+      const parts = []
+      let size = 0
+      try {
+        for await (const chunk of stream) {
+          if (signal?.aborted) throw new Error('stopped')
+          size += chunk.length
+          if (size > maxBytes) throw new Error('too large')
+          parts.push(chunk)
+        }
+      } finally { signal?.removeEventListener?.('abort', stop); if (!stream.readableEnded) stream.destroy?.() }
+      return Buffer.concat(parts)
+    },
+
     // One interactive reply under a group command (the /model card). Like
     // replyOnce it is best-effort and never retried; the caller falls back
     // to the text reply when this does not confirm.

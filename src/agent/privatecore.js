@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = 'ec46bf50d23b0bba877e493ecb16f74b22ad431975be159bee5dcf46f4bee62d'
+const EXPECTED_SHA256 = '69b98a6959c6e323ddb6fdcee834e0c9c7472e1b019a05b1a1a7ba7434838845'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 61) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 62) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1131,6 +1131,10 @@ function groupsView(input) {
 // passed through a platform adapter is stored and as what, from the facts of
 // that one call. "page": the blocks one page of the record is drawn with,
 // from its lines' metadata (no bodies); each block names its line by index.
+// ABI 62: "media", the images a message's markers name and its words without
+// them; "gallery", how many columns and tiles the images of one message take;
+// a turn block's "sent", the images the service sent it shows.
+const MEDIA_TOKEN = /^[A-Za-z0-9_-]{1,160}$/, MEDIA_NAME = /^(?!\.)[A-Za-z0-9_.-]{1,128}$/
 const CONVERSATION_SHOW = { turn: 'turn', in: 'in', out: 'out' }
 function conversationStep(input) {
   const value = coreJson('conversation_step', input, 'decide the conversation record')
@@ -1143,14 +1147,22 @@ function conversationStep(input) {
     ok = typeof value.text === 'string' && value.text.length > 0
   } else if (ok && input?.op === 'attached') {
     ok = typeof value.text === 'string' && isStringList(value.ids) && value.ids.every(id => /^[0-9a-f]{32}$/.test(id))
+  } else if (ok && input?.op === 'media') {
+    ok = typeof value.text === 'string' && Array.isArray(value.refs) && value.refs.length <= 50 && value.refs.every(ref => isObject(ref) &&
+      (ref.kind === 'feishu' ? MEDIA_TOKEN.test(ref.message) && MEDIA_TOKEN.test(ref.key) : ref.kind === 'inbox' && MEDIA_NAME.test(ref.name)))
+  } else if (ok && input?.op === 'gallery') {
+    ok = [1, 2, 3].includes(value.cols) && Number.isSafeInteger(value.shown) && value.shown >= 1 && value.shown <= 6 &&
+      Number.isSafeInteger(value.more) && value.more >= 0
   } else if (ok) {
+    const sent = Array.isArray(input?.sent) ? input.sent.length : 0
     const lines = Array.isArray(input?.lines) ? input.lines : []
     const at = index => Number.isSafeInteger(index) && index >= 0 && index < lines.length
     ok = Array.isArray(value.blocks) && value.blocks.every(block => isObject(block) && at(block.line) &&
       CONVERSATION_SHOW[lines[block.line]?.t] === block.show && typeof block.tone === 'string' &&
       (block.show !== 'turn' || (['busy', 'ok', 'off', 'att'].includes(block.tone) &&
         (block.tag === null || typeof block.tag === 'string') && isStringList(block.parts) &&
-        Array.isArray(block.notes) && block.notes.every(note => at(note) && lines[note].t === 'out'))))
+        Array.isArray(block.notes) && block.notes.every(note => at(note) && lines[note].t === 'out') &&
+        Array.isArray(block.sent) && block.sent.every(i => Number.isSafeInteger(i) && i >= 0 && i < sent))))
   }
   if (!ok) throw new Error('SintBot binary core returned an invalid conversation step')
   return value

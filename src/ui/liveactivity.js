@@ -159,7 +159,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     else contexts.set(chatId, { ...prior, generation, quality: 'previous' })
     touch(row, true)
   }
-  function observe({ chatId, receiptId, generation, event, doing, milestones, text, pii = true }) {
+  function observe({ chatId, receiptId, generation, event, doing, doingEn, milestones, text, pii = true }) {
     const row = locate(chatId, receiptId)
     if (!row || row.generation !== generation || CLOSED.has(row.status)) return
     if (typeof text === 'string') said(row, text, pii !== false)
@@ -181,6 +181,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
       }
     }
     if (doing) row.doing = doing.map(x => clean(x, 160)).slice(-3)
+    if (doingEn) row.doingEn = doingEn.map(x => clean(x, 160)).slice(-3)
     if (milestones) row.milestones = milestones.map(x => clean(x, 200)).slice(-12)
     // The rows carry no text of the answer while it is written (that is `said`, above): only milestones and tool descriptions.
     if (compact || measured || event.tools?.length || milestones)

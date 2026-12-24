@@ -56,6 +56,13 @@
   --sb-tint:#ffffff0a; --sb-tint-on:#ffffff14; --sb-scrim:#0000009e; --sb-rim:#000; --sb-plate-top:#1d1d1f; --sb-plate-end:#18181a; --sb-thumb:#ffffff24; --sb-thumb-hi:#ffffff4d;
   --sb-lift-up:0 0 0 .5px #000000e6,0 2px 2.5px -1px #00000099,0 6px 8px -3px #00000080;
   --sb-chev:/*icon:chevron-down@10x6 crop=5 7.8 14 8.4 color=#98989d*/url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 7.8 14 8.4' width='10' height='6' fill='none' stroke='%2398989d' stroke-width='1.75' stroke-linecap='butt' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
+  /* 对话页的分层(12-24 定:暗色下各块和文字要分得开,回答不加背板、要简约):对话流铺在近黑的底上,比底还暗的窗在这里看不出来,
+     所以暗色里成员的话是一块更亮的板,代码、表格、图片格、进行中是比底亮一层的块,刻线用亮线;文字分三档:标题和名字最亮,回答正文降一档,用量再降一档。
+     浅色的值就是改之前的样子 */
+  --pj-ask:linear-gradient(180deg,#2c2c30,#262629); --pj-ask-edge:inset 0 1px 0 #ffffff1f,inset 0 0 0 .5px #ffffff14,0 0 0 .5px #000,0 2px 6px -2px #000000cc;
+  --pj-body:#d2d2d6; --pj-strong:#fafafa; --pj-meta:#8a8a90;
+  --pj-block:#161619; --pj-block-edge:inset 0 0 0 .5px #ffffff1f,inset 0 1px 0 #ffffff0d;
+  --pj-rule:#ffffff1a; --pj-cut:#ffffff1a; --pj-th:#ffffff0f; --pj-code-bg:#ffffff17; --pj-code-fg:#ececef;
   /* 旧名 → 新令牌(两种主题共用这一份映射;按主题变的只有上面的 --sb-* 和下面几项) */
   --bg:var(--sb-ground); --bg2:var(--sb-well); --crust:var(--sb-ground); --side:var(--sb-ground);
   --panel:var(--sb-face); --panel-hi:var(--sb-raised);
@@ -124,6 +131,8 @@
   --sb-lift-up:0 0 0 .5px #0000002b,0 2px 2px -1px #0000002e,0 5px 7px -3px #0000002e;
   --sb-chev:/*icon:chevron-down@10x6 crop=5 7.8 14 8.4 color=#5c5e63*/url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 7.8 14 8.4' width='10' height='6' fill='none' stroke='%235c5e63' stroke-width='1.75' stroke-linecap='butt' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
   --inset-bg:rgba(18,18,20,.035);
+  --pj-ask:var(--sb-plate-plain); --pj-ask-edge:var(--sb-edge); --pj-body:var(--sb-fg); --pj-strong:var(--sb-fg); --pj-meta:var(--sb-fg2);
+  --pj-block:var(--sb-well); --pj-block-edge:var(--sb-sunk); --pj-rule:var(--sb-line); --pj-cut:var(--sb-part); --pj-th:var(--sb-tint); --pj-code-bg:var(--sb-tint); --pj-code-fg:var(--sb-fg);
   --primary-hover:#2b2b2e;
   --sh-md:var(--sb-gap),0 1px 1px #00000012,var(--sb-drop);
   --sh-lg:var(--sb-gap),0 1px 1px #00000012,var(--sb-drop);
@@ -231,6 +240,8 @@ body{
 
 /* 品牌字标:系统黑体,不再带走线装饰(<i class="trace"> 留在标记里只是占位,不显示) */
 .mark{flex:none;display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;margin-bottom:12px;font-size:15px;font-weight:500;letter-spacing:-.01em}
+/* macOS App:红绿灯占侧栏第一行(壳把它们放在 18,22),字标和导航从下一行起 */
+html.app-overlay .side{padding-top:48px}
 .mark .word{white-space:nowrap}
 .mark .word .trace{display:none}
 /* 产品名是画出来的字样(与 sintbot.com 页头同一份轮廓),不是字体:用遮罩按文字颜色上色,文字仍留给读屏 */
@@ -286,7 +297,10 @@ nav button.active .ic{color:var(--ink)}
 .fxapp .av img{width:100%;height:100%;object-fit:cover;display:block}
 .fxapp .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .topdiv{display:none}
-.topbtns{display:flex;gap:2px;padding:2px 2px 0}
+.footrow{display:flex;align-items:center;gap:4px;min-width:0}
+.footrow .daemon{flex:1;gap:6px;padding-right:0}
+.footrow #themeBtn .tsw{width:22px}
+.topbtns{display:flex;gap:2px;margin-left:auto;padding:0 4px 0 0}
 .topbtns .iconbtn{background:transparent;border-color:transparent;color:var(--faint)}
 /* 页头的服务器时钟:「服务器 · 时区 · 时:分:秒」,12px 次要色;tabular-nums 走秒不抖 */
 .svwrap{display:flex;align-items:center;flex:0 1 auto;min-width:0;overflow:hidden}   /* 页头挤时被裁掉的是时钟,不是右端的插槽 */
@@ -1030,6 +1044,7 @@ h4.sec{font-size:12px;line-height:18px;font-weight:500;color:var(--dim);margin:1
 
 /* ── 窄窗(≤860px):侧栏收成顶栏(品牌 + 状态 + 可横向滚动的导航),整页改回文档滚动 ── */
 @media(max-width:860px){
+  html.app-overlay .side{padding:12px 12px 0 88px}
   body{overflow:auto}
   .app{display:block;height:auto}
   .side{position:sticky;top:0;z-index:20;flex-direction:row;flex-wrap:wrap;align-items:center;gap:0 8px;padding:8px 12px 0;border-right:0;border-bottom:1px solid var(--line)}
@@ -1710,7 +1725,11 @@ button.btn.gi .ic{--s:16}
    语言:存过就按 localStorage,没存过跟随浏览器:zh* ⇒ 中文,其余 ⇒ 英文 */
 (function(){var d=document.documentElement,t='',l='';try{t=localStorage.getItem('sbot-theme')||'';l=localStorage.getItem('sbot-lang')||'';}catch(e){}
 var p=(t==='light'||t==='dark')?t:'system';if(p==='system'){t='light';try{if(matchMedia('(prefers-color-scheme: dark)').matches)t='dark';}catch(e){}}
-d.dataset.themePref=p;d.dataset.theme=t;if(l!=='en'&&l!=='zh')l=/^zh/i.test((navigator.language||''))?'zh':'en';d.dataset.lang=l;d.lang=l;})()</script>
+d.dataset.themePref=p;d.dataset.theme=t;if(l!=='en'&&l!=='zh')l=/^zh/i.test((navigator.language||''))?'zh':'en';d.dataset.lang=l;d.lang=l;
+/* macOS App 的窗口没有自己的标题栏(壳注入 __SINTBOT_DESKTOP_CHROME__='overlay'):页面顶到窗口上沿,红绿灯在侧栏第一行;
+   data-shell-top 告诉壳这页自己排顶部,不用它下移整页。拖窗口的地方在 DOMContentLoaded 后标上(侧栏、页头的空处)。 */
+if(window.__SINTBOT_DESKTOP_CHROME__==='overlay'){d.setAttribute('data-shell-top','');d.classList.add('app-overlay');
+document.addEventListener('DOMContentLoaded',function(){document.querySelectorAll('.side,.side .mark,.phead').forEach(function(e){e.setAttribute('data-tauri-drag-region','')})});}})()</script>
 </head>
 <body>
 <div class="app">
@@ -1728,14 +1747,16 @@ d.dataset.themePref=p;d.dataset.theme=t;if(l!=='en'&&l!=='zh')l=/^zh/i.test((nav
     <!-- 项目列表(每个群项目一行,点开是它的对话页):标记、样式和行为都在 liveactivity-client.js 的 projectPage 里 -->
     <div class="pjnav" id="pjNav" hidden></div>
     <div class="sidefoot">
-      <div class="daemon"><span class="led off" id="dLed"></span><span id="dTxt">配置模式</span><span class="conn" id="conn" title="实时连接"></span></div>
       <!-- 当前连着的飞书应用(名称 + 图标)。上面 .mark 是产品品牌、固定不变;这块是「这台机器
            现在绑的是哪个应用」,属环境状态,和运行状态同族,所以住侧栏底部的状态块。 -->
       <div class="fxapp" id="topFxApp" hidden><span class="av" id="topFxAv"><svg class="ic ic-bot" aria-hidden="true"><use href="#lu-bot"/></svg></span><span class="nm" id="topFxNm"></span></div>
       <span class="topdiv" id="topFxDiv" hidden></span>
-      <div class="topbtns">
-        <button class="iconbtn" id="refresh" type="button" title="刷新" aria-label="刷新"><svg class="ic ic-refresh" aria-hidden="true"><use href="#lu-refresh"/></svg></button>
-        <button class="iconbtn themesw" id="themeBtn" type="button" title="主题" aria-label="主题"></button>
+      <!-- 最底一行:运行状态和主题三档。页面跟着服务实时更新,不再放刷新键(12-24 定) -->
+      <div class="footrow">
+        <div class="daemon"><span class="led off" id="dLed"></span><span id="dTxt">配置模式</span><span class="conn" id="conn" title="实时连接"></span></div>
+        <div class="topbtns">
+          <button class="iconbtn themesw" id="themeBtn" type="button" title="主题" aria-label="主题"></button>
+        </div>
       </div>
     </div>
   </aside>
@@ -2078,7 +2099,7 @@ function renderOverview(){
       ${liveOn?`<button class="iconbtn sm" data-ostop="${esc(g.chatId)}" title="停止当前任务(保留会话)" aria-label="停止" style="flex:none">${IC.square}</button>
       <button class="iconbtn sm" data-onew="${esc(g.chatId)}" title="${S.runtimeCapabilities?'开新对话：该群空闲、记录都已结清时可用；运行中先停止，结束后再开（同群里的 /new）':'开新对话：运行中会先中断当前任务并清空队列（同群里的 /new）'}" aria-label="新对话" style="flex:none">${IC.rotate}</button>`:''}</div>`).join('')
     :'<div class="empty">还没有群项目：去「群 · 项目」添加</div>';
-  $('#overview').innerHTML=`${publicReachNoteHtml()}${startCardHtml()}<div id="ovHeldWrap">${heldCardHtml()}</div><div id="ovProxyWrap">${proxyNoteHtml()}</div><div id="ovInboxWrap">${inboxHtml()}</div>${S.runtimeCapabilities?'<div id="ovProjects"></div>':''}<div id="ovFirstUseWrap">${firstUseHtml()}</div><div class="grid ${S.runtimeCapabilities?'':'cols2'} stagger">
+  $('#overview').innerHTML=`${publicReachNoteHtml()}${startCardHtml()}<div id="ovHeldWrap">${heldCardHtml()}</div><div id="ovProxyWrap">${proxyNoteHtml()}</div><div id="ovInboxWrap">${inboxHtml()}</div><div id="ovFirstUseWrap">${firstUseHtml()}</div><div class="grid ${S.runtimeCapabilities?'':'cols2'} stagger">
     <div class="card${S.runtimeCapabilities?` hcard${healthFoldOpen(h)?'':' folded'}${healthAbnormal(h)?' locked':''}`:''}" id="ovHealth">${S.runtimeCapabilities
       ?`<button type="button" class="hfold" id="ovHealthFold" aria-controls="ovHrows" aria-expanded="${healthFoldOpen(h)}" title="展开或收起健康检查"><span class="lbl">健康</span><span class="hsum" id="ovHealthSum">${healthSumHtml(h)}</span>
       <span class="hpill ${healthClass(h)}" id="ovHealthPill"><span class="led"></span><span id="ovHealthTxt">${healthText(h)}</span></span><span class="hcaret">${IC.chevronDown}</span></button>`
@@ -2099,6 +2120,7 @@ function renderOverview(){
       <div class="card ovgroups"><div class="lbl">群 · 项目</div>${gRows}</div>
     </div>`}
   </div>
+  ${S.runtimeCapabilities?'<div id="ovProjects"></div>':''}
   ${S.runtimeCapabilities?'':`<div id="ovQuotaWrap" style="margin-top:16px">${quotaCardHtml()}</div>`}
   ${S.runtimeCapabilities?'':`<h2 class="sec">实时活动</h2><div class="card" id="ovActivity">${activityHtml()}</div>`}
   ${issuesHtml()}
@@ -6149,7 +6171,6 @@ $$('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 
 async function loadUsage(){loadUsageView();try{usage=await api('/api/usage'+(langOf()==='en'?'?lang=en':''));renderProviders();}catch(e){}}
 async function load(){try{S=await api('/api/state');seedCodexStatus();await syncActivity(false);renderAll();startClock();loadUsage();loadMachineView();autoVerifyCodex();autoVerifyClaude();warmCodexModels();}catch(e){if(e.message==='需要登录')return;$('#overview').innerHTML='<div class="empty" style="color:var(--fail)">✕ 加载失败：'+esc(e.message)+'<br><br><span class="faint">确认后台服务正在运行</span></div>';toast('加载失败：'+e.message,'err');}}
-$('#refresh').onclick=()=>{load();toast('已刷新','ok');};
 /* 主题:跟随系统(默认)→ 亮色 → 暗色,三态轮换。独立于 renderAll —— 切主题不重渲染卡片。
    data-theme-pref = 用户选的档(system / light / dark);data-theme = 算好的 light / dark,样式只认后者。
    跟随系统 = 不存 localStorage(首屏那段脚本没读到值就按系统定),系统外观变了页面当场跟着变。 */
@@ -6157,7 +6178,7 @@ const THEME_MQ=(()=>{try{return matchMedia('(prefers-color-scheme: dark)');}catc
 function themePref(){const p=document.documentElement.dataset.themePref;return p==='light'||p==='dark'?p:'system';}
 function themeOf(){return document.documentElement.dataset.theme||'dark';}
 /* 图标语义 = 当前这一档:显示器(跟随系统)/ 太阳(亮色)/ 月亮(暗色);提示里写明点了会去哪 */
-/* 三档键(规范「九、暗色」):跟随系统、亮色、暗色并排,只放图形,当前档是槽里的一枚键。仍是一枚 #themeBtn(侧栏只留刷新与主题两枚按钮):
+/* 三档键(规范「九、暗色」):跟随系统、亮色、暗色并排,只放图形,当前档是槽里的一枚键。仍是一枚 #themeBtn(侧栏底部只留这一枚按钮):
    点哪一格切到哪一档;键盘 Enter / 空格按原来的顺序轮换。每一格的提示是那一档的名字,整枚键的提示和读屏名写当前档 */
 const THEME_UI={system:['monitor','跟随系统'],light:['sun','亮色'],dark:['moon','暗色']};
 function updateThemeBtn(){const b=$('#themeBtn');if(!b)return;const cur=themePref(),tip='主题：'+THEME_UI[cur][1];

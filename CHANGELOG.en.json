@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.6.0",
+    "date": "2026-12-24",
+    "name": "Images in the conversation",
+    "items": [
+      {
+        "t": "Images in the conversation",
+        "d": "A project's conversation shows its images: those members post in Feishu or Slack, screenshots added to a task in the console, and images the agent posts with the group tools, each under its message or answer. One is shown alone, two side by side, three or more three a row, and past six the last tile says how many more there are; open one to see it large and step through the rest. A Feishu image is fetched the first time it is opened and kept in the data folder (up to 200 MB, the longest unseen go first); a copy of each image the agent posts is kept."
+      },
+      {
+        "t": "A clearer dark conversation page",
+        "d": "In the dark theme, questions, answers, code blocks and tables stand apart more clearly, and answers sit on no panel; the light theme is unchanged. The strip on a project page reads status, context, session, model."
+      },
+      {
+        "t": "Restricted Slack channels see images",
+        "d": "Files Slack sends are kept per channel, and a turn reads only its own channel's files. A Claude Code channel with restricted access now sees the images members post too."
+      },
+      {
+        "t": "Sidebar and desktop app look",
+        "d": "The sidebar foot has no refresh button any more (the page updates live), and the theme switch sits on the status row. With desktop app 0.2.4 the window has no separate title bar: the sidebar runs to the top, the window buttons sit in its first row, the name is not shown twice, and dragging the top of the sidebar or the page header moves the window."
+      },
+      {
+        "t": "Other fixes",
+        "d": "In the English interface, the steps after \"Now:\" on a running task are in English; a Feishu image that takes too long stops downloading."
+      }
+    ]
+  },
+  {
     "version": "1.5.20",
     "date": "2026-12-23",
     "name": "One page per project in the console",

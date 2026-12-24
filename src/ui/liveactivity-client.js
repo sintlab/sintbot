@@ -329,35 +329,36 @@ const projectPage = (() => {
       /* the strip: one line, four cells divided by hairlines; label, value, a short aside */
       .pj-strip{flex:none;display:flex;height:40px;background:var(--sb-plate-plain);box-shadow:inset 0 -1px 0 var(--sb-part),0 1px 0 var(--sb-part-hi);position:relative;z-index:1}
       .pj-cell{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:10px;height:100%;padding:0 16px;border:0;border-left:1px solid var(--sb-part);box-shadow:inset 1px 0 0 var(--sb-part-hi);background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap}
-      .pj-cell:first-child{padding-left:24px;border-left:0;box-shadow:none}.pj-cell[data-cell=model]{flex:1 1 0}.pj-cell[data-cell=context]{flex:1.3 1 0}.pj-cell:last-child{padding-right:24px}
+      .pj-cell:first-child{padding-left:24px;border-left:0;box-shadow:none}.pj-cell[data-cell=context]{flex:1 1 0}.pj-cell[data-cell=model]{flex:0 1 auto}.pj-cell:last-child{padding-right:24px}
       button.pj-cell{appearance:none;cursor:pointer;transition:background-color var(--dur) var(--ease)}button.pj-cell:hover{background:var(--sb-tint)}button.pj-cell:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
       .pj-k{flex:none;font:400 10px/16px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}:root[data-lang=zh] .pj-k{letter-spacing:.03em}
       .pj-v{flex:0 1 auto;display:flex;align-items:baseline;gap:8px;min-width:0;font-size:13px;line-height:20px;font-weight:500;color:var(--ink)}
-      .pj-v>span{min-width:0;overflow:hidden;text-overflow:ellipsis}.pj-v .pj-lamp{align-self:center}.pj-v small{flex:none;font:400 11px/20px var(--mono);color:var(--faint)}
+      .pj-v>span{min-width:0;overflow:hidden;text-overflow:ellipsis}.pj-cell[data-cell=model] .pj-v{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pj-cell[data-cell=context] .pj-v{flex:none}.pj-v .pj-lamp{align-self:center}.pj-v small{flex:none;font:400 11px/20px var(--mono);color:var(--faint)}
       .pj-v[data-na]{font-weight:400;color:var(--muted)}.pj-v[data-s=busy]{color:var(--ember)}.pj-v[data-s=ask]{color:var(--fail)}.pj-v[data-hi]{color:var(--warn-ink,var(--warn))}
       .pj-s{flex:0 1 auto;min-width:0;font-size:11px;line-height:20px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}.pj-s:empty{display:none}
       .pj-s[data-s=run]{color:var(--ember)}.pj-s[data-s=warn]{color:var(--warn-ink,var(--warn))}
-      .pj-track{position:relative;flex:1 1 48px;max-width:160px;min-width:32px;height:4px;border-radius:2px;background:var(--sb-well);box-shadow:var(--sb-sunk);overflow:hidden}
+      .pj-track{position:relative;flex:1 1 48px;max-width:560px;min-width:32px;height:4px;border-radius:2px;background:var(--sb-well);box-shadow:var(--sb-sunk);overflow:hidden}
       .pj-fill{height:100%;border-radius:2px;background:var(--sb-fg);transform-origin:left;transform:scaleX(0);transition:transform .3s ease-out}.pj-fill[data-run]{background:var(--st-busy)}.pj-fill[data-hi]{background:var(--warn)}
       .pj-mark{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);opacity:.34}.pj-mark[data-k=turn]{opacity:.72}
       .pj-hold{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 24px;font-size:12px;line-height:18px;color:var(--ink);background:var(--sb-tint);box-shadow:inset 0 -1px 0 var(--sb-part)}
       .pj-hold .pj-lamp{flex:none}.pj-hold code{font-family:var(--mono);padding:0 4px;border-radius:2px;background:var(--sb-tint-on)}.pj-hold .btn{margin-left:auto}
-      .pj-flow{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:20px 24px 28px;scrollbar-gutter:stable}
-      .pj-col{max-width:720px;display:flex;flex-direction:column;gap:20px}
+      .pj-flow{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:24px 32px 36px;scrollbar-gutter:stable}
+      .pj-col{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
       .pj-hello{margin:12vh 0 0;max-width:440px;font-size:13px;line-height:21px;color:var(--faint);text-wrap:pretty}.pj-hello b{display:block;margin-bottom:4px;font-size:15px;line-height:24px;font-weight:500;color:var(--ink)}
       .pj-more{align-self:flex-start;appearance:none;border:0;background:none;padding:2px 0;color:var(--faint);font:400 12px/18px var(--sans);cursor:pointer}.pj-more:hover{color:var(--ink)}
-      .pj-day{display:flex;align-items:center;gap:10px;font:400 11px/16px var(--mono);letter-spacing:.03em;color:var(--faint)}.pj-day:after{content:'';flex:1;height:1px;background:var(--line)}
-      /* one task: what was asked on a plate, then one line about the work, the answer on the page itself, its cost under it */
-      .pj-turn{display:flex;flex-direction:column;gap:8px;min-width:0}
-      .pj-ask{align-self:flex-start;max-width:100%;min-width:0;display:flex;flex-direction:column;gap:8px;padding:8px 12px 9px;border-radius:8px;background:var(--sb-tint);box-shadow:inset 0 0 0 .5px var(--sb-part)}
-      .pj-ask>div+div{padding-top:8px;border-top:1px solid var(--sb-part)}
+      .pj-day{display:flex;align-items:center;justify-content:center;gap:10px;font:400 11px/16px var(--mono);letter-spacing:.03em;color:var(--faint)}.pj-day:before,.pj-day:after{content:'';flex:1;height:1px;background:var(--pj-rule)}
+      /* one task: what was asked on a raised plate on the right, the answer on the page itself on the left, its cost under a hairline */
+      .pj-turn{display:flex;flex-direction:column;gap:14px;min-width:0}
+      .pj-ask{align-self:flex-end;max-width:84%;min-width:0;display:flex;flex-direction:column;gap:8px;padding:9px 14px 10px;border-radius:8px;background:var(--pj-ask);box-shadow:var(--pj-ask-edge)}
+      .pj-ask>div{display:flex;flex-direction:column;gap:6px;min-width:0}.pj-ask>div+div{padding-top:8px;border-top:1px solid var(--pj-rule)}
+      .pj-ask .pj-who{justify-content:flex-end}.pj-ask .pj-who b{color:var(--sb-fg2);font-weight:400}.pj-ask .pj-text{color:var(--pj-strong)}
       .pj-who{display:flex;align-items:center;gap:8px;min-height:18px;min-width:0;font-size:12px;line-height:18px;color:var(--dim);white-space:nowrap}
       .pj-who b{font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis}.pj-who time{flex:none;font:400 11px/18px var(--mono);color:var(--faint)}
       .pj-who .pj-wait{flex:none;font-size:11px;color:var(--faint)}
-      .pj-text{font-size:13px;line-height:21px;color:var(--ink);white-space:pre-wrap;word-break:break-word;min-width:0}
-      .pj-ans{display:flex;flex-direction:column;gap:6px;min-width:0;padding-left:12px}
+      .pj-text{font-size:13px;line-height:22px;color:var(--ink);white-space:pre-wrap;word-break:break-word;min-width:0}
+      .pj-ans{display:flex;flex-direction:column;gap:8px;min-width:0}
       .pj-hd{display:flex;align-items:center;gap:8px;min-height:24px;min-width:0;font-size:12px;line-height:18px;color:var(--dim);white-space:nowrap}
-      .pj-hd b{flex:none;font-weight:500;color:var(--ink)}.pj-hd time,.pj-hd .pj-dur{flex:none;font:400 11px/18px var(--mono);color:var(--faint);font-variant-numeric:tabular-nums}
+      .pj-hd b{flex:none;font-size:13px;font-weight:600;color:var(--pj-strong)}.pj-hd time,.pj-hd .pj-dur{flex:none;font:400 11px/18px var(--mono);color:var(--faint);font-variant-numeric:tabular-nums}
       .pj-tag{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:11px;line-height:18px;color:var(--dim)}
       .pj-tag[data-tone=busy]{color:var(--ember)}.pj-tag[data-tone=att]{color:var(--fail)}
       .pj-stop{flex:none;margin-left:auto;width:24px;height:24px}.pj-stop .ic{--s:12}
@@ -369,55 +370,55 @@ const projectPage = (() => {
       button.pj-proc[aria-expanded=true]:before{transform:rotate(45deg)}
       .pj-steps{margin:0 0 2px;padding:4px 10px;border-left:1px solid var(--line-hi);display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:18px;color:var(--dim)}
       .pj-steps .pj-tools{font-family:var(--mono);font-size:11px;color:var(--faint);white-space:normal;word-break:break-word}
-      .pj-doing{font-size:12px;line-height:18px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .pj-doing{align-self:flex-start;max-width:100%;padding:3px 10px;border-radius:4px;background:var(--pj-block);box-shadow:var(--pj-block-edge);font:400 11px/18px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .pj-err{font-size:12px;line-height:18px;color:var(--fail);white-space:pre-wrap;word-break:break-word}
       .pj-note{font-size:12px;line-height:18px;color:var(--faint)}
-      .pj-ft{display:flex;align-items:center;gap:8px;min-height:22px;min-width:0}
-      .pj-use{flex:1;min-width:0;font:400 11px/16px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+      .pj-ft{display:flex;align-items:center;gap:8px;min-height:22px;min-width:0;margin-top:2px;padding-top:7px;border-top:1px solid var(--pj-rule)}
+      .pj-use{flex:1;min-width:0;font:400 11px/16px var(--mono);color:var(--pj-meta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
       .pj-acts{flex:none;display:inline-flex;gap:2px;margin-left:auto;opacity:0;transition:opacity .12s}.pj-turn:hover .pj-acts,.pj-msg:hover .pj-acts,.pj-acts:focus-within{opacity:1}
       @media(hover:none){.pj-acts{opacity:1}}
       .pj-acts button,.pj-code-h button{appearance:none;flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:var(--r-ctl);background:none;color:var(--faint);cursor:pointer;transition:var(--tr-ui)}
       .pj-acts button:hover,.pj-code-h button:hover{color:var(--ink);background:var(--sb-tint)}:is(.pj-acts,.pj-code-h) button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
       :is(.pj-acts,.pj-code-h) .ic{--s:12;margin:0}
-      .pj-sub{display:flex;align-items:baseline;gap:8px;padding-left:12px;font-size:12px;line-height:18px;color:var(--faint)}.pj-sub time{flex:none;font:400 11px/18px var(--mono)}
+      .pj-sub{display:flex;align-items:baseline;gap:8px;font-size:12px;line-height:18px;color:var(--faint)}.pj-sub time{flex:none;font:400 11px/18px var(--mono)}
       .pj-sub span{min-width:0;white-space:pre-wrap;word-break:break-word}
-      .pj-msg{display:flex;flex-direction:column;gap:4px;min-width:0;padding-left:12px}.pj-msg[data-tone=command] .pj-text{font-family:var(--mono);font-size:12px;color:var(--dim)}
-      .pj-msg.note{flex-direction:row;align-items:baseline;gap:8px;font-size:12px;line-height:18px;color:var(--faint)}.pj-msg.note time{flex:none;font:400 11px/18px var(--mono)}
-      .pj-msg.note span{min-width:0;white-space:pre-wrap;word-break:break-word}
+      .pj-msg{display:flex;flex-direction:column;gap:8px;min-width:0}.pj-msg[data-tone=command] .pj-text{font-family:var(--mono);font-size:12px;color:var(--dim)}
+      .pj-msg.note{flex-direction:row;align-items:baseline;justify-content:center;gap:8px;font-size:12px;line-height:18px;color:var(--faint)}.pj-msg.note:before,.pj-msg.note:after{content:'';flex:1;min-width:24px;height:1px;background:var(--pj-rule);align-self:center}.pj-msg.note time{flex:none;font:400 11px/18px var(--mono)}
+      .pj-msg.note span{min-width:0;max-width:80%;white-space:pre-wrap;word-break:break-word;text-align:center}
       /* what a message says: paragraphs by spacing, lists that hang, tables with hairlines, code in a sunk well */
-      .pj-md{font-size:13px;line-height:21px;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+      .pj-md{font-size:13px;line-height:22px;color:var(--pj-body);min-width:0;overflow-wrap:anywhere}
       .pj-md[data-empty]{color:var(--faint)}
-      .pj-md :where(p,h3,h4,ul,ol,li,blockquote,pre,table){margin:0}.pj-md>*+*{margin-top:8px}
-      .pj-md :is(h3,h4){font-weight:600;color:var(--ink);text-wrap:balance}.pj-md h3{font-size:15px;line-height:24px}.pj-md h4{font-size:13px;line-height:21px}
+      .pj-md :where(p,h3,h4,ul,ol,li,blockquote,pre,table){margin:0}.pj-md>*+*{margin-top:10px}
+      .pj-md :is(h3,h4){font-weight:600;color:var(--pj-strong);text-wrap:balance}.pj-md h3{font-size:15px;line-height:24px}.pj-md h4{font-size:13px;line-height:21px}
       .pj-md>*+:is(h3,h4){margin-top:16px}.pj-md>:is(h3,h4)+*{margin-top:4px}
-      .pj-md strong{font-weight:600}.pj-md del{color:var(--faint)}
-      .pj-md :is(ul,ol){padding-left:22px}.pj-md li+li{margin-top:2px}.pj-md li>*+*{margin-top:4px}
+      .pj-md strong{font-weight:600;color:var(--pj-strong)}.pj-md del{color:var(--faint)}
+      .pj-md :is(ul,ol){padding-left:22px}.pj-md li+li{margin-top:4px}.pj-md li>*+*{margin-top:4px}
       .pj-md li::marker{color:var(--faint);font-variant-numeric:tabular-nums}
       .pj-md li.pj-task{list-style:none;position:relative}
       .pj-chk{position:absolute;left:-17px;top:5px;width:11px;height:11px;border-radius:2px;box-shadow:inset 0 0 0 1.25px var(--sb-fg3)}.pj-chk[data-on]{background:var(--sb-fg2);box-shadow:none}
       .pj-md blockquote{padding:0 0 0 12px;border-left:2px solid var(--line-hi);color:var(--dim)}.pj-md blockquote>*+*{margin-top:6px}
-      .pj-md hr{border:0;height:1px;margin:12px 0;background:var(--line)}
+      .pj-md hr{border:0;height:1px;margin:12px 0;background:var(--pj-rule)}
       .pj-md a{color:inherit;text-decoration:underline;text-decoration-color:var(--sb-fg3);text-underline-offset:2px}.pj-md a:hover{text-decoration-color:currentColor}
-      .pj-md code{font-family:var(--mono);font-size:12px;padding:1px 5px;border-radius:2px;background:var(--sb-tint);box-shadow:inset 0 0 0 .5px var(--sb-line);overflow-wrap:anywhere}
-      .pj-code{max-width:100%;border-radius:4px;background:var(--sb-well);box-shadow:var(--sb-sunk);overflow:hidden}
+      .pj-md code{font-family:var(--mono);font-size:12px;padding:1px 5px;border-radius:2px;background:var(--pj-code-bg);color:var(--pj-code-fg);box-shadow:inset 0 0 0 .5px var(--sb-line);overflow-wrap:anywhere}
+      .pj-code{max-width:100%;border-radius:4px;background:var(--pj-block);box-shadow:var(--pj-block-edge);overflow:hidden}
       .pj-code-h{display:flex;align-items:center;justify-content:space-between;height:26px;padding:0 2px 0 12px;font:400 10px/16px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
-      .pj-code pre{padding:0 12px 10px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--ink);font:400 12px/18px var(--mono);white-space:pre;overflow:auto;tab-size:2}
+      .pj-code pre{padding:0 12px 10px;border:0;border-radius:0;background:none;box-shadow:none;color:var(--pj-code-fg);font:400 12px/18px var(--mono);white-space:pre;overflow:auto;tab-size:2}
       .pj-code pre code{padding:0;background:none;box-shadow:none;font:inherit;overflow-wrap:normal}
       .pj-code.fold:not(.open) pre{max-height:216px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent);mask-image:linear-gradient(#000 70%,transparent)}
-      .pj-code-more{appearance:none;display:block;width:100%;height:24px;padding:0;border:0;background:none;box-shadow:inset 0 1px 0 var(--sb-part);color:var(--faint);font:400 11px/16px var(--sans);cursor:pointer}
+      .pj-code-more{appearance:none;display:block;width:100%;height:24px;padding:0;border:0;background:none;box-shadow:inset 0 1px 0 var(--pj-cut);color:var(--faint);font:400 11px/16px var(--sans);cursor:pointer}
       .pj-code-more:hover{color:var(--ink)}
       .pj-tbl{width:fit-content;max-width:100%;overflow-x:auto;border-radius:4px;box-shadow:inset 0 0 0 .5px var(--line-hi)}
       .pj-tbl table{border-collapse:collapse;font-size:12px;line-height:18px}
-      .pj-tbl :is(th,td){padding:5px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--sb-part);overflow-wrap:normal;word-break:normal}
-      .pj-tbl :is(th,td)+:is(th,td){border-left:1px solid var(--sb-part)}.pj-tbl tbody tr:last-child td{border-bottom:0}
-      .pj-tbl th{font-weight:500;color:var(--dim);background:var(--sb-tint);white-space:nowrap}
+      .pj-tbl :is(th,td){padding:5px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--pj-cut);overflow-wrap:normal;word-break:normal}
+      .pj-tbl :is(th,td)+:is(th,td){border-left:1px solid var(--pj-cut)}.pj-tbl tbody tr:last-child td{border-bottom:0}
+      .pj-tbl th{font-weight:500;color:var(--dim);background:var(--pj-th);white-space:nowrap}
       .pj-live>:is(p,h3,h4):last-child:after,.pj-live>:is(ul,ol):last-child>li:last-child:after,.pj-live>.pj-code:last-child code:after{content:'';display:inline-block;width:6px;height:13px;margin-left:3px;vertical-align:-2px;border-radius:1px;background:var(--sb-fg3);animation:pj-caret 1.1s steps(2,jump-none) infinite}
       @keyframes pj-caret{to{opacity:.15}}@media(prefers-reduced-motion:reduce){.pj-live :after{animation:none!important}}
       .pj-latest{position:absolute;right:24px;bottom:84px;z-index:2}
       .pj-warn{flex:none;padding:6px 24px;font-size:12px;line-height:18px;color:var(--faint);box-shadow:inset 0 1px 0 var(--sb-part)}
       /* the box to write in: one plate; what is attached sits above the words, the keys on the line with them */
-      .pj-dock{flex:none;background:var(--sb-plate-plain);box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part);padding:10px 24px 8px}
-      .pj-in{max-width:720px;display:flex;flex-direction:column;border-radius:8px;background:var(--input-bg);box-shadow:var(--sb-sunk);transition:var(--tr-ui)}
+      .pj-dock{flex:none;background:var(--sb-plate-plain);box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part);padding:12px 32px 10px}
+      .pj-in{max-width:760px;margin:0 auto;display:flex;flex-direction:column;border-radius:8px;background:var(--input-bg);box-shadow:var(--sb-sunk);transition:var(--tr-ui)}
       .pj-in:focus-within{box-shadow:var(--sb-sunk),0 0 0 1px var(--sb-fg2)}
       .pj-line{display:flex;align-items:flex-end;gap:6px;padding:6px 6px 6px 12px}
       .pj-in textarea,.pj-in textarea:focus{flex:1;min-width:0;height:auto;min-height:28px;max-height:200px;padding:4px 0;border:0;border-radius:0;background:none;box-shadow:none;outline:0;resize:none;font-size:13px;line-height:20px}
@@ -440,23 +441,45 @@ const projectPage = (() => {
       .pj-clip{appearance:none;flex:none;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;margin-left:-6px;padding:0;border:0;border-radius:var(--r-ctl);background:none;color:var(--faint);cursor:pointer;transition:var(--tr-ui)}
       .pj-clip:hover{color:var(--ink);background:var(--sb-tint)}.pj-clip:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}.pj-clip:disabled{opacity:.38;cursor:default;background:none}.pj-clip .ic{--s:16;margin:0}
       .pj-drop{position:absolute;inset:8px;z-index:5;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(var(--fg-rgb),.04);box-shadow:inset 0 0 0 1.5px var(--sb-fg3);font-size:13px;line-height:20px;color:var(--dim);pointer-events:none}
-      /* files a message carried */
-      .pj-files{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
-      .pj-thumb{appearance:none;position:relative;flex:none;height:96px;min-width:64px;max-width:200px;padding:0;border:0;border-radius:6px;overflow:hidden;background:var(--sb-tint);box-shadow:inset 0 0 0 .5px var(--line-hi);cursor:zoom-in}
-      .pj-thumb img{display:block;height:100%;width:auto;max-width:200px;object-fit:cover}.pj-thumb:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+      /* files a message carried that are not images: name plates */
+      .pj-files{display:flex;flex-wrap:wrap;gap:6px;min-width:0}.pj-ask .pj-files{justify-content:flex-end}
       .pj-fchip{appearance:none;display:inline-flex;align-items:center;gap:8px;height:44px;max-width:240px;padding:0 12px 0 6px;border:0;border-radius:6px;background:var(--sb-plate-plain);box-shadow:inset 0 0 0 .5px var(--line-hi);color:inherit;font:inherit;cursor:pointer}
       .pj-fchip:hover{background:var(--sb-tint)}.pj-fchip:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
-      :is(.pj-fchip,.pj-thumb).gone{cursor:default;opacity:.6}.pj-fchip.gone:hover{background:var(--sb-plate-plain)}
-      .pj-lb{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px;background:rgba(0,0,0,.78)}
-      .pj-lb img{max-width:100%;max-height:calc(100% - 44px);border-radius:4px;box-shadow:0 8px 32px rgba(0,0,0,.5);cursor:zoom-out}
-      .pj-lb-bar{display:flex;align-items:center;gap:10px;max-width:100%;font-size:12px;line-height:18px;color:#e8e8e8}.pj-lb-bar>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .pj-foot{max-width:720px;margin-top:6px;font-size:11px;line-height:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .pj-fchip.gone{cursor:default;opacity:.6}.pj-fchip.gone:hover{background:var(--sb-plate-plain)}
+      /* images a message carried: one alone keeps its shape (at most 360 by 280), two side by side, then rows of three squares; sunk tiles that keep their size before they load */
+      .pj-gal{display:grid;gap:4px;width:fit-content;max-width:100%}.pj-ask .pj-gal{margin-left:auto}
+      .pj-gal[data-cols="2"]{grid-template-columns:repeat(2,168px)}.pj-gal[data-cols="3"]{grid-template-columns:repeat(3,120px)}
+      .pj-th{appearance:none;position:relative;display:block;max-width:100%;padding:0;border:0;border-radius:4px;overflow:hidden;background:var(--pj-block);box-shadow:var(--pj-block-edge);color:inherit;font:inherit;cursor:zoom-in}
+      .pj-gal[data-cols="1"] .pj-th{width:240px;height:180px}.pj-gal:not([data-cols="1"]) .pj-th{aspect-ratio:1}
+      .pj-th img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .15s}.pj-th img[data-on]{opacity:1}.pj-gal[data-cols="1"] .pj-th img{object-fit:contain}
+      .pj-th:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .5px var(--line-hi);pointer-events:none}
+      .pj-th:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+      .pj-th .pj-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);color:#f2f2f2;font:500 15px/20px var(--sans)}
+      .pj-th.gone{cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px;color:var(--sb-fg2);font-size:11px;line-height:16px;text-align:center}
+      .pj-th.gone u{text-decoration:none;color:var(--ink);box-shadow:inset 0 -1px 0 var(--sb-fg3)}
+      .pj-sent{display:flex;flex-direction:column;gap:6px;min-width:0}
+      .pj-cap{display:flex;align-items:center;gap:6px;min-width:0;font:400 11px/16px var(--mono);color:var(--sb-fg2)}
+      .pj-cap i{flex:none;font-style:normal;padding:0 5px;border-radius:2px;box-shadow:inset 0 0 0 .5px var(--line-hi);font-size:10px;line-height:16px}
+      .pj-cap span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      /* an image opened: dark ground whatever the theme; who, when, where and which on top, the keys beside them, a strip of the others below */
+      .pj-lb{position:fixed;inset:0;z-index:80;display:grid;grid-template-rows:48px minmax(0,1fr) auto;background:rgba(6,6,7,.92);color:#f2f2f2}
+      .pj-lb-top{display:flex;align-items:center;gap:10px;min-width:0;padding:0 20px 0 24px;font:400 11px/16px var(--mono);color:#98989d}
+      .pj-lb-top>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pj-lb-top b{margin-right:10px;font:500 13px/20px var(--sans);color:#f2f2f2}
+      .pj-lb-keys{flex:none;margin-left:auto;display:flex;gap:6px}
+      .pj-lb-mid{position:relative;display:flex;align-items:center;justify-content:center;min-height:0;padding:8px 80px}
+      .pj-lb-mid img{max-width:100%;max-height:100%;border-radius:4px;box-shadow:0 0 0 .5px #000,0 12px 32px -12px rgba(0,0,0,.9)}
+      .pj-lb-nav{position:absolute;top:50%;transform:translateY(-50%)}.pj-lb-nav.l{left:20px}.pj-lb-nav.r{right:20px}.pj-lb-nav.l .ic{transform:scaleX(-1)}
+      .pj-lb-bot{display:flex;justify-content:center;gap:6px;padding:8px 16px 14px;min-height:22px}
+      .pj-lb-dot{appearance:none;flex:none;width:44px;height:32px;padding:0;border:0;border-radius:3px;overflow:hidden;opacity:.45;background:#0e0e0f;box-shadow:0 0 0 .5px #000;cursor:pointer}
+      .pj-lb-dot[aria-current=true]{opacity:1;box-shadow:0 0 0 1.5px #f2f2f2}.pj-lb-dot img{display:block;width:100%;height:100%;object-fit:cover}
+      .pj-lb .iconbtn{color:#f2f2f2}
+      .pj-foot{max-width:760px;margin:6px auto 0;font-size:11px;line-height:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       @media(max-width:1000px){.pj-cell[data-cell=session]{display:none}.pj-cell[data-cell=model] .pj-s{display:none}.pjmeta .pj-path{display:none}}
       @media(max-width:860px){
         .pjnav{order:4;flex:1 1 100%;flex-direction:row;align-items:center;gap:6px;margin:0 0 6px}.pjnav-h{padding:0 0 0 2px;gap:4px}.pj-q,.pj-unb{display:none}
         .pj-list{flex:1;flex-direction:row;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.pj-list::-webkit-scrollbar{display:none}.pj-item{flex:none;max-width:180px}.pj-item .drag{display:none!important}
         .main:has(#project.on) .pbody{display:block;overflow:visible}#project.on{flex:none;height:calc(100dvh - 176px);min-height:420px}
-        .pj-strip{height:auto;flex-wrap:wrap}.pj-cell{flex:1 1 50%;height:36px;padding:0 12px}.pj-cell:first-child{padding-left:16px}.pj-cell[data-cell=context]{flex:1 1 100%;padding-left:16px;border-left:0;box-shadow:inset 0 1px 0 var(--sb-part)}.pj-cell[data-cell=context] .pj-track{max-width:none}.pj-flow{padding:16px 16px 20px}.pj-dock{padding:10px 16px}.pj-hold,.pj-warn{padding-left:16px;padding-right:16px}.pj-latest{right:16px}
+        .pj-strip{height:auto;flex-wrap:wrap}.pj-cell{flex:1 1 50%;height:36px;padding:0 12px}.pj-cell:first-child{padding-left:16px}.pj-cell:last-child{padding-right:16px}.pj-cell[data-cell=context]{order:1;flex:1 1 100%;padding-left:16px;border-left:0;box-shadow:inset 0 1px 0 var(--sb-part)}.pj-cell[data-cell=context] .pj-track{max-width:none}.pj-flow{padding:16px 16px 24px}.pj-dock{padding:10px 16px}.pj-ask{max-width:92%}.pj-gal[data-cols="2"]{grid-template-columns:repeat(2,minmax(0,140px))}.pj-gal[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,96px))}.pj-lb-mid{padding:8px 12px}.pj-lb-nav{display:none}.pj-hold,.pj-warn{padding-left:16px;padding-right:16px}.pj-latest{right:16px}
       }
       @media(prefers-reduced-motion:reduce){.pj-lamp[data-s=busy]{animation:none}.pj-fill{transition:none}}`
     document.head.append(css)
@@ -649,7 +672,8 @@ const projectPage = (() => {
     const root = node('div', 'pj')
     const strip = node('div', 'pj-strip')
     const cell = (name, tag = 'div') => { const c = node(tag, 'pj-cell'); if (tag === 'button') c.type = 'button'; c.dataset.cell = name; c.append(node('span', 'pj-k'), node('span', 'pj-v'), node('span', 'pj-s')); strip.append(c); return c }
-    const cells = { status: cell('status'), model: cell('model', 'button'), context: cell('context'), session: cell('session') }
+    // model last: the context cell takes the room left over
+    const cells = { status: cell('status'), context: cell('context'), session: cell('session'), model: cell('model', 'button') }
     const track = node('div', 'pj-track'); track.append(node('div', 'pj-fill')); cells.context.insertBefore(track, cells.context.children[2])
     cells.model.onclick = () => { if (selected && typeof gpOpen === 'function') gpOpen(selected, cells.model) }
     const hold = node('div', 'pj-hold'); hold.hidden = true; hold.setAttribute('role', 'status')
@@ -919,18 +943,21 @@ const projectPage = (() => {
     })
     return acts
   }
+  // What one message shows on its plate: who and when, its images, its words, its other files.
+  function saidNode(el, old, at, m, who) {
+    const one = node('div'); one.append(who)
+    if (m.media?.items?.length) { const g = galleryNode(selected, m.media, at, old); el._gal.set(at, g); one.append(g) }
+    if (m.text || (!m.files?.length && !m.media?.items?.length)) one.append(node('div', 'pj-text', m.text || ''))
+    if (m.files?.length) one.append(filesNode(selected, m.files))
+    return one
+  }
   function turnNode(b, old) {
-    const el = node('article', 'pj-turn'); el.dataset.tone = b.tone
+    const el = node('article', 'pj-turn'); el.dataset.tone = b.tone; el._gal = new Map()
     const parts = new Set(b.parts || [])
     if (b.asks?.length) {
       const ask = node('div', 'pj-ask')
-      b.asks.forEach((a, i) => {
-        const one = node('div')
-        one.append(whoLine(a.sender || tr('有人', 'Someone'), i === 0 ? b.ts : 0, b.open && a.state === 'accepted' && b.tag === 'running' ? node('span', 'pj-wait', tr('还没读到', 'not read yet')) : null))
-        if (a.text || !a.files?.length) one.append(node('div', 'pj-text', a.text || ''))
-        if (a.files?.length) one.append(filesNode(selected, a.files))
-        ask.append(one)
-      })
+      b.asks.forEach((a, i) => ask.append(saidNode(el, old, keyOf(b) + ':a' + i, a,
+        whoLine(a.sender || tr('有人', 'Someone'), i === 0 ? b.ts : 0, b.open && a.state === 'accepted' && b.tag === 'running' ? node('span', 'pj-wait', tr('还没读到', 'not read yet')) : null))))
       el.append(ask)
     }
     for (const n of b.notes || []) { const line = node('div', 'pj-sub'); line.append(node('span', '', n.text || ''), node('time', '', stamp(n.ts))); el.append(line) }
@@ -984,7 +1011,16 @@ const projectPage = (() => {
       el._live = old?._live || node('div', 'pj-md pj-live'); ans.append(el._live); paintLive(el, b)
     } else if (parts.has('answer')) ans.append(markdown(b.reply || ''))
     else if (!b.bare && !parts.has('error') && b.tag !== 'silent') ans.append(node('div', 'pj-note', tr('（没有回复内容）', '(No reply content)')))
-    if (running && b.doing?.length) ans.append(node('div', 'pj-doing', tr('正在：', 'Now: ') + b.doing.join(' · ')))
+    // The images it sent in the conversation, under what it said.
+    if (b.sent?.items?.length) {
+      const at = keyOf(b) + ':s', box = node('div', 'pj-sent'), cap = node('div', 'pj-cap'), names = b.sent.items.map(i => i.name).filter(Boolean)
+      cap.append(node('i', '', tr('发到', 'Sent to the ') + word(NOUN, viewOf(selected)?.noun || 'group') + tr('里', '')))
+      if (names.length) cap.append(node('span', '', names.slice(0, 3).join('、') + (names.length > 3 ? ' …' : '')))
+      const g = galleryNode(selected, b.sent, at, old); el._gal.set(at, g)
+      box.append(cap, g); ans.append(box)
+    }
+    const doing = tr(b.doing, b.doingEn?.length ? b.doingEn : b.doing)
+    if (running && doing?.length) ans.append(node('div', 'pj-doing', tr('正在：', 'Now: ') + doing.join(' · ')))
     if (parts.has('error')) ans.append(node('div', 'pj-err', b.err || ''))
     if (b.truncated) ans.append(node('div', 'pj-note', tr('内容较长，记录里截断了。', 'Long content was cut short in this record.')))
     const use = []
@@ -1010,22 +1046,20 @@ const projectPage = (() => {
     if (box._text !== text) { box._text = text; markdown(text, box) }
     box.hidden = !text.trim()
   }
-  function messageNode(b) {
+  function messageNode(b, old) {
     if (b.type === 'out' && b.tone === 'note') {
       const el = node('div', 'pj-msg note'); el.append(node('span', '', b.text || ''), node('time', '', stamp(b.ts))); return el
     }
-    const el = node('div', 'pj-msg'); el.dataset.tone = b.tone || 'plain'
+    const el = node('div', 'pj-msg'); el.dataset.tone = b.tone || 'plain'; el._gal = new Map()
     if (b.type === 'in') {
-      const ask = node('div', 'pj-ask'), one = node('div')
-      one.append(whoLine(b.sender || tr('有人', 'Someone'), b.ts))
-      if (b.text || !b.files?.length) one.append(node('div', 'pj-text', b.text || ''))
-      if (b.files?.length) one.append(filesNode(selected, b.files))
-      ask.append(one)
-      el.style.paddingLeft = '0'; el.append(ask)
+      const ask = node('div', 'pj-ask')
+      ask.append(saidNode(el, old, keyOf(b), b, whoLine(b.sender || tr('有人', 'Someone'), b.ts)))
+      el.append(ask)
     } else {
       const hd = node('div', 'pj-hd'); hd.append(node('b', '', 'SintBot'), node('time', '', stamp(b.ts)))
       if ((b.text || '').trim()) hd.append(actions(b.text))
       el.append(hd, markdown(b.text || ''))
+      if (b.media?.items?.length) { const g = galleryNode(selected, b.media, keyOf(b), old); el._gal.set(keyOf(b), g); el.append(g) }
     }
     return el
   }
@@ -1055,7 +1089,7 @@ const projectPage = (() => {
         const stopOn = b.type === 'turn' && b.open ? String(!!control(viewOf(selected), 'stop')?.on) : ''
         // A running task's text is not part of what makes its node: it is drawn into the node's own box.
         const liveTurn = b.type === 'turn' && b.open
-        const el = cached(st, keyOf(b), JSON.stringify(liveTurn ? { ...b, reply: '' } : b) + stopOn + langOf(), old => b.type === 'turn' ? turnNode(b, old) : messageNode(b))
+        const el = cached(st, keyOf(b), JSON.stringify(liveTurn ? { ...b, reply: '' } : b) + stopOn + langOf(), old => b.type === 'turn' ? turnNode(b, old) : messageNode(b, old))
         if (liveTurn) paintLive(el, b)
         wanted.push(el)
       }
@@ -1065,6 +1099,7 @@ const projectPage = (() => {
     wanted.forEach((n, i) => { if (col.children[i] !== n) col.insertBefore(n, col.children[i] || null) })
     const live = new Set(wanted.map(n => n._key))
     for (const k of [...st.nodes.keys()]) if (!live.has(k)) st.nodes.delete(k)
+    unwatchGone()
     if (st.first || near) { flow.scrollTop = flow.scrollHeight; if (st.loaded && flow.clientHeight > 0) st.first = false }
     const problem = !online ? tr('连接已断开，显示的是最后收到的内容', 'Disconnected; showing what was last received')
       : st.storageError ? tr('对话记录没能写入磁盘，新的内容可能缺失', 'The conversation record could not be written; new content may be missing') : ''
@@ -1212,22 +1247,34 @@ const projectPage = (() => {
     put(page.hint, blind ? tr('这个模型看不了图：它读到的每张图片都会换成一句占位文字', 'This model cannot see images: each one it reads turns into a placeholder line') : '')
     page.hint.hidden = !blind
   }
-  // A file a message carried, read with this page's key: never through an address that holds it.
-  const blobs = new Map()
+  // A file or an image a message carried, read with this page's key: never through an address that holds it.
   const fileUrl = (chatId, id) => '/api/upload?chatId=' + encodeURIComponent(chatId) + '&id=' + encodeURIComponent(id)
-  const fetchFile = (chatId, id) => fetch(fileUrl(chatId, id), { headers: { 'X-Sbot-Token': TOKEN } }).then(r => r.ok ? r.blob() : Promise.reject(new Error(String(r.status))))
-  // The images of the other projects are let go when a project is opened
-  // (their page is no longer drawn): only the open one's stay in memory.
-  function dropImages(keep) {
-    for (const [key, made] of blobs) {
-      if (key.startsWith(keep + ':')) continue
-      blobs.delete(key); made.then(url => URL.revokeObjectURL(url), () => {})
-    }
+  const got = r => r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))
+  const fetchFile = (chatId, id) => fetch(fileUrl(chatId, id), { headers: { 'X-Sbot-Token': TOKEN } }).then(got)
+  // An image by the reference the service gave: `u:<id>` one the console sent, any other one /api/media keeps.
+  const fetchImage = (chatId, ref, again) => ref.startsWith('u:') ? fetchFile(chatId, ref.slice(2))
+    : fetch('/api/media?chatId=' + encodeURIComponent(chatId) + '&ref=' + encodeURIComponent(ref) + (again ? '&again=1' : ''), { headers: { 'X-Sbot-Token': TOKEN } }).then(got)
+  // At most so many images stay in memory: the one used longest ago goes first,
+  // and every one of a project goes when another is opened. A tile showing one
+  // that goes is emptied too unless it is near the view; it loads again when it
+  // comes near (the browser keeps a copy).
+  const MAX_BLOBS = 60, blobs = new Map(), users = new Map() // key -> tiles drawn with it
+  function letGo(key) {
+    const made = blobs.get(key); blobs.delete(key); made?.then(url => URL.revokeObjectURL(url), () => {})
+    for (const tile of users.get(key) || []) tile._unload?.()
+    users.delete(key)
   }
-  function imageOf(chatId, id) {
-    const key = chatId + ':' + id
-    if (!blobs.has(key)) blobs.set(key, fetchFile(chatId, id).then(blob => URL.createObjectURL(blob)).catch(error => { blobs.delete(key); throw error }))
-    return blobs.get(key)
+  function dropImages(keep) { for (const key of [...blobs.keys()]) if (!key.startsWith(keep + ':')) letGo(key) }
+  function imageOf(chatId, ref, again = false) {
+    const key = chatId + ':' + ref
+    let made = blobs.get(key)
+    if (made && !again) { blobs.delete(key); blobs.set(key, made); return made }
+    if (made) letGo(key)
+    made = fetchImage(chatId, ref, again).then(blob => URL.createObjectURL(blob))
+    made.catch(() => { if (blobs.get(key) === made) blobs.delete(key) })
+    blobs.set(key, made)
+    while (blobs.size > MAX_BLOBS) letGo(blobs.keys().next().value)
+    return made
   }
   async function download(chatId, f) {
     try {
@@ -1236,39 +1283,146 @@ const projectPage = (() => {
       setTimeout(() => URL.revokeObjectURL(url), 60e3)
     } catch { toast(tr('这个文件已经不在了', 'This file is no longer there'), 'err') }
   }
+  // The files a message carried that are not images.
   function filesNode(chatId, files) {
     const row = node('div', 'pj-files')
     for (const f of files) {
       if (f.gone) { const chip = node('span', 'pj-fchip gone'); chip.append(node('span', 'pj-ext', extText(f.name)), fnNode(f.name || tr('附件', 'Attachment'), tr('已清理', 'Removed'))); row.append(chip); continue }
-      if (f.shown) {
-        const key = node('button', 'pj-thumb'), img = node('img'); key.type = 'button'
-        key.title = f.name; key.setAttribute('aria-label', tr('查看 ', 'View ') + f.name); img.alt = f.name; key.append(img)
-        imageOf(chatId, f.id).then(url => { img.src = url }, () => { key.classList.add('gone'); key.title = tr('这个文件已经不在了', 'This file is no longer there') })
-        key.onclick = () => { if (!key.classList.contains('gone')) viewer(chatId, f, key) }
-        row.append(key)
-      } else {
-        const key = node('button', 'pj-fchip'); key.type = 'button'; key.title = tr('下载 ', 'Download ') + f.name
-        key.append(node('span', 'pj-ext', extText(f.name)), fnNode(f.name, sizeText(f.size)))
-        key.onclick = () => void download(chatId, f)
-        row.append(key)
-      }
+      const key = node('button', 'pj-fchip'); key.type = 'button'; key.title = tr('下载 ', 'Download ') + f.name
+      key.append(node('span', 'pj-ext', extText(f.name)), fnNode(f.name, sizeText(f.size)))
+      key.onclick = () => void download(chatId, f)
+      row.append(key)
     }
     return row
   }
-  function viewer(chatId, f, from) {
-    const box = node('div', 'pj-lb'), img = node('img'), bar = node('div', 'pj-lb-bar')
-    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', f.name); img.alt = f.name
-    const save = node('button', 'btn sm'); save.type = 'button'; save.innerHTML = IC.download + '<span>' + esc(tr('下载', 'Download')) + '</span>'
-    const shut = node('button', 'btn sm ikey'); shut.type = 'button'; shut.innerHTML = IC.x
-    const tip = tr('关闭', 'Close'); shut.title = tip; shut.setAttribute('aria-label', tip)
-    bar.append(node('span', '', f.name + ' · ' + sizeText(f.size)), save, shut); box.append(img, bar)
-    imageOf(chatId, f.id).then(url => { img.src = url }, () => {})
-    const close = () => { box.remove(); document.removeEventListener('keydown', onKey, true); from?.focus() }
-    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }
-    save.onclick = e => { e.stopPropagation(); void download(chatId, f) }
-    shut.onclick = close
-    box.onclick = e => { if (e.target === box || e.target === img) close() }
-    document.addEventListener('keydown', onKey, true); document.body.append(box); shut.focus()
+  // Tiles fetch their image when they come near the page's view, through one
+  // watcher; a tile no longer on the page is let go at the next drawing.
+  let watcher = null
+  const watched = new Set()
+  function watch(tile) {
+    if (!watcher) watcher = new IntersectionObserver(entries => {
+      for (const e of entries) if (e.isIntersecting) { watcher.unobserve(e.target); watched.delete(e.target); e.target._load?.() }
+    }, { root: page?.flow || null, rootMargin: '600px 0px' })
+    watched.add(tile); watcher.observe(tile)
+  }
+  function unwatchGone() { for (const tile of watched) if (!tile.isConnected) { watcher?.unobserve(tile); watched.delete(tile) } }
+  function unwatchAll() { watcher?.disconnect(); watcher = null; watched.clear() }
+  // A single image takes its own shape within 360 by 280 once its size is known; remembered, so a redraw does not jump.
+  const dims = new Map()
+  function shape(tile, wh) {
+    if (!wh) return
+    const k = Math.min(1, 360 / wh[0], 280 / wh[1])
+    tile.style.width = Math.max(48, Math.round(wh[0] * k)) + 'px'; tile.style.height = Math.max(48, Math.round(wh[1] * k)) + 'px'
+  }
+  const nearEnd = () => !!page && page.flow.scrollHeight - page.flow.scrollTop - page.flow.clientHeight < 120
+  function tileNode(chatId, item, cols, more, at) {
+    const tile = node('button', 'pj-th'), label = item.name || tr('图片', 'Image'); tile.type = 'button'
+    tile.setAttribute('aria-label', tr('查看 ', 'View ') + label); if (item.name) tile.title = item.name
+    if (cols === 1) shape(tile, dims.get(item.ref))
+    const cover = more ? node('span', 'pj-n', '+' + more) : null
+    const gone = () => {
+      tile.classList.add('gone'); tile.removeAttribute('aria-label'); tile._img = null
+      tile.replaceChildren(node('b', '', tr('这张图取不到了', 'This image could not be loaded')), node('u', '', tr('重试', 'Try again')))
+    }
+    tile._load = (again = false) => {
+      imageOf(chatId, item.ref, again).then(url => {
+        const img = node('img'); img.alt = label; img.decoding = 'async'
+        img.onload = () => {
+          const end = nearEnd()
+          if (cols === 1) { const wh = [img.naturalWidth, img.naturalHeight]; dims.set(item.ref, wh); if (dims.size > 500) dims.delete(dims.keys().next().value); shape(tile, wh) }
+          img.dataset.on = ''
+          if (end) page.flow.scrollTop = page.flow.scrollHeight
+        }
+        img.onerror = gone
+        img.src = url; tile.replaceChildren(img, ...(cover ? [cover] : [])); tile._img = img
+        const key = chatId + ':' + item.ref; if (!users.has(key)) users.set(key, new Set()); users.get(key).add(tile)
+      }, gone)
+    }
+    tile._unload = () => {
+      if (!tile._img) return
+      if (tile.isConnected && page) {
+        const r = tile.getBoundingClientRect(), f = page.flow.getBoundingClientRect()
+        if (r.bottom > f.top - 600 && r.top < f.bottom + 600) return
+      }
+      tile._img.removeAttribute('src'); tile._img = null; tile.replaceChildren(...(cover ? [cover] : []))
+      if (tile.isConnected) watch(tile)
+    }
+    tile.onclick = () => {
+      if (!tile.classList.contains('gone')) { lightbox(chatId, at, tile); return }
+      tile.classList.remove('gone'); tile.replaceChildren(...(cover ? [cover] : [])); tile.setAttribute('aria-label', tr('查看 ', 'View ') + label); tile._load(true)
+    }
+    if (cover) tile.append(cover)
+    watch(tile)
+    return tile
+  }
+  // One message's images as the service laid them out: the shown tiles, the last one saying how many more.
+  // `at` names where the first one stands among the conversation's images, for the viewer.
+  function galleryNode(chatId, g, at, old) {
+    const sig = JSON.stringify([g.items.map(i => i.ref), g.cols, g.shown, g.more])
+    const kept = old?._gal?.get(at)
+    if (kept && kept._sig === sig) return kept
+    const box = node('div', 'pj-gal'); box.dataset.cols = String(g.cols); box._sig = sig
+    g.items.slice(0, g.shown).forEach((item, i) => box.append(tileNode(chatId, item, g.cols, i === g.shown - 1 ? g.more : 0, at + ':' + i)))
+    return box
+  }
+  // Every image of the conversation in the order of the page, with who sent it, when and from where.
+  function imagesOf(chatId) {
+    const g = groupOf(chatId), out = []
+    const from = g?.platform === 'slack' ? 'Slack' : g?.platform === 'local' ? tr('本机', 'This computer') : g?.platform === 'wecom' ? tr('企业微信', 'WeCom') : tr('飞书', 'Feishu')
+    const add = (key, gal, who, ts, where) => gal?.items?.forEach((item, i) => out.push({ at: key + ':' + i, ref: item.ref, name: item.name || '', who, ts, where: item.ref.startsWith('u:') ? tr('控制台', 'Console') : where }))
+    for (const b of chatOf(chatId).blocks) {
+      if (b.type === 'turn') {
+        (b.asks || []).forEach((a, i) => add(keyOf(b) + ':a' + i, a.media, a.sender || tr('有人', 'Someone'), b.ts, from))
+        add(keyOf(b) + ':s', b.sent, 'SintBot', b.endedAt || b.ts, tr('发到', 'Sent to the ') + word(NOUN, viewOf(chatId)?.noun || 'group') + tr('里', ''))
+      } else add(keyOf(b), b.media, b.sender || (b.type === 'out' ? 'SintBot' : tr('有人', 'Someone')), b.ts, from)
+    }
+    return out
+  }
+  function lightbox(chatId, at, from) {
+    const list = imagesOf(chatId)
+    let i = Math.max(0, list.findIndex(e => e.at === at))
+    if (!list.length) return
+    const box = node('div', 'pj-lb'), top = node('div', 'pj-lb-top'), mid = node('div', 'pj-lb-mid'), bot = node('div', 'pj-lb-bot')
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true')
+    const line = node('span'), keys = node('span', 'pj-lb-keys'), img = node('img')
+    const key = (cls, icon, zh, en, run) => { const k = node('button', 'iconbtn' + (cls ? ' ' + cls : '')); k.type = 'button'; k.innerHTML = icon; const tip = tr(zh, en); k.title = tip; k.setAttribute('aria-label', tip); k.onclick = e => { e.stopPropagation(); run() }; return k }
+    const save = key('', IC.download, '下载', 'Download', () => void saveImage(list[i]))
+    const shut = key('', IC.x, '关闭', 'Close', () => close())
+    keys.append(save, shut); top.append(line, keys)
+    const prev = key('pj-lb-nav l', IC.chevronRight, '上一张', 'Previous', () => go(-1)), next = key('pj-lb-nav r', IC.chevronRight, '下一张', 'Next', () => go(1))
+    mid.append(img); if (list.length > 1) mid.append(prev, next)
+    box.append(top, mid, bot)
+    const show = () => {
+      const e = list[i]
+      line.replaceChildren(node('b', '', e.who), document.createTextNode([stamp(e.ts), e.where, list.length > 1 ? (i + 1) + ' / ' + list.length : ''].filter(Boolean).join(' · ')))
+      img.alt = e.name || tr('图片', 'Image'); img.removeAttribute('src')
+      imageOf(chatId, e.ref).then(url => { if (list[i] === e) img.src = url }, () => { if (list[i] === e) img.alt = tr('这张图取不到了', 'This image could not be loaded') })
+      // The two beside it are read ahead; the strip shows at most five either side.
+      for (const d of [-1, 1]) { const n = list[i + d]; if (n) imageOf(chatId, n.ref).catch(() => {}) }
+      bot.replaceChildren()
+      if (list.length > 1) for (let k = Math.max(0, i - 5); k <= Math.min(list.length - 1, i + 5); k++) {
+        const dot = node('button', 'pj-lb-dot'), small = node('img'); dot.type = 'button'; dot.setAttribute('aria-label', (k + 1) + ' / ' + list.length)
+        if (k === i) dot.setAttribute('aria-current', 'true')
+        imageOf(chatId, list[k].ref).then(url => { small.src = url }, () => {})
+        dot.append(small); const to = k; dot.onclick = e2 => { e2.stopPropagation(); i = to; show() }; bot.append(dot)
+      }
+    }
+    const go = d => { if (list.length < 2) return; i = (i + d + list.length) % list.length; show() }
+    const close = () => { box.remove(); document.removeEventListener('keydown', onKey, true); if (from?.isConnected) from.focus() }
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); go(e.key === 'ArrowLeft' ? -1 : 1) }
+    }
+    // A click on the dark ground closes; one on the image or a key does not.
+    box.onclick = e => { if (e.target === box || e.target === mid || e.target === bot || e.target === top) close() }
+    document.addEventListener('keydown', onKey, true); document.body.append(box); show(); shut.focus()
+  }
+  async function saveImage(e) {
+    try {
+      const url = await imageOf(selected, e.ref), a = node('a')
+      const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' }[(await (await fetch(url)).blob()).type] || ''
+      a.href = url; a.download = e.name || 'image' + ext; document.body.append(a); a.click(); a.remove()
+    } catch { toast(tr('这张图取不到了', 'This image could not be loaded'), 'err') }
   }
   // What stays in the box once a message went: the words typed and the files
   // added while it was on its way. Words that still begin with what was sent
@@ -1327,7 +1481,7 @@ const projectPage = (() => {
     selected = chatId; unread.delete(chatId); remember('p:' + chatId)
     if (typeof showTab === 'function') showTab('project')
     const st = chatOf(chatId)
-    if (changed) { page.col.replaceChildren(); st.nodes.clear(); st.first = true; page.keySig = ''; page.input.value = drafts.get(chatId) || ''; page.grow(); dropImages(chatId) }
+    if (changed) { page.col.replaceChildren(); st.nodes.clear(); st.first = true; page.keySig = ''; page.input.value = drafts.get(chatId) || ''; page.grow(); dropImages(chatId); unwatchAll() }
     paintNav(); paintHead(); paintFlow()
     void load(chatId)
     if (focus && !page.input.disabled) page.input.focus({ preventScroll: true })

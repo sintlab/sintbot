@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.6.1",
+    "date": "2026-12-24",
+    "name": "Overview table header",
+    "items": [
+      {
+        "t": "The header of the overview table",
+        "d": "In 1.6.0 the header of the Projects table on the overview ran together as one line of words on a panel; it is back to six columns lined up with the rows."
+      }
+    ]
+  },
+  {
     "version": "1.6.0",
     "date": "2026-12-24",
     "name": "Images in the conversation",

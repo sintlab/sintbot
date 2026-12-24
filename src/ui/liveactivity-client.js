@@ -449,14 +449,14 @@ const projectPage = (() => {
       /* images a message carried: one alone keeps its shape (at most 360 by 280), two side by side, then rows of three squares; sunk tiles that keep their size before they load */
       .pj-gal{display:grid;gap:4px;width:fit-content;max-width:100%}.pj-ask .pj-gal{margin-left:auto}
       .pj-gal[data-cols="2"]{grid-template-columns:repeat(2,168px)}.pj-gal[data-cols="3"]{grid-template-columns:repeat(3,120px)}
-      .pj-th{appearance:none;position:relative;display:block;max-width:100%;padding:0;border:0;border-radius:4px;overflow:hidden;background:var(--pj-block);box-shadow:var(--pj-block-edge);color:inherit;font:inherit;cursor:zoom-in}
-      .pj-gal[data-cols="1"] .pj-th{width:240px;height:180px}.pj-gal:not([data-cols="1"]) .pj-th{aspect-ratio:1}
-      .pj-th img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .15s}.pj-th img[data-on]{opacity:1}.pj-gal[data-cols="1"] .pj-th img{object-fit:contain}
-      .pj-th:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .5px var(--line-hi);pointer-events:none}
-      .pj-th:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
-      .pj-th .pj-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);color:#f2f2f2;font:500 15px/20px var(--sans)}
-      .pj-th.gone{cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px;color:var(--sb-fg2);font-size:11px;line-height:16px;text-align:center}
-      .pj-th.gone u{text-decoration:none;color:var(--ink);box-shadow:inset 0 -1px 0 var(--sb-fg3)}
+      .pj-tile{appearance:none;position:relative;display:block;max-width:100%;padding:0;border:0;border-radius:4px;overflow:hidden;background:var(--pj-block);box-shadow:var(--pj-block-edge);color:inherit;font:inherit;cursor:zoom-in}
+      .pj-gal[data-cols="1"] .pj-tile{width:240px;height:180px}.pj-gal:not([data-cols="1"]) .pj-tile{aspect-ratio:1}
+      .pj-tile img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .15s}.pj-tile img[data-on]{opacity:1}.pj-gal[data-cols="1"] .pj-tile img{object-fit:contain}
+      .pj-tile:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .5px var(--line-hi);pointer-events:none}
+      .pj-tile:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+      .pj-tile .pj-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);color:#f2f2f2;font:500 15px/20px var(--sans)}
+      .pj-tile.gone{cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px;color:var(--sb-fg2);font-size:11px;line-height:16px;text-align:center}
+      .pj-tile.gone u{text-decoration:none;color:var(--ink);box-shadow:inset 0 -1px 0 var(--sb-fg3)}
       .pj-sent{display:flex;flex-direction:column;gap:6px;min-width:0}
       .pj-cap{display:flex;align-items:center;gap:6px;min-width:0;font:400 11px/16px var(--mono);color:var(--sb-fg2)}
       .pj-cap i{flex:none;font-style:normal;padding:0 5px;border-radius:2px;box-shadow:inset 0 0 0 .5px var(--line-hi);font-size:10px;line-height:16px}
@@ -1316,7 +1316,7 @@ const projectPage = (() => {
   }
   const nearEnd = () => !!page && page.flow.scrollHeight - page.flow.scrollTop - page.flow.clientHeight < 120
   function tileNode(chatId, item, cols, more, at) {
-    const tile = node('button', 'pj-th'), label = item.name || tr('图片', 'Image'); tile.type = 'button'
+    const tile = node('button', 'pj-tile'), label = item.name || tr('图片', 'Image'); tile.type = 'button'
     tile.setAttribute('aria-label', tr('查看 ', 'View ') + label); if (item.name) tile.title = item.name
     if (cols === 1) shape(tile, dims.get(item.ref))
     const cover = more ? node('span', 'pj-n', '+' + more) : null

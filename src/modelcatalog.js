@@ -21,7 +21,7 @@
 // card click, and the typed /model waits at most FRESH_WAIT_MS). recommended = the registry's main model and depth.
 // A custom endpoint (no registry entry) with a key gets its own live list the same way (same cache), cut by the core to
 // the models a conversation can be set to (endpoint_step `models`, ABI 64: no image, video, speech or embedding models;
-// ABI 66: no alias the endpoint names after a model it also lists);
+// ABI 66: no alias the endpoint names after a model it also lists; ABI 67: the most capable first);
 // recommended.model stays '' so a group that has not picked one runs on the card's model. A custom endpoint that lists
 // nothing (no key, no answer, nothing left) keeps models:null: its model stays on the model card.
 

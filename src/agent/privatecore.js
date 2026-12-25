@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '1e459ed1005cf20bb45b2b2446db3ddfcd22f94f16334f4b586af265467a1a35'
+const EXPECTED_SHA256 = '1120b42684190c06c4019f21e523fd3c8a1040891b48331732aaa8cd12722d34'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 66) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 67) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 

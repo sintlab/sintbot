@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.6.4",
+    "date": "2026-12-25",
+    "name": "Model lists by version, highest first",
+    "items": [
+      {
+        "t": "Model lists by version, highest first",
+        "d": "A Custom model card’s model lists, in the card and in the group settings, are ordered by the version in each model id, highest first (gpt-6.3 before gpt-6.2); a small variant (mini, flash, haiku) comes after the others of its version, and an id with no version comes last. Before, they kept the endpoint’s order, which often put the highest version last."
+      }
+    ]
+  },
+  {
     "version": "1.6.3",
     "date": "2026-12-25",
     "name": "Custom model cards pick a model and show usage",

@@ -542,10 +542,11 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     return probe ? { usage: { source: 'codex', rateLimits: null, readAt: null, checkedAt }, at: checkedAt } : { usage: { source: 'pending' }, at: null }
   }
   // Every configured model card in the library's order (the same `configured`
-  // as the state's model list), hidden ones too, with its groups in use and its
-  // usage facts; `at` is when the oldest facts shown were fetched (null when
-  // none were). `refresh` asks every card again first; otherwise the usage
-  // caches answer and only what they lack is asked.
+  // as the state's model list), hidden ones too, with its groups in use, its
+  // usage facts and when they were fetched; `at` is the card's time as the
+  // core gives it (null when nothing drawn was fetched). `refresh` asks every
+  // card again first; otherwise the usage caches answer and only what they
+  // lack is asked.
   async function usageViewNow({ refresh = false } = {}) {
     const cfg = loadConfig(configPath)
     const raw = readRaw()
@@ -569,16 +570,15 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         cards.some(([, prov]) => codexLogin(prov)) ? freshCodexProbe() : null])
     }
     const counts = groupsInUse(raw)
-    const stamps = []
     const models = cards.map(([name, prov]) => {
       const facts = codexLogin(prov) ? codexFacts()
         : prov.runner === 'codex' ? { usage: { source: 'unsupported' }, at: null } : usageFacts(name, prov)
-      if (Number.isFinite(facts.at)) stamps.push(facts.at)
-      return { name, groups: counts.get(name) || 0, hidden: prov.hidden === true, usage: facts.usage }
+      return { name, groups: counts.get(name) || 0, hidden: prov.hidden === true, usage: facts.usage,
+        at: Number.isFinite(facts.at) && facts.at >= 0 ? facts.at : null }
     })
     let view = null
     try { view = usageView({ now: Date.now(), models }) } catch (e) { log('ui: usage card unavailable: ' + ((e && e.message) || String(e))) }
-    return { view, at: stamps.length ? Math.min(...stamps) : null }
+    return { view, at: view ? view.at : null }
   }
 
   // ── The overview's disk and memory line (the core's machineView) ──
@@ -1949,16 +1949,19 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       }
       if (p === '/api/providers' && req.method === 'DELETE') {
         const name = url.searchParams.get('name'); const raw = readRaw()
-        // 占用守卫:还有群显式用着它就不许删(否则这些群下一条消息直接报错)
+        // ⚠ 内置模型(DEFAULTS.providers)一律不能移除:配置文件里没有它时删不掉(界面上就是「点了移除,
+        // 它还在」);有它时(比如只存了 hidden)删掉的只是那一条,内置的又冒出来,连隐藏也没了。
+        if (Object.hasOwn(DEFAULTS.providers, name)) {
+          return sendJSON(res, 400, { error: `「${name}」是内置模型，不能移除；不想在列表里看到它，就用「隐藏」` })
+        }
+        if (!name || !raw.providers || !Object.hasOwn(raw.providers, name)) return sendJSON(res, 404, { error: 'no such provider' })
+        // 占用守卫:还有群显式用着它就不许删,暂停的群也算(否则这些群下一条消息直接报错)。
+        // 跟着默认走的、/model 临时用着的、下一个任务要切过去的,由配置写入那一道拦(c2configcontrol)。
         const users = Object.keys(raw.groups || {}).filter((id) => id !== 'oc_example_chat_id' && raw.groups[id].provider === name).map((id) => raw.groups[id].name || id.slice(-8))
         if (users.length) return sendJSON(res, 400, { error: `「${name}」正被 ${users.length} 个群使用（${users.slice(0, 3).join('、')}${users.length > 3 ? '…' : ''}），先在这些群的项目设置里把它们切到别的模型` })
-        // ⚠ 内置默认(DEFAULTS.providers)不在配置文件里,删不掉也删不得 —— 不明说的话
-        // 界面上就是「点了移除,它还在」,而那看起来和 bug 一模一样。
-        if (DEFAULTS.providers[name] && !(raw.providers && raw.providers[name])) {
-          return sendJSON(res, 400, { error: `「${name}」是内置默认模型，不能移除；不想在列表里看到它，就用「隐藏」` })
-        }
-        if (raw.providers) delete raw.providers[name]
-        const defaultChange = settleDefault(raw); writeRaw(raw)
+        delete raw.providers[name]
+        const defaultChange = settleDefault(raw)
+        try { writeRaw(raw) } catch (e) { return sendJSON(res, 409, { error: (e && e.message) || String(e) }) }
         const change = runtimeLibraryChange(defaultChange)
         return sendJSON(res, 200, { ...(await buildState()), ...(change ? { providerChange: change } : {}) })
       }

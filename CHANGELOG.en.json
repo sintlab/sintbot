@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.6.2",
+    "date": "2026-12-25",
+    "name": "Remove models from the library",
+    "items": [
+      {
+        "t": "Remove models from the library",
+        "d": "Models in Models · Library can now be removed. A built-in model, the default model, a model a group is using (a paused group included, and one a group switched to with /model) and a model a group will switch to at its next task stay, and Remove says why. To keep a built-in model out of the list, hide it."
+      },
+      {
+        "t": "The update time of the usage card",
+        "d": "On the overview's Model usage card, the time it says it was updated counts only the models the card shows. Before, once a model whose usage had been read was hidden, that time stayed where it was when it was hidden, even after Refresh."
+      },
+      {
+        "t": "A running answer in paragraphs",
+        "d": "While a task runs, the answer written out on the project page and on the progress card in the group puts a blank line between two messages instead of running them together; so does a final answer made of several messages."
+      }
+    ]
+  },
+  {
     "version": "1.6.1",
     "date": "2026-12-24",
     "name": "Overview table header",

@@ -104,31 +104,42 @@ function createC2ConfigControl({ installation, getBindings, getHeld = () => new 
 
   // Model library edits. A provider that is added or edited must be one the
   // durable route can run; the default must stay a visible runnable model;
-  // a provider still used by an active group or as the default stays listed.
+  // a provider still used by an active group or as the default stays listed,
+  // and so does one a group's next task is to switch to (pendingBrain). A
+  // removed one is also kept while a paused group would run it on resuming.
   function assertProviderEdits(next, effective) {
     const before = cfg.providers || {}, after = next.cfg.providers || {}
+    // Only a card the file names counts: a name such as `constructor` would
+    // otherwise find a property every object has.
+    const own = (cards, name) => (Object.hasOwn(cards, name) ? cards[name] : undefined)
     for (const [name, provider] of Object.entries(after)) {
-      if (isDeepStrictEqual(before[name], provider)) continue
+      if (isDeepStrictEqual(own(before, name), provider)) continue
       if (!provider || typeof provider !== 'object' || !SUPPORTED_RUNNERS.includes(provider.runner)) {
         throw new Error(`模型「${name}」的后端不受支持；只能添加或修改 Codex 或 Claude Code 模型`)
       }
     }
     if (cfg.defaultProvider !== next.cfg.defaultProvider) {
-      const chosen = after[next.cfg.defaultProvider]
+      const chosen = own(after, next.cfg.defaultProvider)
       if (!chosen || typeof chosen !== 'object' || chosen.hidden ||
           !SUPPORTED_RUNNERS.includes(chosen.runner)) {
         throw new Error('默认模型须是列表中未隐藏的 Codex 或 Claude Code 模型')
       }
     }
+    // A card hidden now, or removed whether or not it was hidden before (a
+    // hidden card can still be run through a /model choice).
     for (const [name, provider] of Object.entries(before)) {
-      if (!provider || provider.hidden || (after[name] && !after[name].hidden)) continue
-      const action = after[name] ? '隐藏' : '移除'
+      const kept = own(after, name)
+      if (!provider || (kept && (provider.hidden || !kept.hidden))) continue
+      const action = kept ? '隐藏' : '移除'
       if (name === cfg.defaultProvider) {
         throw new Error(`「${name}」是默认模型，先把默认模型换成别的再${action}`)
       }
-      const users = next.routes.filter(route => !route.paused &&
+      const users = next.routes.filter(route => (!route.paused || !kept) &&
         effective(route.chatId, route.group, next.cfg) === name).length
       if (users) throw new Error(`「${name}」正被 ${users} 个群使用，先把这些群切到其它模型再${action}`)
+      const waiting = Object.values(next.cfg.groups || {})
+        .filter(group => pendingBrainOf(group && group.pendingBrain)?.provider === name).length
+      if (waiting) throw new Error(`有 ${waiting} 个群的下一个任务要切换到「${name}」，先在这些群的项目设置里取消切换再${action}`)
     }
   }
 

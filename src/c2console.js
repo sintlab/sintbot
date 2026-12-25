@@ -121,7 +121,9 @@ const WRITE_PATHS = ['/api/wecom/attach', '/api/wecom/attach/cancel', '/api/weco
   '/api/update/check', '/api/update/start', '/api/update/ignore']
 // Removing a group project (the configuration writer closes it and archives
 // its journal) and disbanding a Feishu group, which ends in the same removal.
-const DELETE_PATHS = ['/api/groups', '/api/feishu/chats']
+// Removing a model card goes through the same validated writer as hiding one:
+// built-in cards, the default, cards a group runs or will switch to stay.
+const DELETE_PATHS = ['/api/groups', '/api/feishu/chats', '/api/providers']
 const SUPPORTED_RUNNERS = ['claude', 'codex']
 const { groupBrain } = require('./core/brain')
 const { pendingBrainOf, pendingBrainRev } = require('./groupbrain')

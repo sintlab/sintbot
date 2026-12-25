@@ -40,6 +40,16 @@ function createC2TurnProjection({ receiptId, turnToken, quiet, resumed = false,
       (milestone || /(^|\n)>>[^\n]*$/.test(prior)) ? '\n' : ''
     return prior + separator + part
   }
+  // A new message of the agent starts a paragraph of its own; a piece of the
+  // message being written (`continues`: Codex streams one message in pieces)
+  // goes straight on. Claude Code and Codex exec give each message whole.
+  // Before, two messages with a tool call between them ran together on the
+  // card and the console page ("…now.Running…").
+  const paragraph = (prior, part) => {
+    if (!prior) return part
+    const breaks = /\n*$/.exec(prior)[0].length + /^\n*/.exec(part)[0].length
+    return prior + '\n'.repeat(Math.max(0, 2 - breaks)) + part
+  }
 
   function accept(event) {
     if (completed || observedResult) throw new Error('C2 projection event after result')
@@ -78,9 +88,10 @@ function createC2TurnProjection({ receiptId, turnToken, quiet, resumed = false,
           if (bufferText) bufferText += '\n\n'
           if (fullText) fullText += '\n\n'
         }
-        fullText = append(fullText, event.text)
-        bufferText = append(bufferText, event.text)
-        answerText = append(answerText, event.text)
+        const add = event.continues === true ? append : paragraph
+        fullText = add(fullText, event.text)
+        bufferText = add(bufferText, event.text)
+        answerText = add(answerText, event.text)
       }
       for (const tool of tools) {
         toolCounts.set(tool.name, (toolCounts.get(tool.name) || 0) + 1)

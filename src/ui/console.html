@@ -3151,7 +3151,7 @@ function openKeyRouteModal(name,opts){
     }catch(e){o.textContent=e.message;o.style.color='var(--fail)';}
     finally{if(document.body.contains(vb)){vb.disabled=false;vb.innerHTML=old;}}};
   $('#amCancel').onclick=closeModal;
-  if(edit)$('#amDel').onclick=async()=>{if(!await askConfirm('移除模型 '+name+'？'))return;try{S=await api('/api/providers?name='+encodeURIComponent(name),'DELETE');toast('已移除','ok');closeModal();renderProviders();}catch(e){toast(e.message,'err');}};
+  if(edit)$('#amDel').onclick=async()=>{if(!await askConfirm('移除模型 '+name+'？'))return;try{S=await api('/api/providers?name='+encodeURIComponent(name),'DELETE');toast('已移除'+runtimeChangeNote(S.providerChange),'ok');closeModal();renderProviders();}catch(e){toast(e.message,'err');}};
   $('#amSave').onclick=async()=>{const nm=edit?name:$('#amName').value.trim();if(!nm){toast('名称必填','err');$('#amName').focus();return;}
     if($('#amCompMode').value==='custom'&&!$('#amComp').value.trim()){toast('先填压缩值','err');return;}
     const b={name:nm,baseUrl:$('#amBase').value.trim(),autocompactTokens:$('#amCompMode').value==='default'?0:Number($('#amComp').value),vision:!$('#amVision').checked};
@@ -3334,7 +3334,7 @@ function openProviderModal(name,opts){
       renderProviders();
       if(lg.loggedIn&&runtimeAllows('POST','/api/models/refresh')){await refreshModelList('codex',$('#cxModelsNote'));}
     }catch(e){toast(e.message,'err');}finally{cb.disabled=false;cb.innerHTML=old;}};}
-  if(edit)$('#amDel').onclick=async()=>{if(!await askConfirm('移除模型 '+name+'？'))return;try{S=await api('/api/providers?name='+encodeURIComponent(name),'DELETE');toast('已移除','ok');closeModal();renderProviders();}catch(e){toast(e.message,'err');}};
+  if(edit)$('#amDel').onclick=async()=>{if(!await askConfirm('移除模型 '+name+'？'))return;try{S=await api('/api/providers?name='+encodeURIComponent(name),'DELETE');toast('已移除'+runtimeChangeNote(S.providerChange),'ok');closeModal();renderProviders();}catch(e){toast(e.message,'err');}};
   $('#amSave').onclick=async()=>{const nm=edit?name:$('#amName').value.trim();if(!nm){toast('名称必填','err');return;}
     // codex 与 Claude 订阅登录都用「下拉 + 自定义…回退文本框」;第三方仍是纯文本框。
     // ⚠ 未登录的 Claude provider 根本没画型号控件 ⇒ 取不到值时**保持原样**,别把已有型号清掉。
@@ -3424,7 +3424,7 @@ const RUNTIME_UI_TEXT={
   "resumeLabel": "恢复",
   "steer": "Codex 和 Claude Code 默认开启忙时跟进：任务进行中的补充消息在工具步骤之间交给模型（长命令要等它跑完）。确认模型读到后才显示「已加入」；关闭或不支持时排队。控制台插话也一样。",
   "preview": "当前版本未接入预览服务。",
-  "providers": "可以添加模型，改端点、密钥、上下文与压缩，测试、隐藏或拖动排序。型号和思考深度在各群的项目设置里选（第三方端点的型号在这里填）。改后端或端点要等用它的群空闲，这些群会开始新对话。默认模型和群正在用的模型不能隐藏；暂不能移除模型。",
+  "providers": "可以添加模型，改端点、密钥、上下文与压缩，测试、隐藏或拖动排序。型号和思考深度在各群的项目设置里选（第三方端点的型号在这里填）。改后端或端点要等用它的群空闲，这些群会开始新对话。内置模型不能移除；默认模型和群正在用的模型不能隐藏或移除。",
   "providersView": "这里可以查看模型配置和登录状态；各群的模型在项目设置里切换。暂不能添加或修改模型。",
   "unavailable": "当前版本暂不支持此操作。"
 };
@@ -6531,7 +6531,7 @@ const I18N_EN=[
   ["Codex 和 Claude Code 默认开启忙时跟进：任务进行中的补充消息在工具步骤之间交给模型（长命令要等它跑完）。确认模型读到后才显示「已加入」；关闭或不支持时排队。控制台插话也一样。","Busy follow-up is on by default for Codex and Claude Code: messages sent during a task reach the model between tool steps (a long command finishes first). \"Added to the task\" shows only once the model has read it; when follow-up is off or unsupported, messages queue. Console interjections work the same way."],
   ["当前版本未接入预览服务。", "Preview services are unavailable in this version."],
   ["这里可以查看模型配置和登录状态；各群的模型在项目设置里切换。暂不能添加或修改模型。","Model configuration and sign-in status are shown here; switch each group's model in its project settings. Adding or changing models isn't available yet."],
-  ["可以添加模型，改端点、密钥、上下文与压缩，测试、隐藏或拖动排序。型号和思考深度在各群的项目设置里选（第三方端点的型号在这里填）。改后端或端点要等用它的群空闲，这些群会开始新对话。默认模型和群正在用的模型不能隐藏；暂不能移除模型。","Add models; change their endpoint, key, context and compaction; test, hide or drag to reorder them. Model and thinking depth are chosen in each group's project settings (a third-party endpoint's model is set here). Changing a backend or endpoint waits until the groups using it are idle, and those groups start a new conversation. The default model and models a group is using can't be hidden. Removing models isn't available yet."],
+  ["可以添加模型，改端点、密钥、上下文与压缩，测试、隐藏或拖动排序。型号和思考深度在各群的项目设置里选（第三方端点的型号在这里填）。改后端或端点要等用它的群空闲，这些群会开始新对话。内置模型不能移除；默认模型和群正在用的模型不能隐藏或移除。","Add models; change their endpoint, key, context and compaction; test, hide or drag to reorder them. Model and thinking depth are chosen in each group's project settings (a third-party endpoint's model is set here). Changing a backend or endpoint waits until the groups using it are idle, and those groups start a new conversation. Built-in models can't be removed; the default model and models a group is using can't be hidden or removed."],
   ["默认开启 · 下轮生效", "On by default · Applies next turn"],
   ["当前只能添加或修改 Codex 或 Claude Code 模型", "Only Codex or Claude Code models can be added or changed right now."],
   ["模型上限", "Model limit"],
@@ -8282,7 +8282,7 @@ const I18N_EN_RX=[
   [/^授权给了另一个机器人（(.+)）：成员姓名照常显示，但助手发的图片、文件和下面列出的群都属于那个机器人；用这里的凭据重新授权$/,"Authorized for a different bot ($1) — member names still work, but images and files the assistant sends and the groups listed below belong to that bot; authorize again with the credentials here"],
   [/^同一个机器人（(.+)）$/,"Same bot ($1)"],
   [/^「(.+)」正被 (\d+) 个群使用（(.+)），先在这些群的项目设置里把它们切到别的模型$/,(m,name,n,who)=>"“"+name+"” is used by "+n+" group(s) ("+who.split("、").join(", ")+"). Switch them to another model in their project settings first"],
-  [/^「(.+)」是内置默认模型，不能移除；不想在列表里看到它，就用「隐藏」$/,"“$1” is the built-in default model and can't be removed; use Hide if you don't want it in the list"],
+  [/^「(.+)」是内置模型，不能移除；不想在列表里看到它，就用「隐藏」$/,"“$1” is a built-in model and can't be removed; use Hide if you don't want it in the list"],
   [/^#(\d+) 不存在，或本来就是(已处理|未处理)状态$/,(m,id,st)=>"#"+id+" does not exist, or is already "+(st==="已处理"?"resolved":"open")],
   [/^模型「(.+)」缺 API Key$/,"The model \"$1\" has no API key"],
   [/^(\d+) 个（机器人被 @ 过的群）$/,"$1 (groups where the bot has been @-mentioned)"],
@@ -8374,6 +8374,8 @@ const I18N_EN_RX=[
   [/^「(.+)」是默认模型，先把默认模型换成别的再移除$/,"“$1” is the default model. Choose another default model before removing it."],
   [/^「(.+)」正被 (\d+) 个群使用，先把这些群切到其它模型再隐藏$/,"“$1” is used by $2 group(s). Switch them to another model before hiding it."],
   [/^「(.+)」正被 (\d+) 个群使用，先把这些群切到其它模型再移除$/,"“$1” is used by $2 group(s). Switch them to another model before removing it."],
+  [/^有 (\d+) 个群的下一个任务要切换到「(.+)」，先在这些群的项目设置里取消切换再隐藏$/,"$1 group(s) will switch to “$2” at their next task. Cancel the switch in their project settings before hiding it."],
+  [/^有 (\d+) 个群的下一个任务要切换到「(.+)」，先在这些群的项目设置里取消切换再移除$/,"$1 group(s) will switch to “$2” at their next task. Cancel the switch in their project settings before removing it."],
   [/^「(.+)」有任务进行中或记录未结账，等它结束后再改它用的模型、后端或端点$/,"“$1” has a task running or an unsettled record. Wait for it to finish before changing the model, backend or endpoint it uses."],
   [/^默认模型已改为 (\S+)$/,"Default model changed to $1"],
   [/^(\d+) 个群已开始新的一段对话$/,"$1 group(s) started a new conversation"],
@@ -8885,7 +8887,7 @@ function concCapField(value,durable,running){
   return `<div class="field"><label class="f">并发上限</label><input id="aConc" type="number" ${durable?'min="1" max="32"':'min="0"'} value="${esc(value)}"/>
           <div class="hint">${durable?(pending?`当前运行 ${esc(running)} 个，重启服务后改为 ${esc(value)} 个`:'同时运行的群任务数 · 1–32 · 重启服务后生效'):'同时运行的群任务数 · 0 = 不限'}</div></div>`;
 }
-const RUNTIME_DISABLED_SELECTORS='.gpv,[data-gcfg],[data-cronnew],[data-cronadd],[data-crontgl],[data-cronrm],[data-reposave],[data-repotest],#amDel,#pgSend,#pgNew,#fSave,#slSave,#wSave,[data-pvstop],[data-lvkill],[data-lvkillall]';
+const RUNTIME_DISABLED_SELECTORS='.gpv,[data-gcfg],[data-cronnew],[data-cronadd],[data-crontgl],[data-cronrm],[data-reposave],[data-repotest],#pgSend,#pgNew,#fSave,#slSave,#wSave,[data-pvstop],[data-lvkill],[data-lvkillall]';
 // 持久处理流程按服务端白名单放行:前端照同一份名单判断某个动作能不能做,而不是一刀切。
 function runtimeAllows(method,path){
   const caps=S&&S.runtimeCapabilities;if(!caps)return true;
@@ -8915,6 +8917,8 @@ function applyRuntimeCapabilities(){
   // 建群照服务端白名单放行(建好后绑定走 /api/groups)
   if(!runtimeAllows('POST','/api/feishu/chats/create'))document.querySelectorAll('#mNewChat,#mNewGo').forEach(el=>disableRuntimeControl(el,RUNTIME_UI_TEXT.unavailable));
   if(!runtimeAllows('POST','/api/groups/say'))document.querySelectorAll('[data-osay]').forEach(el=>disableRuntimeControl(el,RUNTIME_UI_TEXT.unavailable));
+  // 移除模型照服务端白名单放行(内置、默认、群在用的或要切过去的由服务端拒绝并说明)
+  if(!runtimeAllows('DELETE','/api/providers'))document.querySelectorAll('#amDel').forEach(el=>disableRuntimeControl(el,RUNTIME_UI_TEXT.unavailable));
   if(!runtimeAllows('POST','/api/providers/order'))document.querySelectorAll('#pgrid .drag').forEach(el=>{el.draggable=false;el.title=trText(RUNTIME_UI_TEXT.unavailable);});
 }
 document.addEventListener('click',event=>{

@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '69b98a6959c6e323ddb6fdcee834e0c9c7472e1b019a05b1a1a7ba7434838845'
+const EXPECTED_SHA256 = '69a686f7b449db6af854fe157b82d5b3f845715de3c38dd50a8b996c95c66344'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 62) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 63) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1171,6 +1171,8 @@ function conversationStep(input) {
 // The overview's model usage card: one cell per model with its rows, and the
 // one-line summary, from each model's usage facts as the host has them (the
 // raw results of the usage queries). The page draws the codes and numbers.
+// ABI 63: each model's `at` (when its facts were fetched) in, the card's `at`
+// out, the oldest of the models drawn, or null.
 const isCount = value => Number.isSafeInteger(value) && value >= 0
 function usageView(input) {
   const value = coreJson('usage_view', input, 'decide the usage card')
@@ -1178,7 +1180,8 @@ function usageView(input) {
     value.cells.every(cell => isObject(cell) && typeof cell.name === 'string' && isCount(cell.groups) && Array.isArray(cell.rows) &&
       cell.rows.every(row => isObject(row) && ['window', 'amount', 'note'].includes(row.type))) &&
     value.summary.every(item => isObject(item) && typeof item.name === 'string' && typeof item.kind === 'string') &&
-    isCount(value.attention) && typeof value.attentionLevel === 'string' && isCount(value.refreshMs) && value.refreshMs >= 10_000
+    isCount(value.attention) && typeof value.attentionLevel === 'string' && isCount(value.refreshMs) && value.refreshMs >= 10_000 &&
+    (value.at === null || isCount(value.at))
   if (!ok) throw new Error('SintBot binary core returned an invalid usage card')
   return value
 }

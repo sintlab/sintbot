@@ -428,10 +428,12 @@ function runTurn(opts = {}) {
       else if (action === 2) pendingUsage.set(params.turnId, params.tokenUsage)
       else if (action === 3) {
         const delta = String(params.delta || '')
-        const next = appDeltaNext(messageDeltas.get(params.itemId) || '', delta)
+        const before = messageDeltas.get(params.itemId) || ''
+        const next = appDeltaNext(before, delta)
         if (next !== null) {
           messageDeltas.set(params.itemId, next)
-          emit({ type: 'assistant', text: delta,
+          // Every piece after the first goes on with the same message.
+          emit({ type: 'assistant', text: delta, ...(before ? { continues: true } : {}),
             ...(contextTokens > 0 ? { contextTokens, contextWindowTokens, contextSampled: false } : {}) })
         }
       } else if (action === 4) {
@@ -451,7 +453,7 @@ function runTurn(opts = {}) {
           const streamed = messageDeltas.get(item.id) || ''
           if (streamed) {
             const tail = appStreamTail(ev.text, streamed)
-            if (tail !== null) ev = { ...ev, text: tail }
+            if (tail !== null) ev = { ...ev, text: tail, continues: true }
             else {
             // An authoritative completion can differ from streamed fragments; avoid duplicating the answer.
               log(`codex message delta mismatch (${capturedSessionId}, ${item.id})`)

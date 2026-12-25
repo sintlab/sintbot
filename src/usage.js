@@ -243,15 +243,17 @@ async function getUsage(providers = {}, { bin, lang = 'zh' } = {}) {
   const out = {}
   await Promise.all(Object.entries(providers).map(async ([name, p]) => {
     if (!queryable(p)) return
-    const ck = cacheKey(name, lang), gen = loginGen(p)
-    const c = CACHE.get(ck)?.gen === gen ? CACHE.get(ck) : null
+    const ck = cacheKey(name, lang), gen = loginGen(p), print = factPrint(p)
+    // Only for the endpoint, key and sign-in it was read with: a card removed
+    // and added again under the same name, or given another key, asks again.
+    const c = CACHE.get(ck)?.print === print ? CACHE.get(ck) : null
     if (c && Date.now() - c.ts < TTL) { out[name] = c.val; return }
     const detail = await providerUsageDetail(p, { ...(bin ? { bin } : {}), ...(lang === 'en' ? { lang } : {}) })
     const v = detail.val
     // Signed in again while this was asking: the answer is shown but not kept.
     if (gen !== loginGen(p)) { if (v) out[name] = v; return }
     rememberFacts(name, p, detail, Date.now(), gen)
-    if (v) { CACHE.set(ck, { val: v, ts: Date.now(), gen }); out[name] = v }
+    if (v) { CACHE.set(ck, { val: v, ts: Date.now(), gen, print }); out[name] = v }
     else if (c) out[name] = c.val // stale fallback
   }))
   return out
@@ -264,8 +266,8 @@ async function getUsage(providers = {}, { bin, lang = 'zh' } = {}) {
 async function refreshUsage(name, provider, { probe = null, now = Date.now, bin, lang = 'zh' } = {}) {
   const ck = cacheKey(name, lang)
   if (!queryable(provider)) { CACHE.delete(name); CACHE.delete(`${name}|en`); return null }
-  const gen = loginGen(provider)
-  const prev = CACHE.get(ck)?.gen === gen ? CACHE.get(ck) : null
+  const gen = loginGen(provider), print = factPrint(provider)
+  const prev = CACHE.get(ck)?.print === print ? CACHE.get(ck) : null
   CACHE.delete(ck)
   if (isClaudeLogin(provider)) { try { require('./agent/claudeusage').clearCache() } catch { /* best-effort */ } }
   const ask = probe || (async (p, io) => {
@@ -275,7 +277,7 @@ async function refreshUsage(name, provider, { probe = null, now = Date.now, bin,
   })
   const v = await ask(provider, { ...(bin ? { bin } : {}), ...(lang === 'en' ? { lang } : {}) }).catch(() => null)
   if (gen !== loginGen(provider)) return v
-  if (v) CACHE.set(ck, { val: v, ts: now(), gen })
+  if (v) CACHE.set(ck, { val: v, ts: now(), gen, print })
   else if (prev) CACHE.set(ck, prev)
   return v
 }
@@ -301,9 +303,10 @@ function createUsageProbe({ codexUsage = async () => null, probe = providerUsage
     if (!isCodex && !hasUsageApi(provider)) return { supported: false, value: null }
     // 缓存键带上 baseUrl:控制台热改端点(deepseek → minimax)后名字没变,只按名字缓存会让
     // 接下来 60 秒把上一家的余额当成这一家的报出去 —— 换了端点就是换了账,不许串味。
+    // Key 也算:同名卡删了再加、或换了 Key,也是换了账。
     // A signed-in Claude card: the sign-in generation too (a new account, new numbers).
     const gen = isCodex ? 0 : loginGen(provider)
-    const key = name + '|' + ((provider && provider.baseUrl) || '') + (en ? '|en' : '') + '|' + gen
+    const key = name + '|' + ((provider && provider.baseUrl) || '') + '|' + keyHash((provider && provider.apiKey) || '') + (en ? '|en' : '') + '|' + gen
     const c = cache.get(key)
     if (c && now() - c.ts < (c.v ? ttl : failTtl)) return { supported: true, value: c.v }
     let v = null

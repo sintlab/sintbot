@@ -263,21 +263,29 @@ function normaliseModelList(body) {
   }
   return ids
 }
-// The display names a list gives (`display_name`, or `name` next to an `id`): { id: name } where they differ.
+// The display names a list gives (`display_name`, or `name` next to an `id`): { id: name } where they differ, up to
+// 512 bytes each, so a long "alias → model" still reaches the core (ABI 66); what a list shows is shortNames of them.
 function modelNamesOf(body) {
   const arr = Array.isArray(body) ? body : body && typeof body === 'object' ? (Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : []) : []
   const out = {}
   for (const x of arr) {
     if (!x || typeof x !== 'object' || typeof x.id !== 'string') continue
     const n = typeof x.display_name === 'string' ? x.display_name : typeof x.name === 'string' ? x.name : ''
-    if (n.trim() && n.trim() !== x.id.trim() && n.length <= 60) out[x.id.trim()] = n.trim()
+    if (n.trim() && n.trim() !== x.id.trim() && Buffer.byteLength(n.trim(), 'utf8') <= 512) out[x.id.trim()] = n.trim()
   }
   return out
 }
-// One GET of every list URL with the key (Authorization: Bearer first, x-api-key second), 8 s each.
+// The names short enough to show in a list (60 characters at most); a longer one shows as its id.
+function shortNames(names) {
+  const out = {}
+  for (const [id, n] of Object.entries(names || {})) if (typeof n === 'string' && n.length <= 60) out[id] = n
+  return out
+}
+// One GET of every list URL with the key (Authorization: Bearer first, x-api-key second), 8 s each. redirect: 'manual'
+// (a custom endpoint) takes a redirect as no list, so the key is never sent on to another address.
 // → { ok: true, ids, names, url } | { ok: false, reason: 'auth' | 'none' | 'network' }. The key and the response
 // body are never logged or returned.
-async function probeModels({ baseUrl, apiKey, fetchImpl = globalThis.fetch, timeoutMs = 8000 } = {}) {
+async function probeModels({ baseUrl, apiKey, fetchImpl = globalThis.fetch, timeoutMs = 8000, redirect = '' } = {}) {
   const key = String(apiKey || '')
   if (!key) return { ok: false, reason: 'auth' }
   let reason = 'none'
@@ -286,7 +294,7 @@ async function probeModels({ baseUrl, apiKey, fetchImpl = globalThis.fetch, time
       const ac = new AbortController()
       const timer = setTimeout(() => ac.abort(), timeoutMs)
       try {
-        const r = await fetchImpl(url, { headers: { Accept: 'application/json', ...headers }, signal: ac.signal })
+        const r = await fetchImpl(url, { headers: { Accept: 'application/json', ...headers }, signal: ac.signal, ...(redirect ? { redirect } : {}) })
         const text = await r.text()
         if (r.status === 401 || r.status === 403) { reason = 'auth'; continue }
         if (r.status !== 200) break // another header will not change a missing route
@@ -346,6 +354,7 @@ function newestGenerations(family, ids, n) {
   return out
 }
 function mergeLive(entry, ids, names = {}) {
+  names = shortNames(names)
   const plain = (id) => id.replace(/\[\w+\]$/, '')
   const lead = choicesOf(entry)
   if (entry && entry.live && entry.live.families) return mergeFamilies(entry, ids, names, lead)
@@ -422,4 +431,4 @@ function wizardInfo() {
   return out
 }
 
-module.exports = { PROVIDERS, forBase, forCard, byId, keptAs, primary, modelsOf, displayBase, quotaFor, listUrls, normaliseModelList, modelNamesOf, probeModels, mergeLive, familyOf, choicesOf, versionOf, clientView, wizardInfo, hostOf }
+module.exports = { PROVIDERS, forBase, forCard, byId, keptAs, primary, modelsOf, displayBase, quotaFor, listUrls, normaliseModelList, modelNamesOf, shortNames, probeModels, mergeLive, familyOf, choicesOf, versionOf, clientView, wizardInfo, hostOf }

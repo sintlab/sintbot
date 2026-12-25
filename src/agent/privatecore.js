@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '69a686f7b449db6af854fe157b82d5b3f845715de3c38dd50a8b996c95c66344'
+const EXPECTED_SHA256 = '1e459ed1005cf20bb45b2b2446db3ddfcd22f94f16334f4b586af265467a1a35'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 63) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 66) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -896,8 +896,9 @@ function qrMatrix(text, ec = 'M') {
   return value
 }
 
-function usageParse(provider, source, status, body, now = Date.now()) {
-  const value = coreJson('usage_parse', { provider, source, status, body, now }, `parse ${provider} ${source} usage`)
+// extra: route facts beside the answer (ABI 65 `claude/endpoint`: { answered }).
+function usageParse(provider, source, status, body, now = Date.now(), extra = {}) {
+  const value = coreJson('usage_parse', { ...extra, provider, source, status, body, now }, `parse ${provider} ${source} usage`)
   if (!isObject(value) || typeof value.ok !== 'boolean' ||
       (value.ok && !Array.isArray(value.windows)) || (!value.ok && typeof value.error !== 'string')) {
     throw new Error('SintBot binary core returned an invalid usage result')
@@ -1225,19 +1226,25 @@ function proxyView(input) {
   return value
 }
 
-// What a model card reaches and how a turn on it goes out. Two steps:
+// What a model card reaches and how a turn on it goes out. Three steps:
 // `card` says what the card is (the signed-in account, the maker's own
 // endpoint, a third-party endpoint of its own, or one named in Claude Code's
 // settings) and what a turn on it carries: variables for its process and
 // settings for its settings file. `direct` gives the service's proxy
 // exceptions from the ones it has apart from these hosts and how each host's
-// direct connection has gone. The host reads, tries and counts; no more.
+// direct connection has gone. `models` (ABI 64) gives which of the models a
+// custom endpoint lists a conversation can be set to. The host reads, tries
+// and counts; no more.
 const ENDPOINT_KINDS = ['subscription', 'official', 'endpoint', 'own-settings']
 function endpointStep(input) {
   const value = coreJson('endpoint_step', input, 'decide how a model endpoint is reached')
   const strings = map => isObject(map) && Object.values(map).every(item => typeof item === 'string')
-  const ok = isObject(input) && input.type === 'direct'
+  const type = isObject(input) ? input.type : ''
+  const ok = type === 'direct'
     ? isObject(value) && typeof value.noProxy === 'string' && Array.isArray(value.added) && value.added.every(host => typeof host === 'string' && host)
+    : type === 'models'
+      ? isObject(value) && Array.isArray(value.models) && value.models.every(id => typeof id === 'string' && id) &&
+        (value.aliasOf === undefined || (isObject(value.aliasOf) && Object.values(value.aliasOf).every(id => typeof id === 'string' && id)))
     : isObject(value) && ENDPOINT_KINDS.includes(value.kind) && typeof value.thirdParty === 'boolean' && typeof value.host === 'string' &&
       strings(value.env) && (value.settings === null || isObject(value.settings))
   if (!ok) throw new Error('SintBot binary core returned an invalid endpoint decision')

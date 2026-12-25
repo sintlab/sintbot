@@ -19,7 +19,11 @@
 // subscriptions: the documented main models of the registry entry, replaced by the provider's own live list once the
 // card has a key and the probe answers (10-minute cache like the others; a missing or failed probe never blocks a
 // card click, and the typed /model waits at most FRESH_WAIT_MS). recommended = the registry's main model and depth.
-// A custom endpoint nobody lists keeps models:null (its model stays on the model card).
+// A custom endpoint (no registry entry) with a key gets its own live list the same way (same cache), cut by the core to
+// the models a conversation can be set to (endpoint_step `models`, ABI 64: no image, video, speech or embedding models;
+// ABI 66: no alias the endpoint names after a model it also lists);
+// recommended.model stays '' so a group that has not picked one runs on the card's model. A custom endpoint that lists
+// nothing (no key, no answer, nothing left) keeps models:null: its model stays on the model card.
 
 const fs = require('node:fs')
 const path = require('node:path')
@@ -27,6 +31,8 @@ const crypto = require('node:crypto')
 const providers = require('./providers')
 const { recommendEffort } = require('./core/modelcmd') // 推荐深度的口径只此一份(engine 的 /model 与模型卡同用)
 const { setModelNames } = require('./core/modelname')
+const { endpointStep } = require('./agent/privatecore')
+const { cardEndpoint } = require('./endpointroute') // the endpoint a card's turns go to (its env first)
 
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] // Claude Code 的五档(code.claude.com model-config)
 // Codex 服务端真正接受的档(与控制台 RE_LEGAL 同一份口径):model/list 会过报(把 ultra 列进去),先过一道
@@ -37,6 +43,9 @@ const TTL = 600_000
 // How long the chat /model entry waits for a stale list to refresh; past it the
 // old list is used and the refresh finishes in the background.
 const FRESH_WAIT_MS = 8000
+// A custom endpoint has no documented list to answer with while its first probe runs: that first ask waits this
+// long for it (under the 3 s a card click must answer in), so the console does not keep "no list" for the session.
+const CUSTOM_FIRST_WAIT_MS = 2000
 
 // A card whose model each group picks from a list: a registry provider (by its endpoint, never its name).
 const isKeyRoute = (p = {}) => !!providers.forCard(p)
@@ -124,26 +133,47 @@ function createModelCatalog({ codexstatus, claudemodels, claudeBin = 'claude', c
   }
   const sourceOf = (kind) => (live[kind] && live[kind].saved && !live[kind].at ? 'saved' : 'live')
 
-  // Key-route live lists, per card endpoint and key (hashed): { at, ids | null, names }. A failed probe keeps the previous
+  // Live lists of key-route and custom endpoint cards, per card endpoint and key (hashed): { at, ids | null, names }. A failed probe keeps the previous
   // ids and is not retried before the TTL; nothing about the key or the answer is logged.
-  const krLive = new Map(), krInflight = new Map()
-  async function keyRouteIds(name, p, waitMs) {
+  // krDeadline: when the first plain ask of a probe stops waiting. Every plain ask behind it waits until then at
+  // most, so a hanging endpoint costs one wait however many asks come (a card confirm asks two or three times, the
+  // console warms one in the background), and an ask that comes a little later still gets the list in time.
+  const krLive = new Map(), krInflight = new Map(), krDeadline = new Map()
+  async function keyRouteIds(name, p, waitMs, firstWaitMs = 0, custom = false) {
     const key = typeof p.apiKey === 'string' && !p.apiKey.startsWith('env:') ? p.apiKey : ''
-    if (!fetchImpl || !key || !p.baseUrl) return null
-    const k = `${name}|${p.baseUrl}|${keyHash(key)}`
+    // A custom card's list comes from where its turns go, and a redirect is no list; a preset's from its own address.
+    const base = custom ? cardEndpoint(p) : p.baseUrl
+    if (!fetchImpl || !key || !base) return null
+    const k = `${name}|${base}|${keyHash(key)}`
     const c = krLive.get(k)
     if ((!c || now() - c.at >= TTL) && !krInflight.has(k)) {
-      krInflight.set(k, providers.probeModels({ baseUrl: p.baseUrl, apiKey: key, fetchImpl }).catch(() => ({ ok: false }))
-        .then((r) => { krLive.set(k, { at: now(), ids: r.ok ? r.ids : (c && c.ids) || null, names: r.ok ? r.names || {} : (c && c.names) || {} }); if (!r.ok) log(`${name} 可选型号探测失败 —— 用${c && c.ids ? '上次的清单' : '文档里的清单'}`) })
-        .finally(() => krInflight.delete(k)))
+      krInflight.set(k, providers.probeModels({ baseUrl: base, apiKey: key, fetchImpl, ...(custom ? { redirect: 'manual' } : {}) }).catch(() => ({ ok: false }))
+        .then((r) => { krLive.set(k, { at: now(), ids: r.ok ? r.ids : (c && c.ids) || null, names: r.ok ? r.names || {} : (c && c.names) || {} }); if (!r.ok) log(`${name} 可选型号探测失败 —— ${c && c.ids ? '用上次的清单' : custom ? '这个端点暂时没有清单' : '用文档里的清单'}`) })
+        .finally(() => { krInflight.delete(k); krDeadline.delete(k) }))
     }
     if (krInflight.has(k) && (waitMs > 0 || !c)) {
-      let timer
-      await Promise.race([krInflight.get(k), new Promise((r) => { timer = setTimeout(r, waitMs > 0 ? waitMs : 0) })])
+      let wait = waitMs
+      if (wait <= 0 && !c && firstWaitMs > 0) {
+        if (!krDeadline.has(k)) krDeadline.set(k, Date.now() + firstWaitMs)
+        wait = krDeadline.get(k) - Date.now()
+      }
+      let timer // a wait of 0 still yields once, as a probe answered in the same turn is taken
+      await Promise.race([krInflight.get(k), new Promise((r) => { timer = setTimeout(r, Math.max(0, wait)) })])
       clearTimeout(timer)
     }
     const cur = krLive.get(k)
     return cur && cur.ids && cur.ids.length ? cur : null
+  }
+
+  // The core's cut of a custom endpoint's list; a core that cannot answer means no list (logged once).
+  let coreRefusedLogged = false
+  // { models, aliasOf }: aliasOf maps each alias the core left out to the listed model it stands for (ABI 66), so a
+  // group that types the alias in /model gets that model (modelcmd.resolveModel reads cat.aliasOf).
+  function chatModels(ids, names) {
+    try { const r = endpointStep({ type: 'models', ids, names: names || null }); return { models: r.models, aliasOf: r.aliasOf || {} } } catch (e) {
+      if (!coreRefusedLogged) { coreRefusedLogged = true; log('自定义端点的型号清单没过核心 —— 按没有清单处理: ' + (e && e.message)) }
+      return { models: [], aliasOf: {} }
+    }
   }
 
   // opts.fresh: wait for a stale list to refresh first (opts.waitMs, default 8 s); see get.
@@ -184,6 +214,15 @@ function createModelCatalog({ codexstatus, claudemodels, claudeBin = 'claude', c
       let ids = []
       try { ids = claudemodels.mergeModels(claudemodels.readExtraModels()).map((m) => m.id).filter(Boolean) } catch { ids = claudemodels.BUILTIN.map((m) => m.id).filter(Boolean) }
       return { ok: true, models: ids.map((id) => ({ id })), aliases: CLAUDE_ALIASES.slice(), efforts: CLAUDE_EFFORTS.slice(), recommended: { model: ids[0] || '', effort: CLAUDE_EFFORT }, source: 'builtin' }
+    }
+    const got = await keyRouteIds(name, p, waitMs, CUSTOM_FIRST_WAIT_MS, true)
+    const cut = got ? chatModels(got.ids, got.names) : { models: [], aliasOf: {} }
+    const ids = cut.models
+    if (ids.length) {
+      const shown = providers.shortNames(got.names)
+      const named = (id) => (typeof shown[id] === 'string' && shown[id] && shown[id] !== id ? { name: shown[id] } : {})
+      return { ok: true, models: ids.map((id) => ({ id, ...named(id) })), aliases: [], aliasOf: { ...cut.aliasOf }, efforts: CLAUDE_EFFORTS.slice(),
+        recommended: { model: '', effort: CLAUDE_EFFORT }, source: 'live' }
     }
     return { ok: true, models: null, aliases: [], efforts: CLAUDE_EFFORTS.slice(), recommended: { model: '', effort: CLAUDE_EFFORT } }
   }

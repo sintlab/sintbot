@@ -139,5 +139,5 @@ test('GLM: credentials on the quota endpoint still asks balance; 凭据失效 on
 test('createUsageProbe keeps its { supported, value } contract on top of providerUsage', async () => {
   const probe = createUsageProbe({ probe: async () => ({ label: '额度', value: '5h:1%' }), now: () => NOW })
   assert.deepEqual(await probe('glm', { baseUrl: 'https://open.bigmodel.cn', apiKey: 'k' }), { supported: true, value: '额度 5h:1%' })
-  assert.deepEqual(await probe('volc', { baseUrl: 'https://ark.cn-beijing.volces.com', apiKey: 'k' }), { supported: false, value: null })
+  assert.deepEqual(await probe('kimi', { baseUrl: 'https://api.moonshot.cn/anthropic', apiKey: 'k' }), { supported: false, value: null })
 })

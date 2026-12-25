@@ -5,7 +5,7 @@
 // two stay in sync.
 
 const http = require('node:http')
-const { followupEnabled, groupsView, usageView, machineView, proxyView, connectPlan, claudePluginPlan, modelDefaults, brainChange } = require('../agent/privatecore')
+const { followupEnabled, groupsView, usageView, machineView, proxyView, connectPlan, claudePluginPlan, modelDefaults, brainChange, endpointStep } = require('../agent/privatecore')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 // What the console is told when a file for a message is refused, and when the files a message names cannot go.
@@ -36,7 +36,7 @@ const { assertCardCredentials } = require('../agent/claudecode')
 const claudestatus = require('../agent/claudestatus') // Claude 订阅登录态(卡片「检测登录」· doctor 同源)
 const claudemodels = require('../agent/claudemodels') // Claude 模型候选(仅登录后给)
 const claudeusage = require('../agent/claudeusage') // Claude 订阅额度(oauth/usage,cc-hud 同源;v0.11.3)
-const { cardRoute } = require('../endpointroute') // what a model card reaches (the core's answer)
+const { cardRoute, cardEndpoint } = require('../endpointroute') // what a model card reaches (the core's answer); where its turns go
 const { collectEnvConflicts } = require('../agent/envconflicts') // 模型卡「环境冲突」(B5):守护进程 env / settings.json / config.toml,只回键名
 // 探不出来给空数组 —— 这行告警绝不能拖垮登录检测本身。
 const envWarningsFor = (runner, provider) => { try { return collectEnvConflicts({ runner, provider }) } catch { return [] } }
@@ -628,7 +628,9 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
     const switching = target !== home
     const tBrain = brainMod.groupBrain(g, target, tProv, { defaultProvider: defName })
     let model = change.model, effort = change.effort, speed = change.speed
-    if (model !== undefined && model !== '' && tProv.baseUrl && !isKeyRoute(tProv)) return { status: 400, body: { error: '这个模型的型号属于连接设置，在「模型 · 库」里改' } }
+    // A custom endpoint's model is picked per group only once its endpoint lists models (modelcatalog.js);
+    // until then it stays connection configuration on the card.
+    if (model !== undefined && model !== '' && tProv.baseUrl && !isKeyRoute(tProv) && !(cat && Array.isArray(cat.models))) return { status: 400, body: { error: '这个模型的型号属于连接设置，在「模型 · 库」里改' } }
     if (model !== undefined && model !== '' && !brainMod.isModel(model)) return { status: 400, body: { error: '型号格式不对' } }
     if (effort !== undefined && effort !== '' && !brainMod.isEffort(effort)) return { status: 400, body: { error: '思考深度格式不对' } }
     // Speed: 'fast' = turn Fast on, '' = back to standard, omitted = keep. The
@@ -940,6 +942,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       keyRef: isEnvRef(p.apiKey) ? p.apiKey.slice(4) : '',
       toolQuality: p.toolQuality || '',
       effort: (p.env && p.env.CLAUDE_CODE_EFFORT_LEVEL) || '',
+      smallModel: (p.env && p.env.ANTHROPIC_DEFAULT_HAIKU_MODEL) || '', // background tasks and sub-agents (third-party card dialog)
       reasoningEffort: p.reasoningEffort || '', // codex-only: -c model_reasoning_effort
       autocompactTokens: p.autocompactTokens ?? 0,
       reportedContextTokens: reportedWindows.get(name) || null,
@@ -1745,8 +1748,15 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const apiKey = String((req.method === 'POST' && b.apiKey) || (saved && saved.baseUrl === baseUrl ? saved.apiKey : '') || '').trim()
         if (!/^https?:\/\/[^\s/]+/i.test(baseUrl)) return sendJSON(res, 400, { error: '端点地址不对' })
         const hit = providerRegistry.forBase(baseUrl)
-        const r = apiKey ? await providerRegistry.probeModels({ baseUrl, apiKey, fetchImpl: fetchImpl || globalThis.fetch }) : { ok: false, reason: 'auth' }
-        const list = r.ok ? providerRegistry.mergeLive(hit && hit.entry, r.ids, r.names) : (hit ? providerRegistry.choicesOf(hit.entry) : [])
+        // A custom endpoint is asked where the saved card's turns go (its env first) and a redirect is no list.
+        const listBase = !hit && saved && saved.baseUrl === baseUrl ? cardEndpoint(saved) : baseUrl
+        const r = apiKey ? await providerRegistry.probeModels({ baseUrl: listBase, apiKey, fetchImpl: fetchImpl || globalThis.fetch, ...(hit ? {} : { redirect: 'manual' }) }) : { ok: false, reason: 'auth' }
+        // A custom endpoint's own list keeps only the models a conversation can be set to (core endpoint_step `models`).
+        let ids = r.ok ? r.ids : []
+        if (r.ok && !hit) {
+          try { ids = endpointStep({ type: 'models', ids: r.ids, names: r.names || null }).models } catch (e) { ids = []; log('自定义端点的型号清单没过核心: ' + (e && e.message)) }
+        }
+        const list = r.ok ? providerRegistry.mergeLive(hit && hit.entry, ids, r.names) : (hit ? providerRegistry.choicesOf(hit.entry) : [])
         return sendJSON(res, 200, { ok: r.ok, source: r.ok ? 'live' : 'builtin', reason: r.ok ? '' : r.reason, count: list.length,
           models: list.map((m) => ({ id: m.id, ...(m.label && m.label !== m.id ? { name: m.label } : {}), ...(m.family ? { family: m.family } : {}) })) })
       }
@@ -1867,7 +1877,12 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         else if (modelClear) delete pr.model
         if (apiKey) pr.apiKey = apiKey
         if (toolQuality !== undefined) { if (toolQuality) pr.toolQuality = toolQuality; else delete pr.toolQuality }
-        if (env && typeof env === 'object') pr.env = { ...(pr.env || {}), ...env }
+        // A null value takes that variable off the card (the third-party dialog's cleared small model).
+        if (env && typeof env === 'object') {
+          pr.env = { ...(pr.env || {}), ...env }
+          for (const [k, v] of Object.entries(env)) if (v === null) delete pr.env[k]
+          if (!Object.keys(pr.env).length) delete pr.env
+        }
         if (effort !== undefined) { pr.env = pr.env || {}; if (effort) pr.env.CLAUDE_CODE_EFFORT_LEVEL = effort; else delete pr.env.CLAUDE_CODE_EFFORT_LEVEL; if (!Object.keys(pr.env).length) delete pr.env }
         // codex-only reasoning-effort (`-c model_reasoning_effort`) — 档位集合随模型演进
         // (model/list 实测 gpt-5.6 系已到 xhigh/max/ultra),故按形状校验而非枚举白名单;
@@ -3279,9 +3294,13 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           const why = require('../setupmodels').explainTestFailure(r.error || r.reply || '', { baseUrl: providerRegistry.displayBase(baseUrl), lang: en ? 'en' : 'zh' })
           return sendJSON(res, 200, { ok: false, ms: r.ms, kind: why.kind, reason: why.text })
         }
-        const list = await providerRegistry.probeModels({ baseUrl, apiKey, fetchImpl: doFetch })
+        const list = await providerRegistry.probeModels({ baseUrl: hit ? baseUrl : cardEndpoint(provider), apiKey, fetchImpl: doFetch, ...(hit ? {} : { redirect: 'manual' }) })
+        // A custom endpoint counts what its model lists will show (core endpoint_step `models`); a core that cannot
+        // answer leaves the count as the endpoint gave it.
+        let ids = list.ok ? list.ids : []
+        if (list.ok && !hit) { try { ids = endpointStep({ type: 'models', ids, names: list.names || null }).models } catch { /* the count only */ } }
         return sendJSON(res, 200, { ok: true, ms: r.ms, source: list.ok ? 'live' : 'builtin',
-          count: list.ok ? providerRegistry.mergeLive(hit && hit.entry, list.ids, list.names).length : (hit ? providerRegistry.choicesOf(hit.entry).length : 0) })
+          count: list.ok ? providerRegistry.mergeLive(hit && hit.entry, ids, list.names).length : (hit ? providerRegistry.choicesOf(hit.entry).length : 0) })
       }
       // Claude 卡片「检测登录」:`claude auth status --json`(官方非交互子命令,0.2s,不吃订阅额度)。
       // 与 codex 的「验证登录」对称。**force 才绕过缓存**:点按钮就是要看此刻的状态(刚

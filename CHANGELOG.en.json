@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.6.3",
+    "date": "2026-12-25",
+    "name": "Custom model cards pick a model and show usage",
+    "items": [
+      {
+        "t": "Custom model cards pick their model",
+        "d": "Once a Custom model card has its endpoint and key, its model and small model are picked from a list of the models the endpoint lists (image, video, speech and embedding models left out), with Custom… for one the list does not have. A group can also pick its own; a group that has not runs the card’s model. When the endpoint lists nothing, the group settings say which model the group picked and offer Back to the card’s model."
+      },
+      {
+        "t": "Custom model cards show usage",
+        "d": "When the endpoint gives its usage in the shape of Claude subscription usage (`/api/oauth/usage`), the card’s line in the library, the overview’s Model usage card and /hud in the group show the 5-hour and 7-day windows with their reset times. An endpoint without it shows no usage as before and is not asked again for six hours."
+      },
+      {
+        "t": "Model lists leave out aliases",
+        "d": "A model the endpoint lists under a name of the form “alias → model” is left out of the lists and out of the count Verify gives; typing the alias in /model in a group stores the model it stands for."
+      }
+    ]
+  },
+  {
     "version": "1.6.2",
     "date": "2026-12-25",
     "name": "Remove models from the library",

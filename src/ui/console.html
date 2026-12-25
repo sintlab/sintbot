@@ -3161,12 +3161,25 @@ function openKeyRouteModal(name,opts){
     if(!edit)b.model=pr.model;
     const e=envOut();if(Object.keys(e).length)b.env=e;
     if(edit)b.hidden=$('#amHide').checked;
-    try{const res=await api('/api/providers/add','POST',b);S=res;
+    try{const res=await api('/api/providers/add','POST',b);S=res;delete MODEL_OPTS[nm];
       let msg=edit?'已保存':'已添加 '+nm;if(S.runtimeCapabilities)msg+=runtimeChangeNote(res.providerChange||{});
       toast(msg,'ok');closeModal();renderAll();loadUsage();
     }catch(err){toast(err.message,'err');}};
   setTimeout(()=>{const kf=$('#amKey');if(kf)kf.focus();},0);
 }
+
+// A model list control with a 「自定义…」 text fallback (third-party card dialog): the options, the current value kept
+// even when the list lacks it, and reading / setting the pair.
+function pickOptions(list,cur,none){const opts=(list||[]).map(m=>`<option value="${esc(m.id)}" ${m.id===cur?'selected':''}>${esc(m.name||m.id)}</option>`);
+  if(cur&&!(list||[]).some(m=>m.id===cur))opts.unshift(`<option value="${esc(cur)}" selected>${esc(cur)}</option>`);
+  opts.unshift(`<option value="" ${cur?'':'selected'}>${esc(none)}</option>`);opts.push('<option value="__custom__">自定义…</option>');return opts.join('');}
+function pickOf(sel,inp){const s=$('#'+sel),i=$('#'+inp);if(!s)return i?i.value.trim():'';return s.value==='__custom__'?(i?i.value.trim():''):s.value;}
+// 「自定义…」 chosen and left empty: no change (null), never a silent clear.
+function pickChange(sel,inp){const s=$('#'+sel),i=$('#'+inp);return s&&s.value==='__custom__'&&!(i&&i.value.trim())?null:pickOf(sel,inp);}
+function syncPick(sel,inp,focus){const s=$('#'+sel),i=$('#'+inp);if(!s||!i)return;const c=s.value==='__custom__';i.style.display=c?'':'none';if(c){if(focus){i.value='';i.focus();}}else i.value=s.value;}
+function setPick(sel,inp,v){const s=$('#'+sel),i=$('#'+inp);if(i)i.value=v;if(!s)return;
+  if(v&&![...s.options].some(o=>o.value===v)){const o=document.createElement('option');o.value=v;o.textContent=v;s.insertBefore(o,s.options[1]||null);}
+  s.value=v;}
 
 // unified add / edit model panel (⚙ on a card = edit; 添加模型 = add)
 function openProviderModal(name,opts){
@@ -3199,14 +3212,21 @@ function openProviderModal(name,opts){
     ${codexNote}
     ${showModelSec?`<h4 class="sec">${perGroup?'名称与型号':'型号与推理'}</h4>`:''}
     ${edit?'':'<div class="field"><label class="f" for="amName">名称</label><input id="amName" placeholder="如 glm / my-model"/></div>'}
-    ${perGroup?`<div class="hint para">型号与思考深度在各群的项目设置里选${(isCodex||isClaudeLogin||isKeyRoute)?'':'<span id="amModelHint">；这个端点的型号在下面填，各群共用</span>'}。</div>`:''}
+    ${perGroup?`<div class="hint para">型号与思考深度在各群的项目设置里选${(isCodex||isClaudeLogin||isKeyRoute)?'':'<span id="amModelHint">；这个端点列得出型号时各群也能另选，没选的群用下面这个</span>'}。</div>`:''}
     ${isKeyRoute?'':isCodex&&perGroup?'':isCodex?`<div class="field"><label class="f">型号</label>
       <select id="amModelSel"><option value="${edit?esc(p.model):''}" selected>${edit&&p.model?esc(p.model):'（未设，用 Codex 默认）'}</option></select>
       <input id="amModel" value="${edit?esc(p.model):''}" placeholder="如 gpt-5.6-sol" style="display:none;margin-top:8px"/>
       <div class="hint" id="amModelSrc">加载模型列表…</div></div>`
     :isClaudeLogin&&perGroup?'':isClaudeLogin?`<div class="field" id="clModelWrap"><label class="f">型号</label>
       <div class="hint">检测登录中…</div></div>`
-    :`<div class="field"><label class="f">型号</label><input id="amModel" value="${edit?esc(p.model):''}" placeholder="如 glm-5.2[1m]"/></div>`}
+    :`<div class="field"><label class="f">型号</label>
+      <select id="amModelSel">${pickOptions([],edit?(p.model||''):'','（未设，用 Claude Code 默认）')}</select>
+      <input id="amModel" value="${edit?esc(p.model):''}" placeholder="如 glm-5.2[1m]" style="display:none;margin-top:8px"/>
+      <div class="hint" id="amModelSrc">${edit&&p.keyStatus==='env'?'Key 来自环境变量时不列型号，可选「自定义…」手填':edit&&p.keyStatus==='set'?'加载这个端点的型号…':'填好端点和 API key 后列出这个端点的型号'}</div></div>
+    <div class="field"><label class="f">小模型 / 子代理</label>
+      <select id="amSmallSel">${pickOptions([],edit?(p.smallModel||''):'','（未设，用 Claude Code 默认）')}</select>
+      <input id="amSmall" class="mono" value="${edit?esc(p.smallModel||''):''}" placeholder="型号 id" style="display:none;margin-top:8px"/>
+      <div class="hint">后台小任务和指定小模型的子代理用它；不设时 Claude Code 按它自己的默认名请求。</div></div>`}
     ${isCodex&&!perGroup?`<div class="field"><label class="f">推理强度</label><select id="amRE">${RE_CODEX.concat(edit&&p.reasoningEffort&&!RE_CODEX.includes(p.reasoningEffort)?[p.reasoningEffort]:[]).map(v=>`<option value="${v}" ${edit&&v===(p.reasoningEffort||'')?'selected':''}>${v||'默认(模型内置)'}</option>`).join('')}</select>
       <div class="hint">默认沿用模型推荐强度；更高强度通常需要更多时间和额度。</div></div>`:''}
     ${isCodex||perGroup?'':`<div class="field"><label class="f">思考深度</label><select id="amEff">${EFFORTS.map(v=>`<option value="${v}" ${edit&&v===p.effort?'selected':''}>${v||'默认'}</option>`).join('')}</select>
@@ -3258,12 +3278,12 @@ function openProviderModal(name,opts){
     //   靠显隐凑不出来 ⇒ 切换时原地重开一次面板,把选中的预设带过去。
     if(!!pr.runner!==!!isCodex||!!pr.registry!==!!isKeyRoute){openProviderModal(null,{codex:pr.runner==='codex',preset:key});return;}
     const $b=$('#amBase'),$m=$('#amModel');
-    if(pr.name)$('#amName').value=pr.name;if(pr.baseUrl&&$b){$b.value=pr.baseUrl;if($m)$m.value=pr.model||'';}
+    if(pr.name)$('#amName').value=pr.name;if(pr.baseUrl&&$b){$b.value=pr.baseUrl;setPick('amModelSel','amModel',pr.model||'');$b.dispatchEvent(new Event('change'));}
     // 订阅登录预设:端点/key 清空并隐藏 —— 留着只会让人以为"还得填点什么"。
     // 型号也清空:新建时先跟随 Claude Code 默认,要钉死进卡片 ⚙ 里选(那儿才有真清单)。
-    if(pr.login){if($b)$b.value='';if($m)$m.value='';const kf=$('#amKey');if(kf)kf.value='';}
+    if(pr.login){if($b)$b.value='';setPick('amModelSel','amModel','');setPick('amSmallSel','amSmall','');const kf=$('#amKey');if(kf)kf.value='';}
     // 型号输入框也一起藏:订阅登录新建时跟随 Claude Code 默认,型号按群在「群 · 项目」里选(或进卡片 ⚙ 钉死)。
-    for(const [el,hide] of [[$('#amBase'),!!pr.login],[$('#amKey'),!!pr.login],[$m,!!pr.login]]){const f=el&&el.closest('.field');if(f)f.style.display=hide?'none':'';}
+    for(const [el,hide] of [[$('#amBase'),!!pr.login],[$('#amKey'),!!pr.login],[$m,!!pr.login],[$('#amSmallSel'),!!pr.login]]){const f=el&&el.closest('.field');if(f)f.style.display=hide?'none':'';}
     const mh=$('#amModelHint');if(mh)mh.style.display=pr.login?'none':'';
     const vb=$('#amVision');if(vb){vb.checked=pr.vision===false;const w=vb.closest('.inline');if(w)w.style.display=pr.login?'none':'';const h=w&&w.nextElementSibling;if(h&&h.classList.contains('hint'))h.style.display=pr.login?'none':'';}
     if($('#amEff'))$('#amEff').value=pr.env?.CLAUDE_CODE_EFFORT_LEVEL||'';
@@ -3301,6 +3321,29 @@ function openProviderModal(name,opts){
         toast(r.ok?(r.loggedIn?'已登录'+(r.plan?' · '+r.plan:''):'未登录：在这台 Mac 上运行 claude auth login'):'未验证'+(r.error?'：'+r.error:''), (r.ok&&r.loggedIn)?'ok':'err');
         if(r.ok&&r.loggedIn&&runtimeAllows('POST','/api/models/refresh')){await refreshModelList('claude',$('#clModelsNote'));}
       }catch(e){toast(e.message,'err');}finally{btn.disabled=false;btn.innerHTML=t;}};
+  }
+  // Third-party endpoint: the model and small-model lists are the endpoint's own (the service cuts them to the models
+  // a conversation can be set to); asked when the dialog opens on a card with a saved key, and when the address or the
+  // typed key changes. No list: the current value stays, and 「自定义…」 takes any id.
+  if($('#amModelSel')&&!isCodex&&!isClaudeLogin){
+    let asked='';
+    const loadList=async()=>{const base=($('#amBase')||{}).value?.trim()||'',key=($('#amKey')||{}).value?.trim()||'';
+      // Nothing to ask (an address or key cleared): an ask still on its way is dropped when it comes.
+      if(!base||(!key&&!(edit&&p.keyStatus==='set'&&base===p.baseUrl))){asked='';return;}
+      const ask=base+'\n'+key;if(ask===asked)return;asked=ask;const mine=$('#amModelSel');
+      const src=$('#amModelSrc');if(src)src.textContent='加载这个端点的型号…';
+      let d=null;try{d=await api('/api/providers/models','POST',{name:edit?name:'',baseUrl:base,apiKey:key});}catch(e){d=null;}
+      if(asked!==ask||$('#amModelSel')!==mine)return; // a later ask, or another dialog opened since
+      const list=d&&d.ok&&Array.isArray(d.models)?d.models:[];
+      for(const [sel,inp,none] of [['amModelSel','amModel','（未设，用 Claude Code 默认）'],['amSmallSel','amSmall','（未设，用 Claude Code 默认）']]){
+        const el=$('#'+sel),i=$('#'+inp);if(!el)continue;
+        // 「自定义…」 being typed in stays as it is: the field, what is in it so far and the focus.
+        if(el.value==='__custom__'){const typed=i?i.value:'',focused=i&&document.activeElement===i;el.innerHTML=pickOptions(list,'',none);el.value='__custom__';if(i){i.value=typed;i.style.display='';if(focused)i.focus();}continue;}
+        const cur=pickOf(sel,inp);el.innerHTML=pickOptions(list,cur,none);syncPick(sel,inp);}
+      if(src)src.textContent=list.length?`列出这个端点的 ${list.length} 个型号（生图、语音、向量这类不列）；也可选「自定义…」手填`:'没取到这个端点的型号，选「自定义…」手填';};
+    for(const [sel,inp] of [['amModelSel','amModel'],['amSmallSel','amSmall']]){const el=$('#'+sel);if(el)el.addEventListener('change',()=>syncPick(sel,inp,true));}
+    for(const id of ['amBase','amKey']){const el=$('#'+id);if(el)el.addEventListener('change',loadList);}
+    loadList();
   }
   // codex:模型下拉 = /api/codex/models(实时探测账号可用集,失败回退内置预设);
   // 「自定义…」切回文本输入;推理强度选项联动所选模型的 supportedReasoningEfforts。
@@ -3341,7 +3384,7 @@ function openProviderModal(name,opts){
     const hasModelCtl=!!($('#amModelSel')||$('#amModel'));
     const selModel=(isCodex||isClaudeLogin)
       ?(hasModelCtl?(()=>{const sv=($('#amModelSel')||{}).value;return (sv==null||sv==='__custom__')?(($('#amModel')||{}).value||'').trim():sv;})():null)
-      :($('#amModel')?$('#amModel').value.trim():null);
+      :($('#amModelSel')?pickChange('amModelSel','amModel'):($('#amModel')?$('#amModel').value.trim():null));
     if($('#amCompMode').value==='custom'&&!$('#amComp').value.trim()){toast('先填压缩值','err');return;}
     const b={name:nm,autocompactTokens:$('#amCompMode').value==='default'?0:Number($('#amComp').value)};
     if(!Number.isInteger(b.autocompactTokens)||b.autocompactTokens<0||($('#amCompMode').value==='custom'&&(b.autocompactTokens<100000||b.autocompactTokens>1000000))){toast('压缩值须为 10万–100万 token 之间的整数','err');return;}
@@ -3356,10 +3399,14 @@ function openProviderModal(name,opts){
       // 订阅登录:端点/key/识图三项面板里就没有 ⇒ 不回传(回传空串会把已有值清掉)。
       // 型号可以被清空成「跟随 Claude Code 默认」,那要显式 modelClear —— 但只在控件真在时才发。
       if(!perGroup){b.effort=$('#amEff').value; if(hasModelCtl&&!selModel)b.modelClear=true;}
-    } else {if(selModel!==null)b.model=selModel;if(isKeyRoute&&!edit)b.model=(PRESETS[($('#amPreset')||{}).value]||{}).model;b.baseUrl=$('#amBase').value.trim();b.apiKey=$('#amKey').value.trim();if($('#amEff'))b.effort=$('#amEff').value;b.vision=!$('#amVision').checked;}
+    } else {if(selModel!==null)b.model=selModel;if(edit&&selModel===''&&p.model&&$('#amModelSel'))b.modelClear=true;if(isKeyRoute&&!edit)b.model=(PRESETS[($('#amPreset')||{}).value]||{}).model;b.baseUrl=$('#amBase').value.trim();b.apiKey=$('#amKey').value.trim();if($('#amEff'))b.effort=$('#amEff').value;b.vision=!$('#amVision').checked;}
     if(!edit)b.env=JSON.parse($('#amPreset').dataset.env||'{}');
+    // The small / sub-agent model of a third-party card: set it, change it, or (null) take it off the card.
+    // A new card switched to a sign-in preset has no small model: the field is hidden and stays off the card.
+    if($('#amSmallSel')&&!(!edit&&(PRESETS[($('#amPreset')||{}).value]||{}).login)){const sm=pickChange('amSmallSel','amSmall'),was=edit?(p.smallModel||''):'';
+      if(sm!==null&&sm!==was){b.env=b.env||{};b.env.ANTHROPIC_DEFAULT_HAIKU_MODEL=sm||null;if(!edit&&!sm)delete b.env.ANTHROPIC_DEFAULT_HAIKU_MODEL;}}
     if(edit)b.hidden=$('#amHide').checked;
-    try{const r=await api('/api/providers/add','POST',b);S=r;
+    try{const r=await api('/api/providers/add','POST',b);S=r;delete MODEL_OPTS[nm];
       const pc=r.providerChange||{};let msg=edit?'已保存':'已添加 '+nm;
       // 持久处理流程:服务端照实报「这次写入重置了几个群的会话」,不发群内通知,也没有「启动后生效」这回事。
       if(S.runtimeCapabilities)msg+=runtimeChangeNote(pc);
@@ -3465,6 +3512,9 @@ function groupBrainRows(g,opts){
   const backend=`<select class="gprov" data-g="${esc(g.chatId)}" ${sel}>${provs.map(pp=>`<option value="${esc(pp.name)}" ${pp.name===name?'selected':''}>${esc(pp.name)}</option>`).join('')}</select>`;
   let model;
   if(!cat)model=`<span class="vv">${b.model?esc(modelName(b.model)||b.model):unset} <span class="faint">· 加载清单…</span></span>`;
+  // A group that picked its own model while the endpoint listed models keeps running on it when the list is gone:
+  // say so, and offer to go back to the card's model (the pick is the group's, the card's model does not reach it).
+  else if(cat.models===null&&b.groupModel)model=`<span class="vv inline" style="gap:6px;flex-wrap:wrap;min-width:0"><span title="本群另选过型号，改卡上的型号对本群不起作用">本群选的 ${esc(modelName(b.groupModel)||b.groupModel)}</span> <span class="faint">· 端点现在列不出型号</span> <button class="btn" data-gunpick="${esc(g.chatId)}" title="改回卡上的型号"><span>改回卡上的型号</span></button></span>`;
   else if(cat.models===null)model=`<span class="vv" title="这个端点的型号在「模型 · 库」里设置，各群共用">${b.model?esc(modelName(b.model)||b.model):'—'} <span class="faint">· 在「模型 · 库」里改</span></span>`;
   else{
     const list=cat.models||[];
@@ -4093,6 +4143,8 @@ function gpOpen(chatId,opener){
   const bg=$('#gsheetBg'),sheet=$('#gsheet');if(!bg||!sheet||!bg.classList||!gvGroup(chatId))return;
   const same=GP.chatId===chatId&&bg.classList.contains('show');
   GP.chatId=chatId;GP.opener=opener||GP.opener;if(!same)GP.plug=null;
+  // An endpoint that listed nothing when last asked (its probe may not have been back yet) is asked again on open.
+  if(!same)for(const n of Object.keys(MODEL_OPTS))if(MODEL_OPTS[n]&&MODEL_OPTS[n].models===null)delete MODEL_OPTS[n];
   gpPaint(!same);
   $$('#gcards .gcard').forEach(c=>c.classList.toggle('sel',c.dataset.gid===chatId));
   if(same)return;
@@ -4312,6 +4364,7 @@ function gpBind(g,opening){
     if(box)box.hidden=true;saveGroupBrain(sel.dataset.g,{model:sel.value});});
   $$('#gsheet [data-gcustom]').forEach(b=>b.onclick=()=>{const box=$('.gcustom[data-g="'+b.dataset.gcustom+'"]'),v=box&&box.querySelector('input').value.trim();
     if(!v){toast('填写型号 ID','err');return;}saveGroupBrain(b.dataset.gcustom,{model:v});});
+  $$('#gsheet [data-gunpick]').forEach(b=>b.onclick=()=>saveGroupBrain(b.dataset.gunpick,{model:''}));
   $$('#gsheet .geffort').forEach(sel=>sel.onchange=()=>saveGroupBrain(sel.dataset.g,{effort:sel.value}));
   $$('#gsheet .gspeed').forEach(sel=>sel.onchange=()=>saveGroupBrain(sel.dataset.g,{speed:sel.value}));
   // ③ 权限与行为
@@ -6806,7 +6859,16 @@ const I18N_EN=[
   ["个群在用", "groups using it"],
   ["型号与深度", "Model and depth"],
   ["型号与思考深度在各群的项目设置里选", "The model and thinking depth are chosen in each group's project settings"],
-  ["；这个端点的型号在下面填，各群共用", "; this endpoint's model is set below and shared by its groups"],
+  ["；这个端点列得出型号时各群也能另选，没选的群用下面这个", "; when this endpoint lists its models each group can pick its own, and a group that picks none uses the one below"],
+  ["（未设，用 Claude Code 默认）", "(Not set: Claude Code's default)"],
+  ["加载这个端点的型号…", "Loading this endpoint's models…"],
+  ["填好端点和 API key 后列出这个端点的型号", "Fill in the endpoint and API key to list this endpoint's models"],
+  ["后台小任务和指定小模型的子代理用它；不设时 Claude Code 按它自己的默认名请求。", "Background tasks and sub-agents set to the small model use it; when it is not set, Claude Code asks for its own default name."],
+  ["Key 来自环境变量时不列型号，可选「自定义…」手填", "With a key from the environment no models are listed; pick \"Custom…\" and type one in"],
+  ["本群另选过型号，改卡上的型号对本群不起作用", "This group picked its own model; changing the card's model does not reach it"],
+  ["· 端点现在列不出型号", "· the endpoint lists no models now"],
+  ["改回卡上的型号", "Back to the card's model"],
+  ["没取到这个端点的型号，选「自定义…」手填", "This endpoint listed no models; pick \"Custom…\" and type one in"],
   ["名称与型号", "Name and model"],
   ["后端", "Backend"],
   ["未选", "Not chosen"],
@@ -7964,7 +8026,7 @@ const I18N_EN=[
   ["只列出 @ 过机器人的群；手填的群里如果没有机器人，绑定后也收不到消息。单聊填对方账号。","Only groups where the bot was @-mentioned are listed. If the bot isn't in a group you enter by hand, it gets no messages after binding. For a one-to-one chat, enter the other person's account."],
   // 模型卡设置 / 添加模型
   ["型号与思考深度在各群的项目设置里选。", "The model and thinking depth are chosen in each group's project settings."],
-  ["型号与思考深度在各群的项目设置里选；这个端点的型号在下面填，各群共用。", "The model and thinking depth are chosen in each group's project settings; this endpoint's model is entered below and shared by every group."],
+  ["型号与思考深度在各群的项目设置里选；这个端点列得出型号时各群也能另选，没选的群用下面这个。", "The model and thinking depth are chosen in each group's project settings; when this endpoint lists its models each group can pick its own, and a group that picks none uses the one below."],
   // 设置页 · 软件更新(非托管安装的说明)、飞书管理员、企业微信接入的服务端提示
   ["只装检测到的稳定版，所有群的任务和队列清空后才安装。需要可写的全局安装目录，不需要管理员权限；后台服务会自动重启，前台运行要手动重启。","Installs only the detected stable version, after every group's tasks and queue are empty. Needs a writable global install folder, no admin rights. The background service restarts by itself; a foreground run must be restarted by hand."],
   ["先填 App ID 和 App Secret（明文）", "Enter the App ID and App Secret first (as plain values)"],
@@ -8145,6 +8207,8 @@ const I18N_EN=[
   // end keys in Chinese
 ];
 const I18N_EN_RX=[
+  [/^本群选的 (.+)$/,"This group's pick: $1"],
+  [/^列出这个端点的 (\d+) 个型号（生图、语音、向量这类不列）；也可选「自定义…」手填$/,(m,n)=>'This endpoint lists '+n+(n==='1'?' model':' models')+' (image, speech and embedding models left out); or pick "Custom…" and type one in'],
   [/^(\d+) 个文件，共 (.+)，只存在这台电脑上$/,(m,n,z)=>n+(n==='1'?' file, ':' files, ')+z+', kept on this computer only'],
   [/^删除「(.+)」在控制台里发过的全部附件？\n对话里的这些附件会显示「已清理」，模型也读不到了。$/,'Delete every attachment sent from the console in "$1"?\nThey show as removed in the conversation, and the model can no longer read them.'],
   [/^已清理 (\d+) 个附件$/,(m,n)=>'Cleared '+n+(n==='1'?' attachment':' attachments')],

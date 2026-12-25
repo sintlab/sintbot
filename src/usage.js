@@ -13,21 +13,37 @@
 //   · `credentials` ⇒ the card shows「凭据失效」instead of going blank
 //   · `transient`   ⇒ keep the last good value of that provider for 10 min
 //   · `malformed` / `none` ⇒ null (nothing to show)
+//   · a custom endpoint's `absent` / `unanswered` ⇒ the card has no usage (as one with no route): the
+//     line it gave before goes, and it is asked again only after a pause (ABI 65)
 //   · never log a response body or a key; the last-good cache is keyed by a key hash
 
 const crypto = require('node:crypto')
 const { usageParse } = require('./agent/privatecore')
-const { quotaFor } = require('./providers') // which quota recipe and host a stored endpoint has (src/providers.js)
+const { quotaFor, forBase, hostOf } = require('./providers') // which quota recipe and host a stored endpoint has (src/providers.js)
+const { cardEndpoint } = require('./endpointroute') // the endpoint a card's turns go to (its env first)
 
 const CACHE = new Map() // provider name -> { val, ts }
 const TTL = 5 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 15_000
 const LAST_GOOD_TTL_MS = 10 * 60 * 1000
-const LAST_GOOD = new Map() // kind|baseUrl|sha256(key)[:16] -> { val, result, ts }
+const LAST_GOOD = new Map() // kind|endpoint asked|sha256(key)[:16] -> { val, result, ts } (a custom endpoint: the card's env one first)
 // The facts behind each model card's line, for the overview's usage card (the
 // built-in core's usage_view reads them as they are): provider name ->
 // { print, usage, ts }. `print` ties them to the card's endpoint and key.
 const FACTS = new Map()
+// A custom endpoint (no entry in src/providers.js) is asked the Claude subscription usage shape at
+// `{base}/api/oauth/usage` (a gateway of the user's own may answer it; usage_parse `claude/endpoint`, ABI 65).
+// What an answer means is the core's (it is told whether the endpoint answered the shape before); how
+// soon it is asked again is a cache: 6 hours after it said it has no such API, 10 minutes after it did
+// not answer. A new key or endpoint is asked at once, and so is a card whose refresh is pressed.
+const ENDPOINT_PAUSE = new Map() // endpoint|sha256(key)[:16] -> { until, parsed }
+const ENDPOINT_SEEN = new Set() // endpoint|sha256(key)[:16] that answered the Claude shape
+// The official Anthropic endpoint: an API key there has no usage route (the subscription one wants a sign-in).
+const NO_USAGE_HOSTS = new Set(['api.anthropic.com'])
+const ABSENT_PAUSE_MS = 6 * 60 * 60 * 1000
+const TRANSIENT_PAUSE_MS = 10 * 60 * 1000
+// The usage card waits for its asks: an endpoint that holds an unknown path open costs it 5 s, not 15.
+const ENDPOINT_TIMEOUT_MS = 5_000
 
 const CREDENTIALS_VALUE = Object.freeze({ label: '额度', value: '凭据失效' })
 // The same words for a conversation whose language is English (io.lang = 'en';
@@ -40,11 +56,11 @@ const labelsFor = lang => (lang === 'en' ? LABELS.en : LABELS.zh)
 // One request → { status, body }. Network error / timeout ⇒ status null (the core
 // files it under `transient`). Non-JSON bodies travel as text so the core can still
 // say `malformed`. The body is handed to the core and dropped — never logged.
-async function request(url, headers, { fetchImpl = globalThis.fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+async function request(url, headers, { fetchImpl = globalThis.fetch, timeoutMs = REQUEST_TIMEOUT_MS, redirect } = {}) {
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(), timeoutMs)
   try {
-    const r = await fetchImpl(url, { headers, signal: ac.signal })
+    const r = await fetchImpl(url, { headers, signal: ac.signal, ...(redirect ? { redirect } : {}) })
     const text = await r.text()
     let body = text
     try { body = JSON.parse(text) } catch { /* 非 JSON:原文交给核心判 malformed */ }
@@ -145,9 +161,41 @@ async function probePoints(base, key, io) {
   return usageParse('points', 'balance', r.status, r.body, io.now())
 }
 
+// A custom endpoint: the host its turns go to, the card's key as a bearer token (the gateway takes either
+// header). A redirect is not followed: the answer of another address is not this card's (a 3xx is `absent`).
+async function probeEndpoint(base, key, answered, io) {
+  const r = await request(`${String(base).replace(/\/+$/, '')}/api/oauth/usage`, { Authorization: `Bearer ${key}` },
+    { ...io, timeoutMs: Math.min(io.timeoutMs || REQUEST_TIMEOUT_MS, ENDPOINT_TIMEOUT_MS), redirect: 'manual' })
+  return usageParse('claude', 'endpoint', r.status, r.body, io.now(), { answered })
+}
+
 const PROBES = { glm: probeGlm, minimax: probeMinimax, deepseek: probeDeepseek, points: probePoints }
 
 const keyHash = (key) => crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 16)
+
+// A third-party card whose endpoint (the one its turns go to) is in no entry of src/providers.js, written
+// as an http(s) address with a host, and is not the official Anthropic endpoint.
+const isCustomEndpoint = (p) => {
+  if (!p || p.runner === 'codex' || !p.baseUrl) return false
+  const url = cardEndpoint(p), host = hostOf(url)
+  return /^https?:\/\//i.test(url) && !!host && !NO_USAGE_HOSTS.has(host) && !forBase(p.baseUrl) && !forBase(url)
+}
+const pauseKey = (p) => `${cardEndpoint(p)}|${keyHash(p.apiKey || '')}`
+// The endpoint's last answer says it has no usage API, or it never answered; the pause has not run out.
+const knownNone = (p, now = Date.now()) => {
+  const x = ENDPOINT_PAUSE.get(pauseKey(p))
+  return !!x && now < x.until && !x.parsed.ok && (x.parsed.error === 'absent' || x.parsed.error === 'unanswered')
+}
+// One ask of a custom endpoint, or the answer it gave within the pause.
+async function askEndpoint(p, key, io) {
+  const pk = pauseKey(p), paused = ENDPOINT_PAUSE.get(pk)
+  if (paused && io.now() < paused.until) return paused.parsed
+  const parsed = await probeEndpoint(cardEndpoint(p), key, ENDPOINT_SEEN.has(pk), io)
+  if (parsed.ok) { ENDPOINT_SEEN.add(pk); ENDPOINT_PAUSE.delete(pk); return parsed }
+  if (parsed.error === 'absent') ENDPOINT_SEEN.delete(pk)
+  ENDPOINT_PAUSE.set(pk, { until: io.now() + (parsed.error === 'absent' ? ABSENT_PAUSE_MS : TRANSIENT_PAUSE_MS), parsed })
+  return parsed
+}
 
 // 单个 provider → { label, value } | null。`io`:bin(cfg.agent.bin,登录态 claude 的兜底要用)
 // 与可测注入(fetchImpl / now / timeoutMs)。io.lang = 'en':英文会话的 /hud,标签与窗口名用英文。
@@ -172,15 +220,22 @@ async function providerUsageDetail(provider, io = {}) {
   const unsupported = { val: null, usage: { source: 'unsupported' } }
   if (!key) return unsupported
 
-  const kind = balanceKind(base)
-  const probe = PROBES[kind]
-  if (!probe) return unsupported // volcano / claude: no public balance API
+  const custom = isCustomEndpoint(provider)
+  const kind = custom ? 'endpoint' : balanceKind(base)
+  const probe = custom ? (_base, k, io2) => askEndpoint(provider, k, io2) : PROBES[kind]
+  if (!probe) return unsupported // a listed endpoint without a usage route (Kimi), the official endpoint
   const now = typeof io.now === 'function' ? io.now : Date.now
   const ctx = { fetchImpl: io.fetchImpl || globalThis.fetch, timeoutMs: io.timeoutMs || REQUEST_TIMEOUT_MS, now }
   // The last good line is kept per language: its words differ.
-  const goodKey = `${kind}|${base}|${keyHash(key)}` + (lang === 'en' ? '|en' : '')
+  const where = custom ? cardEndpoint(provider) : base
+  const goodKey = `${kind}|${where}|${keyHash(key)}` + (lang === 'en' ? '|en' : '')
 
   const parsed = await probe(base, key, ctx)
+  if (!parsed.ok && (parsed.error === 'absent' || parsed.error === 'unanswered')) {
+    // No usage now: the line it gave before goes too, in both languages.
+    const plain = `${kind}|${where}|${keyHash(key)}`; LAST_GOOD.delete(plain); LAST_GOOD.delete(plain + '|en')
+    return unsupported
+  }
   const facts = result => ({ source: 'parse', result })
   if (parsed.ok) {
     const v = render(parsed, now(), lang)
@@ -207,12 +262,16 @@ const loginGen = (p) => {
   if (!isClaudeLogin(p)) return 0
   try { return require('./agent/claudeusage').signInGeneration() } catch { return 0 }
 }
-const factPrint = (p) => `${(p && p.baseUrl) || ''}|${keyHash((p && p.apiKey) || '')}|${loginGen(p)}`
+// Both endpoints a card names: the one a listed provider is asked by (baseUrl) and the one its turns go to
+// (its env first). Another one in either is another account.
+const cardPlaces = (p) => `${(p && p.baseUrl) || ''}|${cardEndpoint(p)}`
+const factPrint = (p) => `${cardPlaces(p)}|${keyHash((p && p.apiKey) || '')}|${loginGen(p)}`
 function rememberFacts(name, provider, detail, ts, gen = loginGen(provider)) {
   if (!detail || !detail.usage || gen !== loginGen(provider)) return
   const print = factPrint(provider)
   const prev = FACTS.get(name)
-  if (detail.val || !prev || prev.print !== print) FACTS.set(name, { print, usage: detail.usage, ts })
+  // A card that has no usage now (a custom endpoint that said so) drops the facts it had.
+  if (detail.val || !prev || prev.print !== print || detail.usage.source === 'unsupported') FACTS.set(name, { print, usage: detail.usage, ts })
 }
 
 // 能不能给这个 provider 查额度 —— getUsage 与 refreshUsage 共用的单一判据(两处各写一份
@@ -233,8 +292,10 @@ const isClaudeLogin = (p) => !!p && !p.baseUrl && p.runner !== 'codex'
 // ⚠ **不看 hidden**(2026-08-11 修回归):hidden 只是「控制台的模型页别列它」这一条收纳口径,
 // 群照样在用它 —— 生产机的 claude 正是 hidden。把 queryable 的 !hidden 混进来,群里 /hud 就会
 // 对着一个天天在跑的模型说「不支持查额度」,而它明明查得到。缺 key 仍算「不支持」(旧行为)。
-const hasUsageApi = (p) => !!p && p.runner !== 'codex' && !(p.baseUrl && !p.apiKey)
-  && (isClaudeLogin(p) || !!balanceKind(p.baseUrl || ''))
+// A custom endpoint may have one (a gateway answering the Claude usage shape) until it says it has none
+// or does not answer the first time. `now` for tests.
+const hasUsageApi = (p, now = Date.now()) => !!p && p.runner !== 'codex' && !(p.baseUrl && !p.apiKey)
+  && (isClaudeLogin(p) || !!balanceKind(p.baseUrl || '') || (isCustomEndpoint(p) && !knownNone(p, now)))
 
 // Fetch balances for all keyed providers (resolved apiKey). Returns { name: {label,value} }.
 // `lang: 'en'`: the console in English; its lines are worded and cached apart.
@@ -254,6 +315,8 @@ async function getUsage(providers = {}, { bin, lang = 'zh' } = {}) {
     if (gen !== loginGen(p)) { if (v) out[name] = v; return }
     rememberFacts(name, p, detail, Date.now(), gen)
     if (v) { CACHE.set(ck, { val: v, ts: Date.now(), gen, print }); out[name] = v }
+    // A card that has no usage now shows no old line either (a custom endpoint that said so).
+    else if (detail.usage && detail.usage.source === 'unsupported') { CACHE.delete(name); CACHE.delete(`${name}|en`) }
     else if (c) out[name] = c.val // stale fallback
   }))
   return out
@@ -269,15 +332,19 @@ async function refreshUsage(name, provider, { probe = null, now = Date.now, bin,
   const gen = loginGen(provider), print = factPrint(provider)
   const prev = CACHE.get(ck)?.print === print ? CACHE.get(ck) : null
   CACHE.delete(ck)
+  if (isCustomEndpoint(provider)) ENDPOINT_PAUSE.delete(pauseKey(provider)) // a press asks the endpoint again
   if (isClaudeLogin(provider)) { try { require('./agent/claudeusage').clearCache() } catch { /* best-effort */ } }
+  let gone = false // the card has no usage now: no old line comes back
   const ask = probe || (async (p, io) => {
     const detail = await providerUsageDetail(p, io)
+    gone = !!detail.usage && detail.usage.source === 'unsupported'
     rememberFacts(name, p, detail, now(), gen)
     return detail.val
   })
   const v = await ask(provider, { ...(bin ? { bin } : {}), ...(lang === 'en' ? { lang } : {}) }).catch(() => null)
   if (gen !== loginGen(provider)) return v
   if (v) CACHE.set(ck, { val: v, ts: now(), gen, print })
+  else if (gone) { CACHE.delete(name); CACHE.delete(`${name}|en`) }
   else if (prev) CACHE.set(ck, prev)
   return v
 }
@@ -294,19 +361,19 @@ async function refreshUsage(name, provider, { probe = null, now = Date.now, bin,
 // 偶发超时让整整一分钟查不到;完全不压又让连点 /hud 直捅端点限流。
 // `bin` = cfg.agent.bin:登录态 claude 的额度兜底要起它(见 claudeusage),不传就是 PATH 上的 claude。
 function createUsageProbe({ codexUsage = async () => null, probe = providerUsage, ttl = 60_000, failTtl = 10_000, now = Date.now, bin } = {}) {
-  const cache = new Map() // provider name + '|' + baseUrl -> { v, ts }
+  const cache = new Map() // provider name + '|' + both endpoints + key + language + sign-in -> { v, ts }
   // The third argument is given by an English conversation only ({ lang: 'en' }):
   // its line is worded and cached apart from the Chinese one.
   return async (name, provider, { lang = 'zh' } = {}) => {
     const en = lang === 'en'
     const isCodex = !!provider && provider.runner === 'codex'
     if (!isCodex && !hasUsageApi(provider)) return { supported: false, value: null }
-    // 缓存键带上 baseUrl:控制台热改端点(deepseek → minimax)后名字没变,只按名字缓存会让
+    // 缓存键带上端点(baseUrl 与任务实际走的 env 端点):控制台热改端点(deepseek → minimax)后名字没变,只按名字缓存会让
     // 接下来 60 秒把上一家的余额当成这一家的报出去 —— 换了端点就是换了账,不许串味。
     // Key 也算:同名卡删了再加、或换了 Key,也是换了账。
     // A signed-in Claude card: the sign-in generation too (a new account, new numbers).
     const gen = isCodex ? 0 : loginGen(provider)
-    const key = name + '|' + ((provider && provider.baseUrl) || '') + '|' + keyHash((provider && provider.apiKey) || '') + (en ? '|en' : '') + '|' + gen
+    const key = name + '|' + cardPlaces(provider) + '|' + keyHash((provider && provider.apiKey) || '') + (en ? '|en' : '') + '|' + gen
     const c = cache.get(key)
     if (c && now() - c.ts < (c.v ? ttl : failTtl)) return { supported: true, value: c.v }
     let v = null
@@ -315,7 +382,8 @@ function createUsageProbe({ codexUsage = async () => null, probe = providerUsage
       else { const u = await probe(provider, { ...(bin ? { bin } : {}), ...(en ? { lang } : {}) }); v = u ? `${u.label} ${u.value}` : null }
     } catch { v = null }
     if (gen === (isCodex ? 0 : loginGen(provider))) cache.set(key, { v: v || null, ts: now() })
-    return { supported: true, value: v || null }
+    // A custom endpoint that has just said it has no usage API: not supported, not "not found yet".
+    return { supported: isCodex || hasUsageApi(provider), value: v || null }
   }
 }
 

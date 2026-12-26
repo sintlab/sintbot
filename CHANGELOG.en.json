@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.6.5",
+    "date": "2026-12-26",
+    "name": "Files the bot sent, in the console",
+    "items": [
+      {
+        "t": "Files the bot sent, in the console",
+        "d": "Files the bot sent to a Feishu group or Slack (videos, PDFs, slides and more, up to 50 MB) are listed under that turn’s answer in the console conversation: videos and audio play in place, documents download, and on this computer you can show them in Finder. Project files the answer names are listed there too. Before, only images it sent were shown."
+      },
+      {
+        "t": "Setup explains how to make a Feishu team",
+        "d": "Under the scan button, “No team yet?” opens the steps to make a team in Feishu on your phone: free, no verification. After a scan on a personal account the page gives the same steps and its button becomes “Scan again”, which creates the app in the team instead of reusing the one the personal account made, which could never work."
+      }
+    ]
+  },
+  {
     "version": "1.6.4",
     "date": "2026-12-25",
     "name": "Model lists by version, highest first",

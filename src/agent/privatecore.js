@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '1120b42684190c06c4019f21e523fd3c8a1040891b48331732aaa8cd12722d34'
+const EXPECTED_SHA256 = 'cf0a583c7045ac87033d9d8a6080261dc8f0d0d2c0900751f922f0c0d4e36a89'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 67) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 68) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1134,7 +1134,8 @@ function groupsView(input) {
 // from its lines' metadata (no bodies); each block names its line by index.
 // ABI 62: "media", the images a message's markers name and its words without
 // them; "gallery", how many columns and tiles the images of one message take;
-// a turn block's "sent", the images the service sent it shows.
+// a turn block's "sent", the images the service sent it shows. ABI 68:
+// "files", how each file under a turn is shown; "paths", the project files an answer names.
 const MEDIA_TOKEN = /^[A-Za-z0-9_-]{1,160}$/, MEDIA_NAME = /^(?!\.)[A-Za-z0-9_.-]{1,128}$/
 const CONVERSATION_SHOW = { turn: 'turn', in: 'in', out: 'out' }
 function conversationStep(input) {
@@ -1154,6 +1155,17 @@ function conversationStep(input) {
   } else if (ok && input?.op === 'gallery') {
     ok = [1, 2, 3].includes(value.cols) && Number.isSafeInteger(value.shown) && value.shown >= 1 && value.shown <= 6 &&
       Number.isSafeInteger(value.more) && value.more >= 0
+  } else if (ok && input?.op === 'files') {
+    // ABI 68: how each file under a turn is shown, one for each asked about.
+    const asked = Array.isArray(input?.items) ? input.items.length : -1, named = input?.named === true
+    ok = Array.isArray(value.items) && value.items.length === asked && value.items.every(item => isObject(item) &&
+      ['image', 'video', 'audio', 'file'].includes(item.show) && typeof item.open === 'boolean' &&
+      (named ? typeof item.listed === 'boolean' : item.listed === undefined)) &&
+      (!named || value.items.filter(item => item.listed).length <= 8)
+  } else if (ok && input?.op === 'paths') {
+    // ABI 68: the project files an answer names, relative, with `/`, never leaving the folder or hidden.
+    ok = isStringList(value.paths) && value.paths.length <= 32 && value.paths.every(rel => rel.length > 0 && rel.length <= 1024 &&
+      !rel.startsWith('/') && rel.split('/').every(part => part.length > 0 && !part.startsWith('.')))
   } else if (ok) {
     const sent = Array.isArray(input?.sent) ? input.sent.length : 0
     const lines = Array.isArray(input?.lines) ? input.lines : []

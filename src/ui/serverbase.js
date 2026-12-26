@@ -1662,7 +1662,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         try { stream = fs.createReadStream(img.path, { flags: fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) }) } catch { return sendJSON(res, 404, { error: '这个文件已经不在了' }) }
         stream.once('open', () => {
           res.writeHead(200, { 'Content-Type': img.type, 'Content-Length': img.size, 'Content-Disposition': 'inline',
-            'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=86400' })
+            'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': img.fresh ? 'no-store' : 'private, max-age=86400' })
           stream.pipe(res)
         })
         stream.once('error', () => { if (!res.headersSent) sendJSON(res, 404, { error: '这个文件已经不在了' }); else res.destroy() })
@@ -1685,7 +1685,18 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
       if (p === '/api/conversation' && req.method === 'GET') {
         const page = runtimePolicy?.conversationPage?.(url.searchParams.get('chatId'),
           { before: url.searchParams.get('before'), limit: url.searchParams.get('limit') })
-        return sendJSON(res, page ? 200 : 404, page || { error: '没有这段对话的记录' })
+        // A page opened on this machine may show a file in its folder.
+        return sendJSON(res, page ? 200 : 404, page ? { ...page, canReveal: isLocalNoProxy(req) && typeof runtimePolicy?.media?.locate === 'function' } : { error: '没有这段对话的记录' })
+      }
+      // A file under a turn shown selected in its folder: only for a page on this machine.
+      if (p === '/api/media/reveal' && req.method === 'POST') {
+        if (!isLocalNoProxy(req)) return sendJSON(res, 403, { error: '只能在这台电脑上打开的控制台里显示文件' })
+        const b0 = await body(req)
+        let file = null
+        try { file = await runtimePolicy?.media?.locate?.(String(b0?.chatId ?? ''), String(b0?.ref ?? '')) } catch { file = null }
+        if (!file) return sendJSON(res, 404, { error: '这个文件已经不在了' })
+        if (!require('../openurl').revealFile(file)) return sendJSON(res, 500, { error: '没能打开文件所在的文件夹' })
+        return sendJSON(res, 200, { ok: true })
       }
       // 升级进度:控制台的升级弹窗在升级期间每一两秒读一次。只读,只给升级状态和还有任务的群名,
       // 不重算整份 state(那里有健康探针);服务重启的那几秒连不上,由页面当作「正在重启」处理。

@@ -5706,6 +5706,7 @@ function fxFeishuAttachBody(){
   <div class="hint">留空则扫码后按群名新建目录</div>
   ${g?`<div class="hint" id="faLocalDir" data-dir="${esc(g.workdir)}">本机对话的目录：<code data-i18n-skip>${esc(g.workdir)}</code></div>`:''}
   <div class="hint warn wa-off" id="faSameDir">和本机对话用同一个目录：两边同时下任务会改同一批文件</div></div>
+  <div class="hint">需要飞书团队身份。还没有：手机飞书点头像 → 登录更多账号 → 创建新账号，角色选「企业/团队/组织负责人」，免费，不用认证。</div>
   <div class="feishu-actions"><button class="btn primary" id="faScan" title="扫码接入飞书">${IC.qr}<span>扫码</span></button><button class="btn wa-off" id="faCancel" title="取消接入">${IC.x}<span>取消</span></button><a class="btn" data-guide="install/#feishu-later" href="${guideBase()}install/#feishu-later" target="_blank" rel="noopener" title="查看接入指南">${IC.ext}<span>指南</span></a></div>
   <div class="wa-qr wa-off" id="faQr" aria-label="飞书二维码"></div>
   <p class="hint attach-status" id="faStatus" role="status" aria-live="polite">扫码后在手机飞书里点确认，SintBot 会建好应用和项目群，大约一分钟。</p>`;
@@ -6447,6 +6448,7 @@ const I18N_EN=[
   ["接入后在手机上也能派活，还能把它拉进项目群。方法见「设置」里的飞书卡", "Once connected you can send tasks from your phone and add it to project groups. See the Feishu card in Settings."],
   ["用手机飞书扫码确认，自动创建机器人和项目群。服务不用停，现有对话、记录和设置都保留，新群沿用现在的模型。", "Scan with Feishu on your phone to create the bot and a project group. SintBot keeps running; your conversations, transcripts and settings stay, and the new group uses the current model."],
   ["扫码接入飞书", "Scan to connect Feishu"],
+  ["需要飞书团队身份。还没有：手机飞书点头像 → 登录更多账号 → 创建新账号，角色选「企业/团队/组织负责人」，免费，不用认证。", "Needs a Feishu team account. No team yet: in Feishu on your phone, tap your avatar, then Log in to more accounts, then Create new account, and choose the company, team or organization lead role. Free, no verification."],
   ["查看接入指南", "Read the setup guide"],
   ["扫码后在手机飞书里点确认，SintBot 会建好应用和项目群，大约一分钟。", "After scanning, confirm in Feishu on your phone. SintBot creates the app and the project group in about a minute."],
   ["正在申请飞书二维码…", "Requesting a Feishu QR code…"],
@@ -7394,6 +7396,8 @@ const I18N_EN=[
   ["附件不对：一条消息最多 9 个，刷新后重新添加","These attachments cannot go: at most 9 per message. Reload and add them again"],
   ["有附件已经不在了，移除后重新添加","An attachment is no longer there. Remove it and add it again"],
   ["这个文件已经不在了","This file is no longer there"],
+  ["只能在这台电脑上打开的控制台里显示文件","Files can be shown in their folder only from a console opened on this computer"],
+  ["没能打开文件所在的文件夹","Could not open the file's folder"],
   ["先选群和项目目录","Choose a group and a project folder first"],
   ["已保存群项目配置","Group project settings saved"],
   ["已创建群项目，使用指引已发到群里","Group project created; the usage guide was posted in the group"],

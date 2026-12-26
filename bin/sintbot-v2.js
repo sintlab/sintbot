@@ -947,7 +947,7 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
         },
         canSend: () => service.serving && !service.inMaintenance && assertWriterLock() === true,
         // An image it sent is kept for the conversation page (src/ui/media.js).
-        onImageSent: (chatId, file) => media.noteSent(chatId, file) })
+        onFileSent: (chatId, file) => media.noteSent(chatId, file) })
       await slackTools.listen()
     }
     const started = await service.start({ preflightOnly })

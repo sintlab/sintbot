@@ -21,4 +21,21 @@ function openInBrowser(target, { spawn = require('node:child_process').spawn, pl
   } catch { return null }
 }
 
-module.exports = { openCommand, openInBrowser }
+// A file shown selected in its folder: Finder on macOS, Explorer on Windows,
+// the folder in the default file manager elsewhere.
+function revealCommand(file, platform = process.platform) {
+  if (platform === 'darwin') return { file: 'open', args: ['-R', file] }
+  if (platform === 'win32') return { file: 'explorer.exe', args: ['/select,' + file] }
+  return { file: 'xdg-open', args: [require('node:path').dirname(file)] }
+}
+function revealFile(target, { spawn = require('node:child_process').spawn, platform = process.platform } = {}) {
+  const { file, args } = revealCommand(target, platform)
+  try {
+    const child = spawn(file, args, { stdio: 'ignore', detached: true, windowsHide: true })
+    child.on?.('error', () => {})
+    child.unref?.()
+    return child
+  } catch { return null }
+}
+
+module.exports = { openCommand, openInBrowser, revealCommand, revealFile }

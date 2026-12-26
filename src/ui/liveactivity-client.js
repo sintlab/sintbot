@@ -446,6 +446,10 @@ const projectPage = (() => {
       .pj-fchip{appearance:none;display:inline-flex;align-items:center;gap:8px;height:44px;max-width:240px;padding:0 12px 0 6px;border:0;border-radius:6px;background:var(--sb-plate-plain);box-shadow:inset 0 0 0 .5px var(--line-hi);color:inherit;font:inherit;cursor:pointer}
       .pj-fchip:hover{background:var(--sb-tint)}.pj-fchip:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
       .pj-fchip.gone{cursor:default;opacity:.6}.pj-fchip.gone:hover{background:var(--sb-plate-plain)}
+      /* files it sent or its answer names: a plate, a video or audio player in its place once played, and small keys beside it */
+      .pj-sentfiles{flex-direction:column;align-items:flex-start}.pj-fone{display:flex;align-items:center;gap:4px;max-width:100%}.pj-fone:has(.pj-player){flex-wrap:wrap}
+      .pj-fchip:disabled{cursor:progress;opacity:.7}.pj-play .ic{--s:16;margin:0}
+      .pj-player{display:block;flex:0 1 auto;min-width:0;max-width:min(100%,480px);max-height:360px;border-radius:4px;background:var(--pj-block)}audio.pj-player{background:none;width:360px;max-width:100%}
       /* images a message carried: one alone keeps its shape (at most 360 by 280), two side by side, then rows of three squares; sunk tiles that keep their size before they load */
       .pj-gal{display:grid;gap:4px;width:fit-content;max-width:100%}.pj-ask .pj-gal{margin-left:auto}
       .pj-gal[data-cols="2"]{grid-template-columns:repeat(2,168px)}.pj-gal[data-cols="3"]{grid-template-columns:repeat(3,120px)}
@@ -1011,13 +1015,24 @@ const projectPage = (() => {
       el._live = old?._live || node('div', 'pj-md pj-live'); ans.append(el._live); paintLive(el, b)
     } else if (parts.has('answer')) ans.append(markdown(b.reply || ''))
     else if (!b.bare && !parts.has('error') && b.tag !== 'silent') ans.append(node('div', 'pj-note', tr('（没有回复内容）', '(No reply content)')))
-    // The images it sent in the conversation, under what it said.
-    if (b.sent?.items?.length) {
-      const at = keyOf(b) + ':s', box = node('div', 'pj-sent'), cap = node('div', 'pj-cap'), names = b.sent.items.map(i => i.name).filter(Boolean)
+    // The images and files it sent in the conversation, under what it said; then the project files its answer names.
+    if (b.sent?.items?.length || b.sentFiles?.length) {
+      const at = keyOf(b) + ':s', box = node('div', 'pj-sent'), cap = node('div', 'pj-cap')
+      const names = [...(b.sent?.items || []), ...(b.sentFiles || [])].map(i => i.name).filter(Boolean)
       cap.append(node('i', '', tr('发到', 'Sent to the ') + word(NOUN, viewOf(selected)?.noun || 'group') + tr('里', '')))
       if (names.length) cap.append(node('span', '', names.slice(0, 3).join('、') + (names.length > 3 ? ' …' : '')))
-      const g = galleryNode(selected, b.sent, at, old); el._gal.set(at, g)
-      box.append(cap, g); ans.append(box)
+      box.append(cap)
+      if (b.sent?.items?.length) { const g = galleryNode(selected, b.sent, at, old); el._gal.set(at, g); box.append(g) }
+      if (b.sentFiles?.length) { const f = sentFilesNode(selected, b.sentFiles, at + 'f', old); el._gal.set(at + 'f', f); box.append(f) }
+      ans.append(box)
+    }
+    if (b.named) {
+      const at = keyOf(b) + ':n', box = node('div', 'pj-sent'), cap = node('div', 'pj-cap')
+      cap.append(node('i', '', tr('回答里提到的文件', 'Files the answer names')))
+      box.append(cap)
+      if (b.named.media?.items?.length) { const g = galleryNode(selected, b.named.media, at, old); el._gal.set(at, g); box.append(g) }
+      if (b.named.files?.length) { const f = sentFilesNode(selected, b.named.files, at + 'f', old); el._gal.set(at + 'f', f); box.append(f) }
+      ans.append(box)
     }
     const doing = tr(b.doing, b.doingEn?.length ? b.doingEn : b.doing)
     if (running && doing?.length) ans.append(node('div', 'pj-doing', tr('正在：', 'Now: ') + doing.join(' · ')))
@@ -1099,7 +1114,7 @@ const projectPage = (() => {
     wanted.forEach((n, i) => { if (col.children[i] !== n) col.insertBefore(n, col.children[i] || null) })
     const live = new Set(wanted.map(n => n._key))
     for (const k of [...st.nodes.keys()]) if (!live.has(k)) st.nodes.delete(k)
-    unwatchGone()
+    unwatchGone(); releasePlayers()
     if (st.first || near) { flow.scrollTop = flow.scrollHeight; if (st.loaded && flow.clientHeight > 0) st.first = false }
     const problem = !online ? tr('连接已断开，显示的是最后收到的内容', 'Disconnected; showing what was last received')
       : st.storageError ? tr('对话记录没能写入磁盘，新的内容可能缺失', 'The conversation record could not be written; new content may be missing') : ''
@@ -1139,7 +1154,7 @@ const projectPage = (() => {
     try {
       const r = await api('/api/conversation?chatId=' + encodeURIComponent(chatId) + '&limit=40')
       mergeTail(st, Array.isArray(r.blocks) ? r.blocks : [], r.before || null)
-      st.loaded = true; st.error = ''; st.session = r.session || null; st.storageError = !!r.storageError
+      st.loaded = true; st.error = ''; st.session = r.session || null; st.storageError = !!r.storageError; st.canReveal = r.canReveal === true
     } catch (e) { st.error = said(e); if (!st.loaded) st.blocks = [] }
     finally { st.loading = false }
     if (chatId === selected) { paintFlow(); paintHead() }
@@ -1283,6 +1298,65 @@ const projectPage = (() => {
       setTimeout(() => URL.revokeObjectURL(url), 60e3)
     } catch { toast(tr('这个文件已经不在了', 'This file is no longer there'), 'err') }
   }
+  // A file under a turn (one the service sent, or one of the project its answer
+  // names), by the reference the service gave: fetched whole with this page's key.
+  const fetchRef = (chatId, ref) => fetch('/api/media?chatId=' + encodeURIComponent(chatId) + '&ref=' + encodeURIComponent(ref), { headers: { 'X-Sbot-Token': TOKEN } }).then(got)
+  async function downloadRef(chatId, f) {
+    try {
+      const url = URL.createObjectURL(await fetchRef(chatId, f.ref)), a = node('a')
+      a.href = url; a.download = f.name || 'file'; document.body.append(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60e3)
+    } catch { toast(tr('这个文件已经不在了', 'This file is no longer there'), 'err') }
+  }
+  async function reveal(chatId, f) {
+    try { await api('/api/media/reveal', 'POST', { chatId, ref: f.ref }) } catch (e) { toast(said(e), 'err') }
+  }
+  const revealWord = () => (typeof S !== 'undefined' && S?.hostPlatform === 'win32') ? tr('在资源管理器中显示', 'Show in Explorer') : tr('在访达中显示', 'Show in Finder')
+  // Videos and audio play in place once asked (fetched then, not before); any other file is a plate to download.
+  // Kept across redraws while the same files are listed, so a video that plays goes on playing.
+  function sentFilesNode(chatId, files, at, old) {
+    const sig = JSON.stringify([langOf(), files.map(f => [f.ref, f.show, f.open, f.size])])
+    const kept = old?._gal?.get(at)
+    if (kept && kept._sig === sig) return kept
+    const row = node('div', 'pj-files pj-sentfiles'); row._sig = sig
+    const local = !!chatOf(chatId).canReveal
+    for (const f of files) {
+      const one = node('div', 'pj-fone')
+      const key = node('button', 'pj-fchip'); key.type = 'button'
+      const playable = f.open && (f.show === 'video' || f.show === 'audio')
+      const small = sizeText(f.size) + (f.open ? '' : ' · ' + (local ? tr('点开在文件夹里看', 'shown in its folder') : tr('较大，在本机打开', 'open on its computer')))
+      key.append(node('span', 'pj-ext', playable ? '' : extText(f.name)), fnNode(f.name, small))
+      if (playable) { const ic = key.querySelector('.pj-ext'); ic.innerHTML = IC.play; ic.classList.add('pj-play') }
+      key.title = playable ? tr('播放 ', 'Play ') + f.name : f.open ? tr('下载 ', 'Download ') + f.name : local ? revealWord() : f.name
+      key.onclick = async () => {
+        if (playable) {
+          key.disabled = true
+          try {
+            const blob = await fetchRef(chatId, f.ref)
+            // Left the page while it came (another project, a redraw): nothing plays where it cannot be stopped.
+            if (!one.isConnected) return
+            const url = URL.createObjectURL(blob), media = node(f.show === 'video' ? 'video' : 'audio', 'pj-player')
+            media.controls = true; media.playsInline = true; media.src = url; media.title = f.name
+            players.set(url, media); one.replaceChild(media, key); media.play?.().catch(() => {})
+          } catch { key.disabled = false; toast(tr('这个文件已经不在了', 'This file is no longer there'), 'err') }
+        } else if (f.open) void downloadRef(chatId, f)
+        else if (local) void reveal(chatId, f)
+      }
+      one.append(key)
+      if (local && (f.open || playable)) {
+        const r = node('button', 'iconbtn sm pj-reveal'); r.type = 'button'; r.innerHTML = IC.folder
+        const tip = revealWord(); r.title = tip; r.setAttribute('aria-label', tip); r.onclick = () => void reveal(chatId, f)
+        one.append(r)
+      }
+      if (playable) {
+        const d = node('button', 'iconbtn sm pj-reveal'); d.type = 'button'; d.innerHTML = IC.download
+        const tip = tr('下载', 'Download'); d.title = tip; d.setAttribute('aria-label', tip); d.onclick = () => void downloadRef(chatId, f)
+        one.append(d)
+      }
+      row.append(one)
+    }
+    return row
+  }
   // The files a message carried that are not images.
   function filesNode(chatId, files) {
     const row = node('div', 'pj-files')
@@ -1306,7 +1380,10 @@ const projectPage = (() => {
     watched.add(tile); watcher.observe(tile)
   }
   function unwatchGone() { for (const tile of watched) if (!tile.isConnected) { watcher?.unobserve(tile); watched.delete(tile) } }
-  function unwatchAll() { watcher?.disconnect(); watcher = null; watched.clear() }
+  function unwatchAll() { watcher?.disconnect(); watcher = null; watched.clear(); releasePlayers() }
+  // A played video or audio holds its file in memory: let it go once its player has left the page.
+  const players = new Map() // blob url -> player
+  function releasePlayers() { for (const [url, el] of players) if (!el.isConnected) { el.removeAttribute('src'); el.load?.(); URL.revokeObjectURL(url); players.delete(url) } }
   // A single image takes its own shape within 360 by 280 once its size is known; remembered, so a redraw does not jump.
   const dims = new Map()
   function shape(tile, wh) {
@@ -1374,6 +1451,7 @@ const projectPage = (() => {
       if (b.type === 'turn') {
         (b.asks || []).forEach((a, i) => add(keyOf(b) + ':a' + i, a.media, a.sender || tr('有人', 'Someone'), b.ts, from))
         add(keyOf(b) + ':s', b.sent, 'SintBot', b.endedAt || b.ts, tr('发到', 'Sent to the ') + word(NOUN, viewOf(chatId)?.noun || 'group') + tr('里', ''))
+        add(keyOf(b) + ':n', b.named?.media, 'SintBot', b.endedAt || b.ts, tr('回答里提到的文件', 'Files the answer names'))
       } else add(keyOf(b), b.media, b.sender || (b.type === 'out' ? 'SintBot' : tr('有人', 'Someone')), b.ts, from)
     }
     return out

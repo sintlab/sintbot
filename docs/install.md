@@ -86,7 +86,7 @@ To add Slack to an installation that started with a local conversation, open **S
 
 ### Feishu
 
-Prerequisite: the Feishu app on your phone is signed in with an enterprise or team identity; a personal identity without an organization cannot scan, so create a team first (free). The app created by the scan belongs to the scanner's organization; approval depends on its policies.
+Prerequisite: scan with Feishu on your phone while it is on a team account; a personal account cannot host the bot. No team yet: tap your avatar, then Log in to more accounts, then Create new account, and choose the company, team or organization lead role. It is free and needs no verification. To work with colleagues, invite them into that team. The app created by the scan belongs to the scanner's organization; approval depends on its policies. If you scanned on a personal account, the page stops; make the team, then choose Scan again, which creates a new app.
 
 On the setup page, choose **Feishu** under **Chat platform**. Enter a project name (default `sintbot`, created under `~/Projects` with a `README.md`) or pick an existing folder, tick the basic option if you are not an organization administrator, then click Start. Scan the QR code on the page with Feishu and confirm on the phone. It then, in order: obtains the app credentials → runs the self-check → opens the contact range and visibility and publishes a version → creates a group and adds you → creates the project folder → writes `~/.sbot/config.json` → initializes the message journals, showing each result on the page. Once the scan is confirmed, the app exists in your organization; any later failed check stops before the folder and the configuration exist and the page offers Retry (it reuses the app already created, never a second one); if the group could not be created, the page asks you to create one by hand, add the bot, paste the group ID and continue.
 
@@ -96,7 +96,7 @@ When setup completes the service starts right away and the page switches to the 
 
 ### Start on this Mac without a chat platform
 
-If you have no company or team account, or just want to try it first, the setup page ends with "Use on this Mac first". It does not scan or create any app: it writes the configuration for the project chosen on the page, the service starts, and the console opens on that conversation's page. Say what you need there; Claude Code or Codex on this Mac works in the project folder and the answer comes back to the page. The transcript is stored in the data directory (`local-chats/` and `conversations/`), on this Mac only.
+If you have no Feishu team yet, or just want to try it first, the setup page ends with "Use on this Mac first". It does not scan or create any app: it writes the configuration for the project chosen on the page, the service starts, and the console opens on that conversation's page. Say what you need there; Claude Code or Codex on this Mac works in the project folder and the answer comes back to the page. The transcript is stored in the data directory (`local-chats/` and `conversations/`), on this Mac only.
 
 A conversation here runs through the same flow as a Feishu group: messages are registered, a task whose outcome is unknown is held for confirmation instead of being run again, and the commands listed by `/help` work. Unlike a group, the answer appears once the turn ends (the page shows a timer and Stop while it works), images and files are not supported yet, and there are no group message tools.
 

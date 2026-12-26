@@ -3,7 +3,9 @@
 // the console (src/ui/uploads.js keeps those): one a member sent in a Feishu
 // group is fetched from Feishu the first time the page asks for it and kept
 // here; one the service sent is kept as a copy when it went, with a line in
-// the conversation's list of sent images. A folder per conversation under the
+// the conversation's list of sent images. Any other file the service sent
+// (a video, a PDF, slides) is kept the same way, its line marked `file` with
+// its type and size, so the page can play or offer it. A folder per conversation under the
 // data directory's media/. Nothing here runs on its own: no timer, no
 // fetching ahead. Fetched copies share one cap and the least recently read go
 // first; sent copies stay until the project's files are cleared.
@@ -27,6 +29,19 @@ const MAX_SENT = 1000
 const MAX_WAITING = 32
 const SETTLE_MS = 5e3
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i
+// A sent file of any other kind: as big as a chat platform takes one (Slack, 50 MiB).
+const FILE_MAX_BYTES = 50 * 1024 * 1024
+// What a file is by its name's extension: the type it is served and played with.
+const TYPES = { mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', webm: 'video/webm',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
+  zip: 'application/zip', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint', doc: 'application/msword', xls: 'application/vnd.ms-excel', key: 'application/x-iwork-keynote-sffkey',
+  pages: 'application/vnd.apple.pages', numbers: 'application/vnd.apple.numbers' }
+const typeOf = name => TYPES[String(name).toLowerCase().match(/\.([a-z0-9]{1,8})$/)?.[1]] || 'application/octet-stream'
 
 const hash = text => createHash('sha256').update(text).digest('hex').slice(0, 32)
 const nameOf = chatId => SAFE_NAME.test(chatId) ? chatId : createHash('sha256').update(chatId).digest('hex')
@@ -65,16 +80,17 @@ function writeOnce(file, bytes) {
   fs.renameSync(part, file)
 }
 
-// An image the service sent, kept with the conversation: a copy, and a line
-// in its list. For the group tools too, which run apart from the service and
-// are given the data directory. Never throws: what fails is said in the log.
+// An image or a file the service sent, kept with the conversation: a copy,
+// and a line in its list. For the group tools too, which run apart from the
+// service and are given the data directory. Never throws: what fails is said in the log.
 function noteSent({ dir, chatId, file, now = Date.now, log = () => {} }) {
   try {
-    if (typeof dir !== 'string' || !path.isAbsolute(dir) || typeof chatId !== 'string' || !chatId || !IMAGE_EXT.test(String(file))) return false
+    if (typeof dir !== 'string' || !path.isAbsolute(dir) || typeof chatId !== 'string' || !chatId || typeof file !== 'string' || !path.isAbsolute(file)) return false
     const stat = plainFile(file)
-    if (!stat || stat.size < 1 || stat.size > MAX_BYTES) return false
+    if (!stat || stat.size < 1 || stat.size > FILE_MAX_BYTES) return false
     const bytes = fs.readFileSync(file)
-    if (!sniff(bytes.subarray(0, 12))) return false
+    // An image the page shows as one; anything else (an image too big or not what its name says included) as a file.
+    const image = IMAGE_EXT.test(file) && stat.size <= MAX_BYTES && !!sniff(bytes.subarray(0, 12))
     const folder = path.join(dir, nameOf(chatId)), id = createHash('sha256').update(bytes).digest('hex').slice(0, 32)
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 })
     if (!ownDir(dir) || !ownDir(folder)) return false
@@ -90,9 +106,15 @@ function noteSent({ dir, chatId, file, now = Date.now, log = () => {} }) {
         for (const name of fs.readdirSync(folder)) if (/^s-[0-9a-f]{32}$/.test(name) && !kept.has(name.slice(2))) { try { fs.rmSync(path.join(folder, name), { force: true }) } catch {} }
       }
     } catch {}
-    fs.appendFileSync(list, JSON.stringify({ ts: now(), id, name: path.basename(file).slice(0, 120) }) + '\n', { mode: 0o600 })
+    // A long name keeps its extension when cut; the type is the file's own.
+    const base = path.basename(file), ext = path.extname(base).slice(0, 12)
+    const name = base.length <= 120 ? base : base.slice(0, 120 - ext.length) + ext
+    // A name that says image while the bytes are none is a file of unknown type, not a broken picture.
+    const type = !image && IMAGE_EXT.test(file) && stat.size <= MAX_BYTES ? 'application/octet-stream' : typeOf(file)
+    fs.appendFileSync(list, JSON.stringify(image ? { ts: now(), id, name, from: file }
+      : { ts: now(), id, name, kind: 'file', type, size: stat.size, from: file }) + '\n', { mode: 0o600 })
     return true
-  } catch (error) { try { log(`Media · a sent image was not kept: ${error?.message || error}`) } catch {} return false }
+  } catch (error) { try { log(`Media · a sent file was not kept: ${error?.message || error}`) } catch {} return false }
 }
 
 function createMedia({ dir, inboxOf = () => null, readFeishu = null, canWrite = () => true, now = Date.now, log = () => {},
@@ -217,7 +239,13 @@ function createMedia({ dir, inboxOf = () => null, readFeishu = null, canWrite = 
       const inbox = inboxOf(chatId)
       return typeof inbox === 'string' && path.isAbsolute(inbox) ? served(path.join(inbox, a)) : null
     }
-    if (kind === 's' && b === undefined && SENT_ID.test(a || '')) return served(path.join(folderOf(chatId), 's-' + a))
+    // `s:<id>:<time>`: one send of a file, when the same bytes went more than once.
+    if (kind === 's' && (b === undefined || /^\d{1,16}$/.test(b)) && SENT_ID.test(a || '')) {
+      const copy = path.join(folderOf(chatId), 's-' + a), entry = sentEntry(chatId, a, b === undefined ? null : Number(b))
+      if (entry?.kind !== 'file') { const hit = served(copy); return hit && entry?.from ? { ...hit, from: entry.from } : hit }
+      const stat = ownDir(path.dirname(copy)) ? plainFile(copy) : null
+      return stat ? { path: copy, type: entry.type, size: stat.size, name: entry.name, from: entry.from } : null
+    }
     return null
   }
   // The images the service sent in the conversation from `from` to `to`, oldest first.
@@ -233,7 +261,13 @@ function createMedia({ dir, inboxOf = () => null, readFeishu = null, canWrite = 
         try { text = fs.readFileSync(file, 'utf8') } catch { continue }
         for (const line of text.split('\n')) {
           if (!line) continue
-          try { const e = JSON.parse(line); if (Number.isFinite(e?.ts) && SENT_ID.test(e?.id) && typeof e.name === 'string') entries.push({ ts: e.ts, id: e.id, name: e.name }) } catch {}
+          try {
+            const e = JSON.parse(line)
+            if (!Number.isFinite(e?.ts) || !SENT_ID.test(e?.id) || typeof e.name !== 'string') continue
+            entries.push(e.kind === 'file' && typeof e.type === 'string' && Number.isSafeInteger(e.size)
+              ? { ts: e.ts, id: e.id, name: e.name, kind: 'file', type: e.type, size: e.size, from: typeof e.from === 'string' ? e.from : null }
+              : { ts: e.ts, id: e.id, name: e.name, ...(typeof e.from === 'string' ? { from: e.from } : {}) })
+          } catch {}
         }
       }
       hit = { sig, entries: entries.sort((x, y) => x.ts - y.ts).slice(-MAX_SENT) }
@@ -241,6 +275,12 @@ function createMedia({ dir, inboxOf = () => null, readFeishu = null, canWrite = 
       for (const key of lists.keys()) { if (lists.size <= 64) break; lists.delete(key) }
     }
     return hit.entries.filter(e => e.ts >= from && e.ts <= to)
+  }
+  // The line of the list for this send (at `ts`), or the newest that names this copy.
+  function sentEntry(chatId, id, ts = null) {
+    const all = sent(chatId)
+    for (let i = all.length - 1; i >= 0; i--) if (all[i].id === id && (ts === null || all[i].ts === ts)) return all[i]
+    return null
   }
   function files(chatId) {
     const folder = folderOf(chatId)
@@ -284,4 +324,4 @@ function createMedia({ dir, inboxOf = () => null, readFeishu = null, canWrite = 
   return { open, sent, usage, clear, retire, noteSent: (chatId, file) => noteSent({ dir, chatId, file, now, log }) }
 }
 
-module.exports = { createMedia, noteSent, sniff }
+module.exports = { createMedia, noteSent, sniff, typeOf, headOf, FILE_MAX_BYTES }

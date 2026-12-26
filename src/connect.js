@@ -570,7 +570,9 @@ async function connectFlow(argv, d, abort) {
     if (!identity.openId) assertOk(await client.request({ method: 'GET', url: '/open-apis/bot/v3/info' }), 'bot identity')
     plan = decide('token', {})
   } catch (error) { plan = decide('token', failureInput(error, larkErrMsg)) }
-  if (plan.verdict === 'stop') return 1
+  // A scan on a personal account made an app that never works: the core says
+  // the next attempt scans anew, so a caller that reuses apps forgets this one.
+  if (plan.verdict === 'stop') { if (plan.rescan === true) d.onRescan?.({ appId }); return 1 }
   if (interrupted()) return EXIT_INTERRUPTED
 
   // Step 2b: app enabled, waiting for an organization review when there is one.

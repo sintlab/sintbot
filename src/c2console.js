@@ -1,5 +1,6 @@
 'use strict'
 
+const fs = require('node:fs')
 const path = require('node:path')
 const { createUiServer } = require('./ui/serverbase')
 const { START_PATH, CALLBACK_PATH } = require('./ui/feishulogin')
@@ -109,6 +110,8 @@ const WRITE_PATHS = ['/api/wecom/attach', '/api/wecom/attach/cancel', '/api/weco
   '/api/local/send',
   // A file for the next message (its bytes are the body), and taking away a conversation's files.
   '/api/upload', '/api/uploads/clear',
+  // A file under a turn shown in its folder, for a page on this machine only (serverbase checks).
+  '/api/media/reveal',
   // Seal a held group: only offered where launchd starts the service again
   // after the stop (see src/c2consoleseal.js).
   '/api/groups/seal',
@@ -465,6 +468,78 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     if (own.length) { try { pics = gallery([...own.map(f => ({ ref: 'u:' + f.id, name: f.name })), ...(images?.items || [])]) } catch { pics = images } }
     return { text, ...(rest.length ? { files: rest } : own.length && !pics ? { files } : {}), ...(pics ? { media: pics } : {}) }
   }
+  // Files under a turn: each one's type and size from the host, how it is shown from the core
+  // (with `named`, also which of the files an answer names are listed).
+  const { typeOf: fileType, headOf, sniff } = require('./ui/media')
+  // Asked in batches of 100, the most the core takes at once (a named list is one batch: at most 32 names).
+  function fileItems(list, named = false) {
+    const out = []
+    for (let at = 0; at < list.length; at += 100) {
+      const part = list.slice(at, at + 100)
+      try {
+        const { items } = conversationStep({ op: 'files', items: part.map(f => ({ type: f.type, size: f.size })), ...(named ? { named: true } : {}) })
+        part.forEach((f, i) => out.push({ ref: f.ref, name: f.name, size: f.size, type: f.type, show: items[i].show, open: items[i].open,
+          ...(named ? { listed: items[i].listed } : {}) }))
+      } catch { /* this batch is not shown */ }
+    }
+    return out
+  }
+  // The system's own spelling of a path (on macOS its case too), so one file is one path.
+  const realDir = dir => { try { return fs.realpathSync.native(dir) } catch { return null } }
+  // A file of the project folder `root` (its real path) as the core reads one an answer names, links
+  // followed: a plain file whose real path is one too (no link out of the folder or to a hidden file).
+  function projectFile(workdir, root, rel) {
+    if (!root) return null
+    try {
+      const file = fs.realpathSync.native(path.join(workdir, ...rel.split('/')))
+      if (!file.startsWith(root + path.sep)) return null
+      const real = path.relative(root, file).split(path.sep).join('/')
+      if (real !== rel && conversationStep({ op: 'paths', text: '`' + real + '`', dir: workdir }).paths[0] !== real) return null
+      const stat = fs.statSync(file)
+      return stat.isFile() ? { path: file, size: stat.size } : null
+    } catch { return null }
+  }
+  // What a file is by its name, except a picture's name on bytes that are none.
+  function projectType(file, rel) {
+    const type = fileType(rel)
+    return type.startsWith('image/') && !sniff(headOf(file)) ? 'application/octet-stream' : type
+  }
+  // A path the page gives back is taken only as the core reads one in an answer.
+  function namedFile(chatId, rel) {
+    const workdir = getConfig().groups?.[chatId]?.workdir
+    if (typeof workdir !== 'string' || typeof rel !== 'string' || !rel) return null
+    try { if (conversationStep({ op: 'paths', text: '`' + rel + '`', dir: workdir }).paths[0] !== rel) return null } catch { return null }
+    return projectFile(workdir, realDir(workdir), rel)
+  }
+  // The project files an answer names that are there and the core lists, but none the turn sent already.
+  // A closed turn's list is kept a minute: a page is read again every second or so while a task runs.
+  const namedCache = new Map()
+  // The project files a page was given for each conversation: the only ones it may fetch or show in their folder.
+  const namedShown = new Map() // chatId -> Set of paths
+  function noteShown(chatId, files) {
+    let set = namedShown.get(chatId)
+    if (!set) { set = new Set(); namedShown.set(chatId, set) }
+    for (const f of files) { set.delete(f.ref); set.add(f.ref) }
+    for (const k of set) { if (set.size <= 2000) break; set.delete(k) }
+  }
+  function namedFiles(chatId, turnId, workdir, root, reply, sentFrom) {
+    if (typeof workdir !== 'string' || !workdir || !root || typeof reply !== 'string' || !reply) return []
+    const key = chatId + '\n' + turnId + '\n' + workdir + '\n' + reply.length + '\n' + [...sentFrom].join('\n')
+    const hit = namedCache.get(key)
+    if (hit && now() - hit.at < 60e3) { noteShown(chatId, hit.files); return hit.files }
+    let rels = []
+    try { rels = conversationStep({ op: 'paths', text: reply, dir: workdir }).paths } catch { rels = [] }
+    const found = [], seen = new Set(sentFrom)
+    for (const rel of rels) {
+      const file = projectFile(workdir, root, rel)
+      // One file named twice (another case, a link in the project to it) is listed once.
+      if (file && !seen.has(file.path)) seen.add(file.path), found.push({ ref: 'p:' + rel, name: path.basename(rel), type: projectType(file.path, rel), size: file.size })
+    }
+    const files = found.length ? fileItems(found, true).filter(f => f.listed).map(({ listed, ...f }) => f) : []
+    namedCache.delete(key); namedCache.set(key, { at: now(), files }); noteShown(chatId, files)
+    for (const k of namedCache.keys()) { if (namedCache.size <= 500) break; namedCache.delete(k) }
+    return files
+  }
   function conversationPage(chatId, { before = null, limit } = {}) {
     const cfg = getConfig()
     if (typeof chatId !== 'string' || !chatId || !Object.hasOwn(cfg.groups || {}, chatId) || !conversations) return null
@@ -525,6 +600,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     let sent = []
     try { sent = media && starts.length ? media.sent(chatId, Math.min(...starts), now()) : [] } catch { sent = [] }
     const { blocks } = conversationStep({ op: 'page', lines: metas, sent: sent.map(e => e.ts) })
+    const workdir = cfg.groups?.[chatId]?.workdir, root = typeof workdir === 'string' ? realDir(workdir) : null
     const inbox = media ? inboxOf(chatId) || null : null
     const groupStore = bindings().get(chatId)?.engine?.store || store
     let stats = null
@@ -537,11 +613,25 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
         if (block.show !== 'turn') {
           return { id: line.id, type: line.t, ts: line.ts, tone: block.tone, sender: line.sender || '', ...shown(chatId, filesDir, inbox, line.text) }
         }
+        // What it sent: images in the gallery, other files as the core shows them; then the project files its answer names.
+        const went = block.sent.map(i => sent[i])
+        // Each send its own reference (the same bytes may have gone from two places, with two names).
+        const sentFiles = fileItems(went.filter(e => e.kind === 'file').map(e => ({ ref: 's:' + e.id + ':' + e.ts, name: e.name, type: e.type, size: e.size })))
+        const sentFrom = new Set(went.filter(e => e.from).map(e => { try { return fs.realpathSync.native(e.from) } catch { return e.from } }))
+        const named = open ? [] : namedFiles(chatId, line.id, workdir, root, line.reply, sentFrom)
+        const tiles = [...went.filter(e => e.kind !== 'file').map(e => ({ ref: 's:' + e.id, name: e.name })),
+          ...sentFiles.filter(f => f.show === 'image').map(f => ({ ref: f.ref, name: f.name }))]
         let pics = null
-        if (block.sent.length) { try { pics = gallery(block.sent.map(i => ({ ref: 's:' + sent[i].id, name: sent[i].name }))) } catch { pics = null } }
+        if (tiles.length) { try { pics = gallery(tiles) } catch { pics = null } }
+        const namedTiles = named.filter(f => f.show === 'image').map(f => ({ ref: f.ref, name: f.name }))
+        let namedPics = null
+        if (namedTiles.length) { try { namedPics = gallery(namedTiles) } catch { namedPics = null } }
+        const sentRest = sentFiles.filter(f => f.show !== 'image'), namedRest = named.filter(f => f.show !== 'image')
         return { id: line.id, type: 'turn', ts: line.ts, open, bare, tone: block.tone, tag: block.tag, parts: block.parts,
           asks: asked(line).map(m => ({ id: m.sourceMessageId || m.id, sender: m.sender, state: m.state, ...shown(chatId, filesDir, inbox, m.text) })),
           ...(pics ? { sent: pics } : {}),
+          ...(sentRest.length ? { sentFiles: sentRest } : {}),
+          ...(namedPics || namedRest.length ? { named: { ...(namedPics ? { media: namedPics } : {}), files: namedRest } } : {}),
           notes: block.notes.map(at => ({ id: lines[at].line.id, ts: lines[at].line.ts, text: lines[at].line.text })),
           reply: line.reply, err: line.err, tools: line.tools, milestones: line.milestones,
           doing: Array.isArray(line.doing) ? line.doing : [], doingEn: Array.isArray(line.doingEn) ? line.doingEn : [], tokens: line.tokens, subs: line.subs,
@@ -560,7 +650,30 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     conversationPage,
     serves: servesChat,
     // An image the page names (src/ui/media.js): null when this run keeps none.
-    media: media ? { open: (chatId, ref, opts) => servesChat(chatId) ? media.open(chatId, ref, opts) : Promise.resolve(null) } : null,
+    // `p:<path>`: a file of the project an answer names, read in place (no bigger than the page may fetch).
+    media: media ? {
+      open: async (chatId, ref, opts) => {
+        if (!servesChat(chatId)) return null
+        if (typeof ref === 'string' && ref.startsWith('p:')) {
+          if (!namedShown.get(chatId)?.has(ref)) return null
+          const rel = ref.slice(2), file = namedFile(chatId, rel)
+          if (!file) return null
+          const type = projectType(file.path, rel)
+          // A project file may change under the same path: never kept by the browser.
+          return fileItems([{ ref, name: path.basename(rel), type, size: file.size }])[0]?.open ? { path: file.path, type, size: file.size, fresh: true } : null
+        }
+        return media.open(chatId, ref, opts)
+      },
+      // Where a file under a turn is on this machine, to show it in its folder: a sent one where it was sent from while it is there.
+      locate: async (chatId, ref) => {
+        if (!servesChat(chatId) || typeof ref !== 'string') return null
+        if (ref.startsWith('p:')) return namedShown.get(chatId)?.has(ref) ? namedFile(chatId, ref.slice(2))?.path || null : null
+        const kept = await media.open(chatId, ref)
+        if (!kept) return null
+        try { if (kept.from && fs.lstatSync(kept.from).isFile()) return kept.from } catch {}
+        return kept.path
+      },
+    } : null,
     // Files given with messages (src/ui/uploads.js): null when this run keeps none.
     files: uploads ? {
       limits: uploads.limits,

@@ -117,6 +117,27 @@ function describeTool(name, input = {}, lang = 'zh') {
     default: return null
   }
 }
+// What a kind of tool is, in a word, for a count of the tools a turn used (the
+// console's "Used: …" line): the same table as describeTool, without the file.
+// A plugin is named by its server; a tool not in the table gives null.
+function toolWord(name, lang = 'zh') {
+  const n = String(name || '')
+  const mcp = /^mcp__(.+?)__/.exec(n)
+  const en = lang === 'en'
+  if (mcp) return (en ? 'plugin ' : '插件 ') + mcp[1]
+  switch (n) {
+    case 'Read': return en ? 'files read' : '看文件'
+    case 'Edit': case 'MultiEdit': case 'NotebookEdit': return en ? 'edits' : '改文件'
+    case 'Write': return en ? 'files written' : '写文件'
+    case 'Delete': return en ? 'files deleted' : '删文件'
+    case 'Bash': return en ? 'commands' : '跑命令'
+    case 'Glob': case 'Grep': case 'FileSearch': return en ? 'code searches' : '搜代码'
+    case 'WebFetch': case 'WebSearch': return en ? 'web lookups' : '查网页'
+    case 'Task': case 'Agent': return en ? 'subtasks' : '派子任务'
+    case 'MCP': return en ? 'plugin' : '插件'
+    default: return null
+  }
+}
 // ── 确定性里程碑 ──────────────────────────────────────────────────────────────
 // 「最近在做」只滚最近 3 条,回答的是「还活着吗」;这里回答「做到哪了」:从工具调用里只认**交付类**
 // 动作(写 / 改文件 · 发到群 · 上画布 / 生图 / 预览 · git 提交推送 · 出 PDF),累积、去重、封顶,
@@ -225,5 +246,5 @@ function pushDoing(list, d) {
   return list
 }
 
-module.exports = { T, T_EN, textsFor, humanDur, MILESTONE_MAX, milestonesOf, renderMilestones,
-  stripMilestones, describeTool, autoMilestone, pushDoing, agentRowText }
+module.exports = { T, T_EN, textsFor, humanDur, MILESTONE_MAX, milestonesOf, renderMilestones, scanMilestoneLines,
+  stripMilestones, describeTool, toolWord, autoMilestone, pushDoing, agentRowText }

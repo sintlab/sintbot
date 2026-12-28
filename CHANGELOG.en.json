@@ -1,5 +1,28 @@
 [
   {
+    "version": "1.6.6",
+    "date": "2026-12-28",
+    "name": "Progress and subagents in the console conversation",
+    "items": [
+      {
+        "t": "Progress and subagents in the console conversation",
+        "d": "Under a running task’s answer the console shows what it is doing now and the main agent with each subagent: model, what it is on and how long it has run, as on the Feishu reply card, and says so when nothing has happened for two minutes. Steps such as editing or sending a file and committing code are listed in “Process” too; before, only the progress lines the model wrote were. Once it is done, open “Process” to see every step, whether each subagent finished, and the tools it used."
+      },
+      {
+        "t": "Quote part of a message",
+        "d": "Select part of an answer or a message and click “Quote”: it goes with your next message, shown above the box, and you can remove it; the quote key under an answer quotes all of it (the first 1,000 characters of a long one). Once sent, the message shows the quote above its words; click it to go to what was quoted. Before, quoting took the first three lines of the answer’s source into the box."
+      },
+      {
+        "t": "A leaner conversation page",
+        "d": "An answer no longer repeats its progress lines at the top; there is one Stop key, at the top of the page; under an answer the model and depth come first, then the tokens, with the cache in the tooltip; the line under the box is shorter."
+      },
+      {
+        "t": "What to do with a file that is too large",
+        "d": "When an attachment is over 25 MB and cannot be uploaded, the box says to put the file in the project folder and write its path in the message, and it reads it from there."
+      }
+    ]
+  },
+  {
     "version": "1.6.5",
     "date": "2026-12-26",
     "name": "Files the bot sent, in the console",

@@ -159,6 +159,21 @@ function agentRows(state, brain, lang = 'zh', now = Date.now()) {
     main: brain ? { model: brain.model || '', effort: brain.effort || '', speed: brain.speed === 'fast' ? 'fast' : '' } : null })
   return { lines: view.rows.map(row => progress.agentRowText(row, { lang, name: modelName })), running: view.running, total: view.total }
 }
+// The same rows for the console's conversation page, as facts it draws: the
+// model by its display name, and when each subagent started (the page keeps
+// its time running). With them how many subagents the turn started, and
+// every one of them, running or ended, for the "process" fold once it ends.
+const cleanName = value => String(value || '').replace(/[\x00-\x1f\x7f[\]]/g, '').replace(/\s+/g, ' ').trim()
+function consoleAgents(state, brain, lang = 'zh', now = Date.now()) {
+  const view = agentsView({ state: state || null, now,
+    main: brain ? { model: brain.model || '', effort: brain.effort || '', speed: brain.speed === 'fast' ? 'fast' : '' } : null })
+  const name = id => (id ? cleanName(modelName(id, lang)) : '')
+  return { total: view.total, running: view.running,
+    rows: view.rows.map(row => ({ role: row.role, lead: row.lead, model: name(row.model), effort: row.effort, speed: row.speed,
+      title: row.title, since: row.ms == null ? null : now - row.ms })),
+    list: view.list.map(item => ({ title: item.title, model: name(item.model), effort: item.effort,
+      since: now - item.ms, ms: item.done ? item.ms : null, done: item.done })) }
+}
 // Group texts name the project by its folder only, never by a machine path.
 function projectName(group, lang = 'zh') {
   return String(group?.workdir || '').split(/[\\/]/).filter(Boolean).pop() || pick(lang, '（未设）', '(not set)')
@@ -3060,6 +3075,8 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       // lines). What it is doing now is in its pulse line, as on a card.
       const plainSteps = []
       let plainSettled = 0 // how much of the streamed text is whole lines
+      let stepsTold = 0 // how many of them the console was told
+      rt.v2ConsoleSteps = () => plainSteps
       const addPlainStep = m => {
         if (m && !plainSteps.includes(m) && plainSteps.length < 2 * progress.MILESTONE_MAX) plainSteps.push(m)
       }
@@ -3080,6 +3097,23 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       // redacted here.
       const splitStatus = job.platform?.features?.cardStatus === true
       let agentRowsFailed = false
+      // The console is told who is working when it changes (and once at the
+      // start, the main agent alone). A failure leaves the rows out of the
+      // page for this turn, as on the card.
+      let consoleAgentsFailed = false
+      const tellConsoleAgents = () => {
+        if (consoleAgentsFailed || rt.v2RunnerGeneration !== generation) return
+        let agents
+        try { agents = consoleAgents(rt.v2Agents, rt.v2Brain, this._chatLang(chatId)) } catch (error) {
+          consoleAgentsFailed = true
+          try { this.log(`who is working is not shown in the console for this turn: ${error?.message || error}`) } catch {}
+          return
+        }
+        // A subagent's task words are covered as the card covers them (phone numbers and emails too unless the group shows them).
+        const cover = value => { const v = redactStatus(value); return typeof v === 'string' ? v : '' }
+        agents = { ...agents, rows: agents.rows.map(row => ({ ...row, title: cover(row.title) })), list: agents.list.map(item => ({ ...item, title: cover(item.title) })) }
+        this._observeActivity('observe', { chatId, receiptId, generation, event: { type: 'agents' }, agents })
+      }
       const redactStatus = line => redact(line, { pii: job.group?.redactPii !== false })
       const whoLines = () => {
         if (agentRowsFailed) return []
@@ -3198,7 +3232,9 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
           // The model's own `>> ` lines come before the tools it then calls.
           // The last line of the stream may still grow: a line counts once a
           // newline or a tool call follows it.
-          if (plain) {
+          // Kept on every platform: the console's conversation page lists
+          // them as they come, the progress message of a plain platform too.
+          {
             const buffer = projection.streamSnapshot().bufferText
             const settled = event.tools && event.tools.length ? buffer.length : buffer.lastIndexOf('\n') + 1
             if (settled > plainSettled) {
@@ -3216,7 +3252,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
               if (event.sub !== true) progress.pushDoing(rt.v2DoingEn ||= [], progress.describeTool(tool.name, tool.input, 'en'))
               const auto = progress.autoMilestone(tool.name, tool.input, this._chatLang(chatId))
               pushAuto(auto)
-              if (plain) addPlainStep(auto)
+              addPlainStep(auto)
             }
           }
           // Sent only when a step changed; the pulse keeps the time and what it is doing.
@@ -3412,6 +3448,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       // A delay past the timer maximum fires after 1 ms; the deadline check
       // above re-arms an early callback, so the clamp keeps the same deadline.
       capTimer = timeoutDeadlineAt !== null ? setTimeout(onHardDeadline, Math.min(timeoutMs, MAX_TIMER_MS)) : null
+      tellConsoleAgents()
       const input = prepareC2RunnerInput({ prompt,
         appendSystemPrompt: SYSTEM_APPENDIX, msg: job.msg, group: job.group,
         provider, config: this.cfg, brain: { model: rt.v2Brain.model, effort: rt.v2Brain.effort,
@@ -3430,8 +3467,11 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
             const sofar = projection.streamSnapshot().bufferText, trimmed = sofar.trim()
             text = !trimmed || NO_REPLY.startsWith(trimmed) ? '' : progress.stripMilestones(sofar.replace(/(^|\n)[ \t]*>[^\n]*$/, '$1'))
           }
+          // The steps so far (tool milestones and the model's `>> ` lines, in
+          // the order they came) whenever one was added.
+          const steps = plainSteps.length !== stepsTold ? (stepsTold = plainSteps.length, plainSteps.map(redactStatus).filter(m => typeof m === 'string' && m.trim())) : undefined
           this._observeActivity('observe', { chatId, receiptId, generation, event,
-            doing: rt.v2Doing, doingEn: rt.v2DoingEn, milestones: event.text?.includes('>>') ? progress.milestonesOf(projection.streamSnapshot().bufferText) : undefined,
+            doing: rt.v2Doing, doingEn: rt.v2DoingEn, milestones: steps, alive: event.type === 'assistant',
             // Phone numbers and emails covered as on the card, unless the group shows them.
             ...(text === undefined ? {} : { text, pii: job.group?.redactPii !== false }) })
         },
@@ -3443,6 +3483,7 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
             if (rt.v2RunnerGeneration === generation && event.state && typeof event.state === 'object') {
               rt.v2Agents = event.state
               kickAgents()
+              tellConsoleAgents()
               if (plain && !progressClosed()) plain.request()
             }
             return
@@ -3777,6 +3818,10 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
         ...progress.milestonesOf(payload.bufferText)]
         .filter((m, i, a) => a.indexOf(m) === i).map(redactMilestone)
         .filter(m => typeof m === 'string' && m.trim())
+      // The console lists the same steps in the order they came, with any
+      // the answer adds at its end.
+      const consoleSteps = [...(rt.v2ConsoleSteps?.() || [])]
+      for (const m of [...(rt.v2AutoMilestones || []), ...progress.milestonesOf(payload.bufferText)]) if (!consoleSteps.includes(m)) consoleSteps.push(m)
       this._observeActivity('sending', { chatId, receiptId })
       const completed = await path.complete({ payload, replyText, paused,
         footer, footerDetail, milestones })
@@ -3796,6 +3841,7 @@ async completeDurableV2CardTurn({ chatId, receiptId, turnToken, effectId,
         reply: groupReply,
         err: quotaFailure ? this._quotaNoticeText(chatId, T) : closedFailure ? terminalReplyText(payload) : '',
         tokens: rt.v2UsageDecision?.tokens || null, sessionId: projected.display.sessionId,
+        milestones: consoleSteps.map(redactMilestone).filter(m => typeof m === 'string' && m.trim()),
         ...(rt.v2TurnSubs ? { subs: rt.v2TurnSubs } : {}) })
       const after = authority.snapshot()
       const queue = after.state?.lanes?.queue?.[chatId]?.queue

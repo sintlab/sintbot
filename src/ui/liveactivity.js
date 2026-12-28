@@ -26,6 +26,28 @@ function subsOf(subs) {
   return out
 }
 
+// Who is working in a running turn, as the engine told it (the binary core's
+// rows, src/core/v2engine.js consoleAgents): bounded and covered like the
+// rest of the row, and saved with it. While it runs the row has the rows and
+// every subagent so far; when it ends the subagents it started stay with it
+// as `subagents` (how long each ran and whether it ended), the rows go.
+const MAX_ROWS = 40, MAX_LISTED = 50
+const when = n => Number.isFinite(n) && n >= 0 ? n : null
+function agentsOf(agents) {
+  if (!agents || typeof agents !== 'object' || !Array.isArray(agents.rows)) return null
+  return { total: finite(agents.total) ? agents.total : 0, running: finite(agents.running) ? agents.running : 0,
+    rows: agents.rows.slice(0, MAX_ROWS).filter(r => r && typeof r === 'object').map(r => ({ role: r.role === 'main' ? 'main' : 'sub',
+      lead: clean(r.lead, 40), model: clean(r.model, 80), effort: clean(r.effort, 20), speed: r.speed === 'fast' ? 'fast' : '',
+      title: clean(r.title, 160), since: when(r.since) })) }
+}
+// Past MAX_LISTED the ones that did not finish are kept first, then in the order they began.
+function listOf(list) {
+  const all = (Array.isArray(list) ? list : []).filter(a => a && typeof a === 'object')
+  const kept = all.length <= MAX_LISTED ? all : [...all.filter(a => a.done !== true), ...all.filter(a => a.done === true)].slice(0, MAX_LISTED).sort((x, y) => all.indexOf(x) - all.indexOf(y))
+  return kept.map(a => ({
+    title: clean(a.title, 160), model: clean(a.model, 80), effort: clean(a.effort, 20), since: when(a.since), ms: when(a.ms), done: a.done === true }))
+}
+
 // onClose({ status, err }) hears each turn the moment its row closes (once per
 // row; a restart's 'unknown' marking of rows left open is not a close here).
 // onTurn(row) is handed a copy of each closed row to keep elsewhere (the
@@ -159,7 +181,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     else contexts.set(chatId, { ...prior, generation, quality: 'previous' })
     touch(row, true)
   }
-  function observe({ chatId, receiptId, generation, event, doing, doingEn, milestones, text, pii = true }) {
+  function observe({ chatId, receiptId, generation, event, doing, doingEn, milestones, agents, alive = false, text, pii = true }) {
     const row = locate(chatId, receiptId)
     if (!row || row.generation !== generation || CLOSED.has(row.status)) return
     if (typeof text === 'string') said(row, text, pii !== false)
@@ -182,15 +204,28 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     }
     if (doing) row.doing = doing.map(x => clean(x, 160)).slice(-3)
     if (doingEn) row.doingEn = doingEn.map(x => clean(x, 160)).slice(-3)
-    if (milestones) row.milestones = milestones.map(x => clean(x, 200)).slice(-12)
+    if (milestones) row.milestones = milestones.map(x => clean(x, 200)).slice(0, 24)
+    const who = agentsOf(agents)
+    if (who) { row.agents = who; row.agentList = listOf(agents.list) }
+    // When it last did anything: the page says how long it has been quiet. A
+    // turn that only thinks changes nothing else, so this alone is told at
+    // most every 30 seconds.
+    let aliveDue = false
+    if (alive) { row.aliveAt = now(); aliveDue = !(row.aliveTold >= 0) || row.aliveAt - row.aliveTold >= 30_000 }
     // The rows carry no text of the answer while it is written (that is `said`, above): only milestones and tool descriptions.
-    if (compact || measured || event.tools?.length || milestones)
-      touch(row, compact, !!event.tools?.length || !!milestones)
+    if (compact || measured || event.tools?.length || milestones || who || aliveDue) {
+      if (row.aliveAt) row.aliveTold = row.aliveAt
+      touch(row, compact, !!event.tools?.length || !!milestones || !!who)
+    }
   }
-  function finish({ chatId, receiptId, status, reply, err, tokens, sessionId, subs }) {
+  function finish({ chatId, receiptId, status, reply, err, tokens, sessionId, subs, milestones }) {
     const row = locate(chatId, receiptId)
     if (!row || CLOSED.has(row.status)) return
     row.status = status; row.endedAt = now(); row.ms = row.startedAt ? row.endedAt - row.startedAt : 0
+    if (Array.isArray(milestones)) row.milestones = milestones.map(x => clean(x, 200)).slice(0, 24)
+    // The subagents it started, each with how long it ran (one still running ran until now).
+    if (row.agentList?.length) row.subagents = row.agentList.map(a => ({ ...a, ms: a.ms ?? (a.since != null ? Math.max(0, row.endedAt - a.since) : null) }))
+    delete row.agents; delete row.agentList; delete row.aliveTold
     live.delete(key(row.chatId, row.id))
     row.reply = clean(reply); row.err = clean(err, 1000); row.tokens = tokens || null
     const subagents = subsOf(subs)
@@ -215,7 +250,7 @@ function createLiveActivity({ file, now = Date.now, log = () => {}, canWrite = (
     }
   }
   const summary = row => {
-    const { messages, reply, tools, milestones, receiptIds, generation, sessionId, recorded, ...rest } = row
+    const { messages, reply, tools, milestones, receiptIds, generation, sessionId, recorded, agents, agentList, subagents, aliveTold, ...rest } = row
     return { ...rest, preview: (row.err || reply || '').slice(0, 160), messageCount: messages.length,
       kind: CLOSED.has(row.status) ? 'done' : 'start', details: true }
   }

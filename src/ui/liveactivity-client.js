@@ -361,7 +361,6 @@ const projectPage = (() => {
       .pj-hd b{flex:none;font-size:13px;font-weight:600;color:var(--pj-strong)}.pj-hd time,.pj-hd .pj-dur{flex:none;font:400 11px/18px var(--mono);color:var(--faint);font-variant-numeric:tabular-nums}
       .pj-tag{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:11px;line-height:18px;color:var(--dim)}
       .pj-tag[data-tone=busy]{color:var(--ember)}.pj-tag[data-tone=att]{color:var(--fail)}
-      .pj-stop{flex:none;margin-left:auto;width:24px;height:24px}.pj-stop .ic{--s:12}
       .pj-proc{flex:0 1 auto;min-width:0;display:inline-flex;align-items:center;gap:6px;height:22px;font:400 11px/18px var(--mono);color:var(--faint)}
       .pj-proc span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       button.pj-proc{appearance:none;margin-left:-6px;padding:0 6px;border:0;border-radius:var(--r-ctl);background:none;cursor:pointer;transition:var(--tr-ui)}
@@ -370,7 +369,38 @@ const projectPage = (() => {
       button.pj-proc[aria-expanded=true]:before{transform:rotate(45deg)}
       .pj-steps{margin:0 0 2px;padding:4px 10px;border-left:1px solid var(--line-hi);display:flex;flex-direction:column;gap:3px;font-size:12px;line-height:18px;color:var(--dim)}
       .pj-steps .pj-tools{font-family:var(--mono);font-size:11px;color:var(--faint);white-space:normal;word-break:break-word}
-      .pj-doing{align-self:flex-start;max-width:100%;padding:3px 10px;border-radius:4px;background:var(--pj-block);box-shadow:var(--pj-block-edge);font:400 11px/18px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .pj-steps .pj-agent{display:grid;grid-template-columns:minmax(0,9.5rem) minmax(0,18rem) 4.5rem auto;justify-content:start;column-gap:10px;font:400 11px/18px var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
+      .pj-steps .pj-agent>span:nth-child(3){text-align:right}.pj-steps .pj-agent b{font:400 12px/18px var(--sans);color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pj-steps .pj-agent i{font-style:normal;color:var(--faint)}.pj-steps .pj-agent i[data-s=cut]{color:var(--dim)}
+      .pj-steps .pj-cap2{margin-top:6px;font-size:11px;line-height:16px;color:var(--faint)}
+      .pj-st{width:fit-content;max-width:100%;display:grid;grid-template-columns:auto auto minmax(0,max-content) minmax(6em,1fr) auto;column-gap:10px;padding:7px 12px 6px;border-radius:4px;background:var(--pj-block);box-shadow:var(--pj-block-edge);font:400 11px/24px var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
+      .pj-st .pj-now{grid-column:1/-1;display:flex;gap:8px;min-width:0;line-height:19px;white-space:nowrap;overflow:hidden}.pj-st .pj-now>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+      .pj-st .pj-now+span{margin-top:3px}.pj-st .pj-now:not(:last-child){padding-bottom:4px;border-bottom:1px solid var(--pj-rule)}
+      .pj-st .pj-now i,.pj-st .pj-now em{flex:none;font-style:normal;color:var(--faint)}
+      .pj-st .pj-ld{display:flex;align-self:stretch;--tl:color-mix(in srgb,var(--faint) 70%,transparent)}
+      .pj-st .pj-ld i{position:relative;flex:none;width:14px}.pj-st .pj-ld i:last-child{flex:1 0 14px}
+      .pj-st .pj-ld i:before,.pj-st .pj-ld i:after{content:'';position:absolute}
+      .pj-st .pj-ld i[data-k=pipe]:before,.pj-st .pj-ld i[data-k=mid]:before{left:5px;top:0;bottom:0;border-left:1px solid var(--tl)}
+      .pj-st .pj-ld i[data-k=end]:before{left:5px;top:0;height:50%;border-left:1px solid var(--tl)}
+      .pj-st .pj-ld i[data-k=mid]:after,.pj-st .pj-ld i[data-k=end]:after{left:5px;right:0;top:50%;border-top:1px solid var(--tl)}
+      .pj-st .pj-ld i[data-k=root]:after{left:3px;top:calc(50% - 2.5px);width:5px;height:5px;border-radius:50%;background:var(--dim)}
+      .pj-st .pj-ld i[data-k=root][data-down]:before{left:5px;top:calc(50% + 2.5px);bottom:0;border-left:1px solid var(--tl)}
+      .pj-st .pj-rl{color:var(--faint)}.pj-st .pj-md2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .pj-st .pj-tt{font:400 12px/24px var(--sans);color:var(--pj-strong);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .pj-st .pj-tm{color:var(--faint);text-align:right;white-space:nowrap}
+      .pj-qbar{display:flex;gap:8px;max-width:100%;padding:5px 9px;border:0;border-radius:5px;background:color-mix(in srgb,var(--ink) 5%,transparent);font:inherit;font-size:12px;line-height:18px;color:var(--dim);text-align:left;cursor:pointer;appearance:none}
+      .pj-qbar:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}.pj-qbar:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+      .pj-qbar:before,.pj-qchip:before{content:'';flex:none;width:2px;align-self:stretch;border-radius:1px;background:var(--sb-fg3)}
+      .pj-qbar>span{min-width:0;display:flex;flex-direction:column}.pj-qbar small{font:400 11px/16px var(--mono);color:var(--faint)}
+      .pj-qbar>span>span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:pre-wrap;word-break:break-word}
+      .pj-qchip{display:flex;align-items:flex-start;gap:8px;margin:8px 8px 0;padding:6px 6px 6px 10px;border-radius:6px;background:var(--sb-plate-plain);box-shadow:inset 0 0 0 .5px var(--line-hi);font-size:12px;line-height:18px;color:var(--dim)}
+      .pj-qchip>span{flex:1;min-width:0;display:flex;flex-direction:column}.pj-qchip b{font-weight:500;color:var(--ink)}.pj-qchip b time{margin-left:6px;font:400 11px/18px var(--mono);color:var(--faint)}
+      .pj-qchip>span>span{color:var(--pj-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .pj-qchip button{appearance:none;flex:none;width:20px;height:20px;padding:0;border:0;border-radius:var(--r-ctl);background:none;color:var(--faint);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+      .pj-qchip button:hover{color:var(--ink);background:var(--sb-tint)}.pj-qchip .ic{--s:12;margin:0}
+      .pj-qf{position:fixed;z-index:40;display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px 0 8px;font-size:12px}.pj-qf .ic{--s:12;margin:0}
+      :is(.pj-qf,.pj-qchip,.pj-st .pj-now,.pj-steps)[hidden]{display:none}
+      .pj-flash{animation:pj-flash 1.6s ease-out}@keyframes pj-flash{0%,40%{background:color-mix(in srgb,var(--ink) 8%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--ink) 8%,transparent)}100%{background:transparent;box-shadow:0 0 0 6px transparent}}
+      @media(prefers-reduced-motion:reduce){.pj-flash{animation:none}}
       .pj-err{font-size:12px;line-height:18px;color:var(--fail);white-space:pre-wrap;word-break:break-word}
       .pj-note{font-size:12px;line-height:18px;color:var(--faint)}
       .pj-ft{display:flex;align-items:center;gap:8px;min-height:22px;min-width:0;margin-top:2px;padding-top:7px;border-top:1px solid var(--pj-rule)}
@@ -437,7 +467,7 @@ const projectPage = (() => {
       .pj-fn{min-width:0;display:flex;flex-direction:column;font-size:12px;line-height:16px;color:var(--ink);text-align:left}
       .pj-fn b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pj-fn small{font:400 11px/14px var(--mono);color:var(--faint);white-space:nowrap}
       .pj-att[data-s=err] .pj-fn small{color:var(--fail)}
-      .pj-hint{padding:6px 12px 0;font-size:11px;line-height:16px;color:var(--faint)}
+      .pj-hint{padding:6px 12px 0;font-size:11px;line-height:16px;color:var(--faint);white-space:pre-line}
       .pj-clip{appearance:none;flex:none;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;margin-left:-6px;padding:0;border:0;border-radius:var(--r-ctl);background:none;color:var(--faint);cursor:pointer;transition:var(--tr-ui)}
       .pj-clip:hover{color:var(--ink);background:var(--sb-tint)}.pj-clip:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}.pj-clip:disabled{opacity:.38;cursor:default;background:none}.pj-clip .ic{--s:16;margin:0}
       .pj-drop{position:absolute;inset:8px;z-index:5;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(var(--fg-rgb),.04);box-shadow:inset 0 0 0 1.5px var(--sb-fg3);font-size:13px;line-height:20px;color:var(--dim);pointer-events:none}
@@ -690,12 +720,13 @@ const projectPage = (() => {
     input.rows = 1; send.type = 'button'; send.innerHTML = IC.send
     // What goes with the next message: picked, pasted or dropped on the page.
     const tray = node('div', 'pj-tray'), hint = node('div', 'pj-hint'), clip = node('button', 'pj-clip'), picker = node('input')
+    const qchip = node('div', 'pj-qchip'); qchip.hidden = true
     tray.hidden = true; hint.hidden = true
     clip.type = 'button'; clip.innerHTML = IC.paperclip; picker.type = 'file'; picker.multiple = true; picker.hidden = true
     clip.onclick = () => picker.click()
     picker.onchange = () => { addFiles([...picker.files]); picker.value = '' }
     const line = node('div', 'pj-line'); line.append(clip, input, send, picker)
-    box.append(tray, hint, line); dock.append(box, node('div', 'pj-foot'))
+    box.append(qchip, tray, hint, line); dock.append(box, node('div', 'pj-foot'))
     const drop = node('div', 'pj-drop'); drop.hidden = true
     root.append(strip, hold, flow, latest, warn, dock, drop); host.replaceChildren(root)
     // A screenshot or a copied file pasted in goes with the message; pasted words stay words.
@@ -745,11 +776,16 @@ const projectPage = (() => {
     const meta = document.getElementById('pjMeta')
     const keys = node('span', 'pj-keys'); keys.dataset.for = 'project'; keys.setAttribute('data-i18n-skip', '')
     document.getElementById('pSlot')?.append(keys)
-    page = { root, cells, track, hold, flow, col, latest, warn, input, send, tray, hint, clip, foot: dock.children[1], title, meta, keys, grow, keySig: '' }
+    page = { root, cells, track, hold, flow, col, latest, warn, input, send, tray, hint, clip, qchip, foot: dock.children[1], title, meta, keys, grow, keySig: '' }
+    // Words chosen in a message: offered for quoting once the choice settles; gone on a scroll.
+    let offer = null
+    document.addEventListener('selectionchange', () => { clearTimeout(offer); offer = setTimeout(offerQuote, 180) })
+    flow.addEventListener('scroll', hideQuoteKey, { passive: true })
     // A running task's clock walks every second; the service's heartbeat comes every few.
     setInterval(() => {
       if (document.hidden) return
       for (const n of document.querySelectorAll(':is(#project.on,#overview.on,.phead) [data-since]')) put(n, clock(Date.now() - Number(n.dataset.since)))
+      for (const n of document.querySelectorAll('#project.on .pj-st [data-alive]')) paintQuiet(n)
     }, 1000)
   }
 
@@ -790,14 +826,13 @@ const projectPage = (() => {
     put(sk, tr('状态', 'Status'))
     const status = v?.status || 'off', lampState = lampOf(v, g)
     const label = status === 'busy' && PHASE[v.phase] ? word(PHASE, v.phase) : word(STATUS, status)
-    const since = status === 'busy' && v.phase === 'run' && lv.sinceMs > 0 ? Date.now() - lv.sinceMs : 0
-    const stateSig = [lampState, label, since ? 'r' : '', langOf()].join('|')
+    // Lamp and state only: the running task's own line keeps its clock.
+    const stateSig = [lampState, label, langOf()].join('|')
     if (sv.dataset.sig !== stateSig) {
       sv.dataset.sig = stateSig; sv.dataset.s = lampState
       sv.replaceChildren(Object.assign(node('i', 'pj-lamp'), {}), node('span', '', label))
       sv.firstChild.dataset.s = lampState
-      if (since) { const t = node('small'); t.dataset.since = String(since); t.textContent = clock(lv.sinceMs); sv.append(t) }
-    } else if (since) { const t = sv.querySelector('[data-since]'); if (t && Math.abs(Number(t.dataset.since) - since) > 4000) t.dataset.since = String(since) }
+    }
     put(ss, v?.queued > 0 ? tr('排队 ' + v.queued + ' 条', v.queued + ' queued') : '')
     page.cells.status.title = status === 'paused' ? tr('已暂停：不处理新消息，配置和会话保留', 'Paused: new messages wait; settings and session are kept')
       : status === 'off' ? tr('服务没在运行', 'The service is not running')
@@ -880,8 +915,9 @@ const projectPage = (() => {
     paintTray()
     const noun = word(NOUN, v?.noun) || word(NOUN, 'group')
     put(page.foot, local
-      ? tr('Enter 发送，Shift+Enter 换行 · 发 /help 看可用命令 · 对话记录只保存在这台电脑上', 'Enter to send, Shift+Enter for a new line · /help lists the commands · the conversation stays on this computer')
-      : tr('这句话会标着「管理员」发进' + noun + '，回复也发进' + noun + ' · Enter 发送，Shift+Enter 换行', 'Sent to the ' + noun + ' as the administrator; the reply goes there too · Enter to send, Shift+Enter for a new line'))
+      ? tr('Enter 发送 · /help 看命令', 'Enter to send · /help lists the commands')
+      : tr('以管理员身份发进' + noun + ' · Enter 发送', 'Sent to the ' + noun + ' as the administrator · Enter to send'))
+    paintQuote()
   }
 
   // ── conversation ──
@@ -933,25 +969,108 @@ const projectPage = (() => {
     while (box.children.length > parts.length) box.lastElementChild.remove()
     return box
   }
-  function actions(text) {
+  // The keys under a message: copy it, or quote all of it (its words as shown, from `box`) in the next message.
+  function actions(text, box, ts) {
     const acts = node('span', 'pj-acts')
     const key = (icon, zh, en, run) => { const k = node('button'); k.type = 'button'; k.innerHTML = icon; const tip = tr(zh, en); k.title = tip; k.setAttribute('aria-label', tip); k.onclick = run; acts.append(k) }
     key(IC.copy, '复制回答', 'Copy the answer', () => copyText(text))
-    key(IC.corner, '引用到输入框', 'Quote in the box below', () => {
-      if (!page || page.input.disabled) return
-      const lines = text.trim().split('\n').filter(l => l.trim()).slice(0, 3).map(l => '> ' + l.slice(0, 200))
-      const had = page.input.value.replace(/\s+$/, '')
-      page.input.value = (had ? had + '\n\n' : '') + lines.join('\n') + '\n\n'
-      if (selected) drafts.set(selected, page.input.value)
-      page.grow(); page.input.focus(); page.input.setSelectionRange(page.input.value.length, page.input.value.length)
+    key(IC.corner, '引用这条回答', 'Quote this answer', () => {
+      if (!page || page.input.disabled || !selected) return
+      setQuote(selected, { who: 'SintBot', when: whenOf(ts), said: shownWords(box) || text.trim(), whole: true })
     })
     return acts
   }
+  // The words of a drawn message as a reader sees them, without the labels
+  // and keys of its code blocks: read from a copy laid out off screen.
+  function shownWords(box) {
+    if (!box) return ''
+    const copy = box.cloneNode(true)
+    copy.querySelectorAll('.pj-code-h,.pj-code-more,button').forEach(n => n.remove())
+    copy.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + (box.clientWidth || 600) + 'px'
+    document.body.append(copy)
+    try { return copy.innerText.trim() } finally { copy.remove() }
+  }
+  // ── quoting ──
+  // One quote waits for each conversation's next message, shown above the box;
+  // the service writes it into the message (the core's words) and the page
+  // shows it apart again (`quote` on a message).
+  const quotes = new Map()
+  // When, as a quote names it: the time, and the day too when it was not today.
+  const whenOf = ts => ts ? (dayKey(ts) === dayKey(Date.now()) ? '' : dayKey(ts).slice(5) + ' ') + stamp(ts) : tr('刚才', 'earlier')
+  function setQuote(chatId, q) {
+    if (q && !String(q.said || '').trim()) return
+    // One line of at most 80 characters, as the core counts them (by code point, no control characters).
+    if (q) q = { ...q, who: [...String(q.who || '').replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 80).join('').trim() || tr('有人', 'Someone') }
+    if (q) quotes.set(chatId, q); else quotes.delete(chatId)
+    if (chatId === selected && page) { paintQuote(); page.input.focus() }
+  }
+  function paintQuote() {
+    if (!page) return
+    const q = selected && quotes.get(selected), chip = page.qchip
+    chip.hidden = !q
+    if (!q) { chip._q = null; chip._lang = ''; if (chip.firstChild) chip.replaceChildren(); return }
+    if (chip._q === q && chip._lang === langOf()) return
+    chip._q = q; chip._lang = langOf()
+    const text = node('span'), head = node('b', '', tr('引用 ', 'Quoting ') + q.who), t = node('time', '', q.when)
+    head.append(t); text.append(head, node('span', '', q.said.replace(/\s+/g, ' ')))
+    const x = node('button'); x.type = 'button'; x.innerHTML = IC.x
+    const tip = tr('不引用了', 'Remove the quote'); x.title = tip; x.setAttribute('aria-label', tip)
+    x.onclick = () => setQuote(selected, null)
+    chip.replaceChildren(text, x)
+  }
+  // A message's quote in the record: who and when, the words; a click finds what it quoted on this page.
+  function quoteBar(q) {
+    const bar = node('button', 'pj-qbar'); bar.type = 'button'
+    const text = node('span'); text.append(node('small', '', tr('引用 ', 'Quoting ') + q.who + ' ' + q.when), node('span', '', q.said))
+    bar.append(text); bar.title = tr('点一下跳到原消息', 'Click to go to the quoted message')
+    bar.onclick = () => {
+      const want = q.said.replace(/…$/, '').replace(/\s+/g, ' ').trim().slice(0, 60)
+      const all = [...(page?.col.querySelectorAll('[data-qwho]') || [])].filter(n => n.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).reverse()
+      // Read as the quote was taken (without the labels of code blocks), so the two compare;
+      // the one that person said at that time first, then any with the same words.
+      const said = n => shownWords(n).replace(/\s+/g, ' ').includes(want)
+      const theirs = n => n.dataset.qwho === q.who && whenOf(Number(n.dataset.qat) || 0) === q.when
+      const hit = all.find(n => theirs(n) && said(n)) || all.find(said)
+      if (!hit) { toast(tr('原消息不在已读出的对话里：往上点「更早的对话」再试', 'The quoted message is not among those loaded: load earlier conversation and try again'), 'err'); return }
+      hit.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      hit.classList.remove('pj-flash'); void hit.offsetWidth; hit.classList.add('pj-flash')
+    }
+    return bar
+  }
+  // Words chosen in one message: a key above them quotes them in the next message.
+  let quoteKey = null
+  function hideQuoteKey() { if (quoteKey) quoteKey.hidden = true }
+  function offerQuote() {
+    if (!page || !selected || page.input.disabled || !pageOn()) return hideQuoteKey()
+    const sel = window.getSelection(), said = sel && !sel.isCollapsed ? sel.toString().trim() : ''
+    const from = n => (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.('[data-qwho]')
+    const at = said && from(sel.anchorNode)
+    if (!at || at !== from(sel.focusNode) || !page.col.contains(at)) return hideQuoteKey()
+    if (!quoteKey) {
+      quoteKey = node('button', 'btn sm pj-qf'); quoteKey.type = 'button'; quoteKey.innerHTML = IC.corner + '<span></span>'
+      // Pressing it must not drop the selection before the click reads it.
+      quoteKey.addEventListener('mousedown', e => e.preventDefault())
+      document.body.append(quoteKey)
+    }
+    put(quoteKey.lastChild, tr('引用', 'Quote'))
+    quoteKey.onclick = () => {
+      const now = window.getSelection(), words = (now && !now.isCollapsed ? now.toString().trim() : '') || said
+      if (words) setQuote(selected, { who: at.dataset.qwho, when: whenOf(Number(at.dataset.qat) || 0), said: words, whole: false })
+      now?.removeAllRanges(); hideQuoteKey()
+    }
+    quoteKey.hidden = false
+    const r = sel.getRangeAt(0).getBoundingClientRect(), w = quoteKey.offsetWidth, h = quoteKey.offsetHeight, top = page.flow.getBoundingClientRect().top
+    quoteKey.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'
+    quoteKey.style.top = (r.top - h - 6 < top ? r.bottom + 6 : r.top - h - 6) + 'px'
+  }
   // What one message shows on its plate: who and when, its images, its words, its other files.
-  function saidNode(el, old, at, m, who) {
+  function saidNode(el, old, at, m, who, ts = 0, sender = '') {
     const one = node('div'); one.append(who)
+    if (m.quote) one.append(quoteBar(m.quote))
     if (m.media?.items?.length) { const g = galleryNode(selected, m.media, at, old); el._gal.set(at, g); one.append(g) }
-    if (m.text || (!m.files?.length && !m.media?.items?.length)) one.append(node('div', 'pj-text', m.text || ''))
+    if (m.text || (!m.files?.length && !m.media?.items?.length && !m.quote)) {
+      const words = node('div', 'pj-text', m.text || ''); words.dataset.qwho = sender || tr('有人', 'Someone'); words.dataset.qat = String(ts || 0); one.append(words)
+    }
     if (m.files?.length) one.append(filesNode(selected, m.files))
     return one
   }
@@ -961,7 +1080,7 @@ const projectPage = (() => {
     if (b.asks?.length) {
       const ask = node('div', 'pj-ask')
       b.asks.forEach((a, i) => ask.append(saidNode(el, old, keyOf(b) + ':a' + i, a,
-        whoLine(a.sender || tr('有人', 'Someone'), i === 0 ? b.ts : 0, b.open && a.state === 'accepted' && b.tag === 'running' ? node('span', 'pj-wait', tr('还没读到', 'not read yet')) : null))))
+        whoLine(a.sender || tr('有人', 'Someone'), i === 0 ? b.ts : 0, b.open && a.state === 'accepted' && b.tag === 'running' ? node('span', 'pj-wait', tr('还没读到', 'not read yet')) : null), b.ts, a.sender)))
       el.append(ask)
     }
     for (const n of b.notes || []) { const line = node('div', 'pj-sub'); line.append(node('span', '', n.text || ''), node('time', '', stamp(n.ts))); el.append(line) }
@@ -975,37 +1094,38 @@ const projectPage = (() => {
     if (running && b.startedAt) { const t = node('span', 'pj-dur'); t.dataset.since = String(b.startedAt); t.textContent = clock(Date.now() - b.startedAt); hd.append(t) }
     let steps = null
     if (parts.has('process')) {
-      const tools = (b.tools || []).map(t => t.name + (t.count > 1 ? '×' + t.count : ''))
-      const subs = b.subs?.n > 0 ? tr(b.subs.n + ' 个子代理', b.subs.n + (b.subs.n === 1 ? ' subagent' : ' subagents')) : ''
-      const count = (b.milestones || []).length
-      const head = [count ? tr(count + ' 步', count + (count === 1 ? ' step' : ' steps')) : '', tools.slice(0, 6).join(' ') + (tools.length > 6 ? ' …' : ''), subs].filter(Boolean).join(' · ')
-      if (!count && !subs && tools.length <= 6) {
-        // Nothing to unfold: the tools are all on the line already.
-        const flat = node('span', 'pj-proc'); flat.append(node('span', '', head)); hd.append(flat)
-      } else {
-        const open = old ? old.querySelector('button.pj-proc')?.getAttribute('aria-expanded') === 'true' : running && count > 0
-        const fold = node('button', 'pj-proc'); fold.type = 'button'; fold.setAttribute('aria-expanded', String(open)); fold.append(node('span', '', head))
-        const tip = tr('过程', 'Process'); fold.title = tip
-        steps = node('div', 'pj-steps'); steps.hidden = !open
-        for (const m of b.milestones || []) steps.append(node('div', '', m))
-        if (tools.length > 6) steps.append(node('div', 'pj-tools', tools.join('  ')))
-        if (b.subs?.n > 0) {
-          const sub = b.subs, t = sub.tokens
-          steps.append(node('div', 'pj-tools', [subs + (t ? ` ↑${num((t.in || 0) + (t.cr || 0) + (t.cw || 0))} ↓${num(t.out || 0)}` : ''), sub.depth > 1 ? tr('最深 ' + sub.depth + ' 层', 'depth ' + sub.depth) : '', sub.failed > 0 ? tr(sub.failed + ' 个没跑完', sub.failed + ' not finished') : ''].filter(Boolean).join(' · ')))
+      // The line says how many steps and subagents; the fold lists them, then the tools it used by kind.
+      const list = b.milestones || [], subsN = running ? b.agents?.total || 0 : Math.max(b.subs?.n || 0, (b.subagents || []).length)
+      const counts = [list.length ? tr(list.length + ' 步', list.length + (list.length === 1 ? ' step' : ' steps')) : '',
+        subsN ? tr(subsN + ' 个子代理', subsN + (subsN === 1 ? ' subagent' : ' subagents')) : ''].filter(Boolean).join(' · ')
+      const label = running && counts ? counts : tr('过程', 'Process') + (counts ? ' ' + counts : '')
+      const open = old ? old.querySelector('button.pj-proc')?.getAttribute('aria-expanded') === 'true' : running && list.length > 0
+      const fold = node('button', 'pj-proc'); fold.type = 'button'; fold.setAttribute('aria-expanded', String(open)); fold.append(node('span', '', label))
+      fold.title = tr('过程', 'Process')
+      steps = node('div', 'pj-steps'); steps.hidden = !open
+      for (const m of list) steps.append(node('div', '', m))
+      if (!running && b.subagents?.length) {
+        const more = subsN - b.subagents.length
+        steps.append(node('div', 'pj-cap2', tr('子代理', 'Subagents') + (more > 0 ? tr('（另有 ' + more + ' 个没列出）', ' (' + more + ' more not listed)') : '')))
+        for (const a of b.subagents) {
+          const row = node('div', 'pj-agent'), end = node('i', '', a.done ? tr('完成', 'Done') : tr('没跑完', 'Not finished'))
+          if (!a.done) end.dataset.s = 'cut'
+          row.append(node('span', '', [a.model, a.effort].filter(Boolean).join('·') || '—'), node('b', '', a.title || tr('子任务', 'Subtask')), node('span', '', a.ms != null ? clock(a.ms) : ''), end)
+          steps.append(row)
         }
-        const list = steps
-        fold.onclick = () => { const now = fold.getAttribute('aria-expanded') !== 'true'; fold.setAttribute('aria-expanded', String(now)); list.hidden = !now }
-        hd.append(fold)
       }
-    }
-    if (running) {
-      const stop = control(viewOf(selected), 'stop')
-      if (stop?.on) {
-        const key = node('button', 'iconbtn pj-stop'); key.type = 'button'; key.innerHTML = IC.square
-        const tip = tr('停止这个任务', 'Stop this task'); key.title = tip; key.setAttribute('aria-label', tip)
-        key.onclick = () => { if (typeof gvKey === 'function') void gvKey(selected, 'stop', key) }
-        hd.append(key)
+      const words = b.toolWords || []
+      if (words.length) {
+        const used = node('div', 'pj-tools', tr('用到：', 'Used: ') + words.map((w, i) => tr(w.zh + ' ' + w.n + (i === 0 ? ' 次' : ''), w.en + ' ' + w.n)).join(' · '))
+        used.title = words.flatMap(w => w.names).join('  '); steps.append(used)
       }
+      if (b.subs?.n > 0 && b.subs.tokens) {
+        const sub = b.subs, t = sub.tokens
+        steps.append(node('div', 'pj-tools', [tr('子代理用量', 'Subagents used') + ` ↑${num((t.in || 0) + (t.cr || 0) + (t.cw || 0))} ↓${num(t.out || 0)}`, sub.depth > 1 ? tr('最深 ' + sub.depth + ' 层', 'depth ' + sub.depth) : '', sub.failed > 0 ? tr(sub.failed + ' 个没跑完', sub.failed + ' not finished') : ''].filter(Boolean).join(' · ')))
+      }
+      const box = steps
+      fold.onclick = () => { const now = fold.getAttribute('aria-expanded') !== 'true'; fold.setAttribute('aria-expanded', String(now)); box.hidden = !now }
+      hd.append(fold)
     }
     ans.append(hd)
     if (steps) ans.append(steps)
@@ -1013,7 +1133,7 @@ const projectPage = (() => {
     if (b.open) {
       // What it has said so far: one box kept across redraws, so only the end of the text is drawn again.
       el._live = old?._live || node('div', 'pj-md pj-live'); ans.append(el._live); paintLive(el, b)
-    } else if (parts.has('answer')) ans.append(markdown(b.reply || ''))
+    } else if (parts.has('answer')) { const words = markdown(b.reply || ''); words.dataset.qwho = 'SintBot'; words.dataset.qat = String(b.endedAt || b.ts || 0); ans.append(words); el._words = words }
     else if (!b.bare && !parts.has('error') && b.tag !== 'silent') ans.append(node('div', 'pj-note', tr('（没有回复内容）', '(No reply content)')))
     // The images and files it sent in the conversation, under what it said; then the project files its answer names.
     if (b.sent?.items?.length || b.sentFiles?.length) {
@@ -1034,26 +1154,64 @@ const projectPage = (() => {
       if (b.named.files?.length) { const f = sentFilesNode(selected, b.named.files, at + 'f', old); el._gal.set(at + 'f', f); box.append(f) }
       ans.append(box)
     }
-    const doing = tr(b.doing, b.doingEn?.length ? b.doingEn : b.doing)
-    if (running && doing?.length) ans.append(node('div', 'pj-doing', tr('正在：', 'Now: ') + doing.join(' · ')))
+    if (parts.has('status')) ans.append(statusNode(b))
     if (parts.has('error')) ans.append(node('div', 'pj-err', b.err || ''))
     if (b.truncated) ans.append(node('div', 'pj-note', tr('内容较长，记录里截断了。', 'Long content was cut short in this record.')))
-    const use = []
+    // Under the answer: the model it ran on and the tokens; the cache and any wait in the tooltip.
+    const use = [], more = []
     if (parts.has('usage') && b.tokens) {
       const t = b.tokens, cr = t.cr || 0, cw = t.cw || 0, wait = b.startedAt && b.ts ? b.startedAt - b.ts : 0
-      use.push('↑' + num((t.in || 0) + cr + cw) + ' ↓' + num(t.out || 0),
-        cr || cw ? tr('缓存 ', 'cache ') + num(cr) + (cw ? ' / ' + tr('写 ', 'write ') + num(cw) : '') : '',
-        wait > 1500 ? tr('排队 ', 'queued ') + clock(wait) : '',
-        b.model ? (typeof modelName === 'function' ? modelName(b.model) : '') || b.model : '', b.effort || '')
+      const model = b.model ? (typeof modelName === 'function' ? modelName(b.model) : '') || b.model : ''
+      use.push([model, b.effortLabel || b.effort || ''].filter(Boolean).join('·'), '↑' + num((t.in || 0) + cr + cw) + ' ↓' + num(t.out || 0))
+      more.push(cr || cw ? tr('缓存 ', 'cache ') + num(cr) + (cw ? ' / ' + tr('写 ', 'write ') + num(cw) : '') : '', wait > 1500 ? tr('排队 ', 'queued ') + clock(wait) : '')
     }
-    const line = use.filter(Boolean).join(" · "), spoke = parts.has("answer") && (b.reply || "").trim()
+    const line = use.filter(Boolean).join(' · '), spoke = parts.has('answer') && (b.reply || '').trim()
     if (line || spoke) {
-      const ft = node('div', 'pj-ft'); ft.append(node('div', 'pj-use', line)); ft.lastChild.title = line
-      if (spoke) ft.append(actions(b.reply))
+      const ft = node('div', 'pj-ft'); ft.append(node('div', 'pj-use', line)); ft.lastChild.title = [line, ...more].filter(Boolean).join(' · ')
+      if (spoke) ft.append(actions(b.reply, el._words, b.endedAt || b.ts))
       ans.append(ft)
     }
     el.append(ans)
     return el
+  }
+  // A running turn's state, as the card's: what it is doing now (and how long it
+  // has been quiet past the card's limit), then who is working, the binary
+  // core's rows drawn as a tree.
+  const LEADS = [['\u2502 ', 'pipe'], ['\u3000', 'gap'], ['\u251C', 'mid'], ['\u2514', 'end']]
+  function leadNode(lead, down) {
+    const box = node('span', 'pj-ld')
+    if (lead === '\u25CF') { const dot = node('i'); dot.dataset.k = 'root'; if (down) dot.dataset.down = ''; box.append(dot); return box }
+    let rest = String(lead || '')
+    while (rest.length) {
+      const hit = LEADS.find(([mark]) => rest.startsWith(mark))
+      if (!hit) { rest = rest.slice(1); continue }
+      const cell = node('i'); cell.dataset.k = hit[1]; box.append(cell); rest = rest.slice(hit[0].length)
+    }
+    return box
+  }
+  function quietText(el) {
+    const ms = Date.now() - Number(el.dataset.alive || 0)
+    return ms >= Number(el.dataset.quiet || 120000) ? tr('· ' + Math.floor(ms / 60000) + ' 分钟没动静', '· quiet for ' + Math.floor(ms / 60000) + ' min') : ''
+  }
+  function paintQuiet(el) {
+    put(el, quietText(el))
+    const line = el.parentElement; if (line) line.hidden = !line.dataset.doing && !el.textContent
+  }
+  function statusNode(b) {
+    const box = node('div', 'pj-st'), now = node('div', 'pj-now')
+    const doing = tr(b.doing, b.doingEn?.length ? b.doingEn : b.doing) || []
+    now.append(node('i', '', tr('正在', 'Now')))
+    if (doing.length) { now.append(node('span', '', doing.join(' · '))); now.dataset.doing = '1' }
+    const quiet = node('em'); quiet.dataset.alive = String(b.aliveAt || b.startedAt || Date.now()); quiet.dataset.quiet = String(b.quietAfterMs || 120000)
+    now.append(quiet); box.append(now); paintQuiet(quiet)
+    const rows = b.agents?.rows || []
+    rows.forEach((r, i) => {
+      const t = node('span', 'pj-tm')
+      if (r.since != null) { t.dataset.since = String(r.since); t.textContent = clock(Date.now() - r.since) }
+      box.append(leadNode(r.lead, r.role === 'main' && i + 1 < rows.length), node('span', 'pj-rl', r.role === 'main' ? 'Main' : 'Sub'),
+        node('span', 'pj-md2', [r.model, r.effort, r.speed === 'fast' ? 'Fast' : ''].filter(Boolean).join('·') || '—'), node('span', 'pj-tt', r.title || ''), t)
+    })
+    return box
   }
   function paintLive(el, b) {
     const box = el._live; if (!box) return
@@ -1068,12 +1226,13 @@ const projectPage = (() => {
     const el = node('div', 'pj-msg'); el.dataset.tone = b.tone || 'plain'; el._gal = new Map()
     if (b.type === 'in') {
       const ask = node('div', 'pj-ask')
-      ask.append(saidNode(el, old, keyOf(b), b, whoLine(b.sender || tr('有人', 'Someone'), b.ts)))
+      ask.append(saidNode(el, old, keyOf(b), b, whoLine(b.sender || tr('有人', 'Someone'), b.ts), b.ts, b.sender))
       el.append(ask)
     } else {
       const hd = node('div', 'pj-hd'); hd.append(node('b', '', 'SintBot'), node('time', '', stamp(b.ts)))
-      if ((b.text || '').trim()) hd.append(actions(b.text))
-      el.append(hd, markdown(b.text || ''))
+      const words = markdown(b.text || ''); words.dataset.qwho = 'SintBot'; words.dataset.qat = String(b.ts || 0)
+      if ((b.text || '').trim()) hd.append(actions(b.text, words, b.ts))
+      el.append(hd, words)
       if (b.media?.items?.length) { const g = galleryNode(selected, b.media, keyOf(b), old); el._gal.set(keyOf(b), g); el.append(g) }
     }
     return el
@@ -1090,7 +1249,7 @@ const projectPage = (() => {
     else if (!st.blocks.length) wanted.push(cached(st, 'hello', 'n' + (g?.platform || '') + langOf(), () => {
       const box = node('div', 'pj-hello')
       if (g?.platform === 'local') box.append(node('b', '', tr('在这台电脑上直接对话', 'Talk to it on this computer')),
-        document.createTextNode(tr('直接说要做什么。它会在上面的项目目录里，用这台电脑上的 Claude Code 或 Codex 处理，结果回到这里。', 'Say what you need. Claude Code or Codex on this computer works in the folder above and answers here.')))
+        document.createTextNode(tr('直接说要做什么。它会在上面的项目目录里，用这台电脑上的 Claude Code 或 Codex 处理，结果回到这里。对话记录只保存在这台电脑上。', 'Say what you need. Claude Code or Codex on this computer works in the folder above and answers here. The conversation stays on this computer.')))
       else box.append(node('b', '', tr('这里还没有对话', 'No conversation here yet')),
         document.createTextNode(tr('交给 SintBot 的消息和它的回复会显示在这里。在群里找它，或者在下面直接写。', 'Messages given to SintBot and its replies appear here. Ask it in the chat, or write below.')))
       return box }))
@@ -1101,10 +1260,9 @@ const projectPage = (() => {
       for (const b of st.blocks) {
         const ts = b.ts || 0, key = ts ? dayKey(ts) : day
         if (key && key !== day) { day = key; wanted.push(cached(st, 'day:' + key, dayLabel(ts), () => node('div', 'pj-day', dayLabel(ts)))) }
-        const stopOn = b.type === 'turn' && b.open ? String(!!control(viewOf(selected), 'stop')?.on) : ''
         // A running task's text is not part of what makes its node: it is drawn into the node's own box.
         const liveTurn = b.type === 'turn' && b.open
-        const el = cached(st, keyOf(b), JSON.stringify(liveTurn ? { ...b, reply: '' } : b) + stopOn + langOf(), old => b.type === 'turn' ? turnNode(b, old) : messageNode(b, old))
+        const el = cached(st, keyOf(b), JSON.stringify(liveTurn ? { ...b, reply: '' } : b) + langOf(), old => b.type === 'turn' ? turnNode(b, old) : messageNode(b, old))
         if (liveTurn) paintLive(el, b)
         wanted.push(el)
       }
@@ -1198,12 +1356,15 @@ const projectPage = (() => {
   const sizeText = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n < 10485760 ? (n / 1048576).toFixed(1) : Math.round(n / 1048576)) + ' MB'
   const extText = name => (/\.([A-Za-z0-9]{1,5})$/.exec(name || '')?.[1] || '').toUpperCase() || tr('文件', 'FILE')
   function fnNode(name, small) { const fn = node('span', 'pj-fn'); fn.append(node('b', '', name), node('small', '', small)); return fn }
+  // Files too large to upload, by conversation: the line above the box says where to put them instead.
+  const tooBig = new Map()
   function addFiles(list) {
     if (!selected || !page || page.input.disabled || !filesOn() || !list.length) return
-    const chatId = selected, tray = trayOf(chatId)
+    const chatId = selected, tray = trayOf(chatId), big = []
+    tooBig.delete(chatId)
     for (const file of list) {
       if (tray.length >= FILE_COUNT) { toast(tr('一条消息最多带 ' + FILE_COUNT + ' 个附件', 'At most ' + FILE_COUNT + ' attachments per message'), 'err'); break }
-      if (file.size > FILE_BYTES) { toast(tr(file.name + ' 太大：单个文件不能超过 25 MB', file.name + ' is too large: each file can be at most 25 MB'), 'err'); continue }
+      if (file.size > FILE_BYTES) { big.push(file.name || tr('这个文件', 'This file')); continue }
       if (!file.size) { toast(tr(file.name + ' 是空的', file.name + ' is empty'), 'err'); continue }
       // A pasted screenshot comes without a name of its own.
       const name = file.name && file.name !== 'image.png' ? file.name : tr('截图', 'Screenshot') + '-' + new Date().toTimeString().slice(0, 8).replace(/:/g, '') + '.' + ((file.type || '').split('/')[1] || 'png')
@@ -1211,6 +1372,7 @@ const projectPage = (() => {
       const item = { key: requestId(), name, size: file.size, type: file.type || '', image, state: 'up', loaded: 0, id: null, url: image ? URL.createObjectURL(file) : '', file, xhr: null, error: '' }
       tray.push(item); upload(chatId, item)
     }
+    if (big.length) { tooBig.set(chatId, big); toast(tr('文件超过 25 MB，传不上来', 'Over 25 MB: it cannot be uploaded'), 'err') }
     paintTray(); page.input.focus()
   }
   function upload(chatId, item) {
@@ -1259,8 +1421,12 @@ const projectPage = (() => {
     // A model card marked as not seeing images gets a placeholder line for each one it reads.
     const g = groupOf(selected), name = g && (g.brain?.provider || g.effectiveProvider || g.provider || S.defaultProvider)
     const blind = tray.some(item => item.image) && (S.providers || []).find(p => p.name === name)?.vision === false
-    put(page.hint, blind ? tr('这个模型看不了图：它读到的每张图片都会换成一句占位文字', 'This model cannot see images: each one it reads turns into a placeholder line') : '')
-    page.hint.hidden = !blind
+    const big = tooBig.get(selected) || [], folder = g?.workdir ? (typeof tildePath === 'function' ? tildePath(g.workdir) : g.workdir) : ''
+    const lines = [big.length ? tr(big.join('、') + ' 超过 25 MB，传不上来。把它放进项目文件夹' + (folder ? ' ' + folder : '') + '，在消息里写出它的路径，它会直接去读。',
+      big.join(', ') + (big.length === 1 ? ' is' : ' are') + ' over 25 MB and cannot be uploaded. Put ' + (big.length === 1 ? 'it' : 'them') + ' in the project folder' + (folder ? ' ' + folder : '') + ' and write the path in your message; it reads ' + (big.length === 1 ? 'it' : 'them') + ' from there.') : '',
+      blind ? tr('这个模型看不了图：它读到的每张图片都会换成一句占位文字', 'This model cannot see images: each one it reads turns into a placeholder line') : ''].filter(Boolean)
+    put(page.hint, lines.join('\n'))
+    page.hint.hidden = !lines.length
   }
   // A file or an image a message carried, read with this page's key: never through an address that holds it.
   const fileUrl = (chatId, id) => '/api/upload?chatId=' + encodeURIComponent(chatId) + '&id=' + encodeURIComponent(id)
@@ -1517,15 +1683,16 @@ const projectPage = (() => {
     const text = page.input.value, tray = trayOf(chatId)
     if (tray.some(item => item.state === 'up')) { toast(tr('附件还在上传，传完再发', 'Attachments are still uploading'), 'err'); return }
     if (tray.some(item => item.state === 'err')) { toast(tr('有附件没传上：点它重试，或者移除', 'An attachment did not upload: click it to try again, or remove it'), 'err'); return }
-    const files = tray.map(item => item.id), keys = new Set(tray.map(item => item.key))
-    if (!text.trim() && !files.length) return
-    // One key per submission: the same text and files sent again after a failure land on the same line.
-    const sig = text + '\u0000' + files.join(',')
+    const files = tray.map(item => item.id), keys = new Set(tray.map(item => item.key)), big = tooBig.get(chatId)
+    const q = text.trimStart().startsWith('/') ? null : quotes.get(chatId) || null
+    if (!text.trim() && !files.length) { if (q) { toast(tr('写一句话再发', 'Write something to send with the quote'), 'err'); page.input.focus() } return }
+    // One key per submission: the same text, files and quote sent again after a failure land on the same line.
+    const sig = text + '\u0000' + files.join(',') + '\u0000' + (q ? [q.who, q.when, q.whole, q.said].join('\u0000') : '')
     if (st.pendingText !== sig) { st.pendingText = sig; st.pendingId = requestId() }
     st.sending = true; page.send.disabled = true
     try {
       let where, posted = null
-      const withFiles = files.length ? { files } : {}
+      const withFiles = { ...(files.length ? { files } : {}), ...(q ? { quote: { who: q.who, when: q.when, said: q.said, whole: q.whole === true } } : {}) }
       if (g.platform === 'local') where = (await api('/api/local/send', 'POST', { chatId, text, requestId: st.pendingId, ...withFiles })).where
       else {
         const r = await api('/api/groups/say', 'POST', { chatId, text: text.trim(), show: true, reply: true, requestId: st.pendingId, ...withFiles })
@@ -1533,6 +1700,8 @@ const projectPage = (() => {
         S = r
       }
       st.pendingText = null
+      if (q && quotes.get(chatId) === q) quotes.delete(chatId)
+      if (big && tooBig.get(chatId) === big) tooBig.delete(chatId)
       const left = pjAfterSend(chatId === selected ? page.input.value : (drafts.get(chatId) ?? ''), text, trays.get(chatId) || [], keys)
       for (const item of left.gone) { item.xhr?.abort(); if (item.url) URL.revokeObjectURL(item.url) }
       if (left.keep.length) trays.set(chatId, left.keep); else trays.delete(chatId)

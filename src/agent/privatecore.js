@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = 'cf0a583c7045ac87033d9d8a6080261dc8f0d0d2c0900751f922f0c0d4e36a89'
+const EXPECTED_SHA256 = 'c3ef955d21046bda72eef83c67d35e0709c2ef029a7225dfd902651957da4577'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 68) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 69) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1136,6 +1136,8 @@ function groupsView(input) {
 // them; "gallery", how many columns and tiles the images of one message take;
 // a turn block's "sent", the images the service sent it shows. ABI 68:
 // "files", how each file under a turn is shown; "paths", the project files an answer names.
+// ABI 69: a running turn's "status" part; "quote", the message a console line
+// that quotes words is sent as; "quoted", that quote found again.
 const MEDIA_TOKEN = /^[A-Za-z0-9_-]{1,160}$/, MEDIA_NAME = /^(?!\.)[A-Za-z0-9_.-]{1,128}$/
 const CONVERSATION_SHOW = { turn: 'turn', in: 'in', out: 'out' }
 function conversationStep(input) {
@@ -1162,6 +1164,11 @@ function conversationStep(input) {
       ['image', 'video', 'audio', 'file'].includes(item.show) && typeof item.open === 'boolean' &&
       (named ? typeof item.listed === 'boolean' : item.listed === undefined)) &&
       (!named || value.items.filter(item => item.listed).length <= 8)
+  } else if (ok && input?.op === 'quote') {
+    ok = typeof value.text === 'string' && value.text.length > 0 && /^> (引用 |Quoting )/.test(value.text)
+  } else if (ok && input?.op === 'quoted') {
+    ok = typeof value.text === 'string' && (value.quote === null || (isObject(value.quote) &&
+      ['who', 'when', 'said'].every(key => typeof value.quote[key] === 'string' && value.quote[key].length > 0)))
   } else if (ok && input?.op === 'paths') {
     // ABI 68: the project files an answer names, relative, with `/`, never leaving the folder or hidden.
     ok = isStringList(value.paths) && value.paths.length <= 32 && value.paths.every(rel => rel.length > 0 && rel.length <= 1024 &&
@@ -1355,8 +1362,11 @@ function agentsView(input) {
     typeof item.lead === 'string' && !!item.lead && typeof item.model === 'string' &&
     typeof item.effort === 'string' && (item.speed === '' || item.speed === 'fast') &&
     typeof item.title === 'string' && (item.role === 'main' ? item.ms === null : Number.isFinite(item.ms) && item.ms >= 0)
+  // ABI 69: `list`, every subagent of the turn, running or ended.
+  const listed = item => isObject(item) && typeof item.title === 'string' && typeof item.model === 'string' &&
+    typeof item.effort === 'string' && isCount(item.depth) && Number.isFinite(item.ms) && item.ms >= 0 && typeof item.done === 'boolean'
   if (!isObject(value) || !Array.isArray(value.rows) || !value.rows.every(row) ||
-      !isCount(value.running) || !isCount(value.total)) {
+      !isCount(value.running) || !isCount(value.total) || !Array.isArray(value.list) || value.list.length !== value.total || !value.list.every(listed)) {
     throw new Error('SintBot binary core returned an invalid subagent view')
   }
   return value

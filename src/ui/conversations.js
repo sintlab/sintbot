@@ -50,7 +50,9 @@ function turnLine(row) {
     reply: String(row.reply || ''), err: String(row.err || ''),
     tools: Array.isArray(row.tools) ? row.tools : [], milestones: Array.isArray(row.milestones) ? row.milestones : [],
     tokens: row.tokens && typeof row.tokens === 'object' ? row.tokens : null,
-    subs: row.subs && typeof row.subs === 'object' ? row.subs : null, truncated: row.truncated === true }
+    subs: row.subs && typeof row.subs === 'object' ? row.subs : null, truncated: row.truncated === true,
+    // The subagents it started (src/ui/liveactivity.js): kept with the turn.
+    subagents: Array.isArray(row.subagents) ? row.subagents.filter(a => a && typeof a === 'object').slice(0, 50) : [] }
 }
 
 // A line read back: one of the three kinds with its identity and time.

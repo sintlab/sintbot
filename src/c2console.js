@@ -132,7 +132,8 @@ const { groupBrain } = require('./core/brain')
 const { pendingBrainOf, pendingBrainRev } = require('./groupbrain')
 const { codexCatalogWindows, windowForProvider } = require('./agent/modelwindows')
 const { GROUP_COMMANDS } = require('./runtimefacts')
-const { contextView, conversationStep } = require('./agent/privatecore')
+const { contextView, conversationStep, agentsView } = require('./agent/privatecore')
+const progress = require('./core/turnprogress')
 const { turnLine } = require('./ui/conversations')
 
 // What the context bar says about compaction for one conversation: the two
@@ -440,6 +441,21 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     } catch { return { reason: 'files' } }
     return { text: made.text, files: files.map(file => ({ path: file.path, name: file.name, image: file.shown, size: file.size })) }
   }
+  // A line written in the console that quotes words of the conversation, as
+  // it is sent: the core puts the quoted words first (in the conversation's
+  // language). Null when the quote cannot be written that way.
+  function quote(text, q, lang) {
+    if (!q || typeof q !== 'object') return null
+    try {
+      return conversationStep({ op: 'quote', lang: lang === 'en' ? 'en' : 'zh', text: String(text ?? ''),
+        quote: { who: String(q.who ?? ''), when: String(q.when ?? ''), said: String(q.said ?? ''), whole: q.whole === true } }).text
+    } catch { return null }
+  }
+  // A message's quote, apart from its words (the core finds the block).
+  function splitQuote(text) {
+    if (typeof text !== 'string' || !text.startsWith('> ')) return { text, quote: null }
+    try { return conversationStep({ op: 'quoted', text }) } catch { return { text, quote: null } }
+  }
   // A message's words and the files its list names, for the page.
   function splitFiles(chatId, dir, text) {
     if (!dir || typeof text !== 'string' || !text.includes(dir)) return { text, files: null }
@@ -462,11 +478,12 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
   // What a message shows: its words, files that are not images, and its images (the console's own among them).
   function shown(chatId, filesDir, inbox, raw) {
     const { text: words, files } = splitFiles(chatId, filesDir, raw)
-    const { text, media: images } = splitMedia(words, inbox)
+    const { text: said, quote: quoted } = splitQuote(words)
+    const { text, media: images } = splitMedia(said, inbox)
     const own = (files || []).filter(f => f.shown && !f.gone), rest = (files || []).filter(f => !(f.shown && !f.gone))
     let pics = images
     if (own.length) { try { pics = gallery([...own.map(f => ({ ref: 'u:' + f.id, name: f.name })), ...(images?.items || [])]) } catch { pics = images } }
-    return { text, ...(rest.length ? { files: rest } : own.length && !pics ? { files } : {}), ...(pics ? { media: pics } : {}) }
+    return { text, ...(quoted ? { quote: quoted } : {}), ...(rest.length ? { files: rest } : own.length && !pics ? { files } : {}), ...(pics ? { media: pics } : {}) }
   }
   // Files under a turn: each one's type and size from the host, how it is shown from the core
   // (with `named`, also which of the files an answer names are listed).
@@ -540,6 +557,42 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     for (const k of namedCache.keys()) { if (namedCache.size <= 500) break; namedCache.delete(k) }
     return files
   }
+  // The words of an answer without the step lines its fold lists (`listed`);
+  // a step line the fold does not hold (past its limit) stays, marked as a step.
+  function answerWords(reply, listed) {
+    const text = String(reply || '')
+    if (!progress.milestonesOf(text).length) return text
+    const shown = new Set(Array.isArray(listed) ? listed : []), lines = []
+    progress.scanMilestoneLines(text, (line, step) => { if (step == null) lines.push(line); else if (!shown.has(step)) lines.push('▶ ' + step) })
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  }
+  // The tools a turn used, counted by kind in words (each with the tools'
+  // own names, for the page's tooltip): the same table as the card's steps.
+  function toolWords(tools) {
+    const out = new Map()
+    for (const t of Array.isArray(tools) ? tools : []) {
+      if (!t || typeof t.name !== 'string') continue
+      const n = Number.isSafeInteger(t.count) && t.count > 0 ? t.count : 1
+      const zh = progress.toolWord(t.name, 'zh'), en = progress.toolWord(t.name, 'en'), key = zh || '\u0000other'
+      const w = out.get(key) || { zh: zh || '其他工具', en: en || 'other tools', n: 0, names: [] }
+      w.n += n; w.names.push(t.name + (n > 1 ? '×' + n : '')); out.set(key, w)
+    }
+    return [...out.values()].sort((a, b) => b.n - a.n)
+  }
+  // How a thinking depth is written (XHigh, Med): the core's label.
+  const depthLabels = new Map()
+  function effortLabel(effort) {
+    const raw = String(effort || '')
+    if (!raw) return ''
+    if (!depthLabels.has(raw)) {
+      let label = raw
+      try { label = agentsView({ state: null, now: 0, main: { model: '', effort: raw, speed: '' } }).rows[0].effort || raw } catch {}
+      depthLabels.set(raw, label)
+    }
+    return depthLabels.get(raw)
+  }
+  // After how long without a sign of life a running turn says it has been quiet (as the card's pulse).
+  const quietAfterMs = cfg => { const v = Number(cfg?.agent?.cardPulseStaleMs); return Number.isFinite(v) && v > 0 ? v : 2 * 60 * 1000 }
   function conversationPage(chatId, { before = null, limit } = {}) {
     const cfg = getConfig()
     if (typeof chatId !== 'string' || !chatId || !Object.hasOwn(cfg.groups || {}, chatId) || !conversations) return null
@@ -554,7 +607,9 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
         const full = activity.detail(chatId, row.id)
         if (!full) continue
         seen.add(row.id)
-        open.push({ line: { ...turnLine(full), doing: Array.isArray(full.doing) ? full.doing : [], doingEn: Array.isArray(full.doingEn) ? full.doingEn : [], reply: activity.liveText?.(chatId, row.id) || '' }, open: true, bare: false })
+        open.push({ line: { ...turnLine(full), doing: Array.isArray(full.doing) ? full.doing : [], doingEn: Array.isArray(full.doingEn) ? full.doingEn : [],
+          agents: full.agents && Array.isArray(full.agents.rows) ? full.agents : null, aliveAt: Number.isFinite(full.aliveAt) ? full.aliveAt : null,
+          reply: activity.liveText?.(chatId, row.id) || '' }, open: true, bare: false })
       }
       const binding = bindings().get(chatId)
       for (const receipt of binding ? pendingReceipts(chatId, binding) : []) {
@@ -590,8 +645,12 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     const meta = ({ line, open, bare }) => line.t === 'turn'
       ? { t: 'turn', id: line.id, status: String(line.status ?? ''), open, bare, from: time(line.startedAt), to: open ? null : time(line.endedAt),
         messageIds: asked(line).map(m => m.sourceMessageId).filter(id => typeof id === 'string' && id),
-        reply: !!line.reply, err: !!line.err, tools: count(line.tools), milestones: Array.isArray(line.milestones) ? line.milestones.length : 0,
-        subs: Number.isSafeInteger(line.subs?.n) && line.subs.n > 0 ? line.subs.n : 0, tokens: !!line.tokens }
+        // A closed answer that held nothing but step lines has none to show.
+        reply: !!(open ? line.reply : answerWords(line.reply, line.milestones)), err: !!line.err, tools: count(line.tools), milestones: Array.isArray(line.milestones) ? line.milestones.length : 0,
+        subs: Math.max(Number.isSafeInteger(line.subs?.n) && line.subs.n > 0 ? line.subs.n : 0, Array.isArray(line.subagents) ? line.subagents.length : 0),
+        tokens: !!line.tokens,
+        // How many lines of its running state it has: what it is doing now, who is working.
+        live: open && !bare ? (Array.isArray(line.doing) && line.doing.length ? 1 : 0) + (line.agents?.rows?.length || 0) : 0 }
       : line.t === 'in' ? { t: 'in', id: line.id, slash: line.text.trimStart().startsWith('/') }
         : { t: 'out', id: line.id, tone: line.tone, replyTo: typeof line.replyTo === 'string' && line.replyTo ? line.replyTo : null }
     const metas = lines.map(meta)
@@ -633,10 +692,13 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
           ...(sentRest.length ? { sentFiles: sentRest } : {}),
           ...(namedPics || namedRest.length ? { named: { ...(namedPics ? { media: namedPics } : {}), files: namedRest } } : {}),
           notes: block.notes.map(at => ({ id: lines[at].line.id, ts: lines[at].line.ts, text: lines[at].line.text })),
-          reply: line.reply, err: line.err, tools: line.tools, milestones: line.milestones,
+          // An answer's `>> ` lines are its steps, listed in the fold: not again in its words (records before 1.6.6 kept them there).
+          reply: open ? line.reply : answerWords(line.reply, line.milestones), err: line.err, tools: line.tools, toolWords: toolWords(line.tools), milestones: line.milestones,
           doing: Array.isArray(line.doing) ? line.doing : [], doingEn: Array.isArray(line.doingEn) ? line.doingEn : [], tokens: line.tokens, subs: line.subs,
+          ...(open ? { agents: line.agents || null, aliveAt: line.aliveAt ?? null, quietAfterMs: quietAfterMs(cfg) }
+            : { subagents: Array.isArray(line.subagents) ? line.subagents : [] }),
           startedAt: line.startedAt, endedAt: line.endedAt, ms: line.ms, model: line.model, runner: line.runner,
-          effort: line.effort, truncated: line.truncated }
+          effort: line.effort, effortLabel: effortLabel(line.effort), truncated: line.truncated }
       }) }
   }
   return {
@@ -688,6 +750,8 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
       clear: chatId => { if (!servesChat(chatId)) return null; held(); return uploads.clear(chatId) + (media ? media.clear(chatId) : 0) },
       attach, sent: (chatId, ids) => uploads.sent(chatId, ids), went: (chatId, ids) => uploads.went(chatId, ids), unsent: (chatId, ids) => uploads.unsent(chatId, ids),
     } : null,
+    // A console line that quotes words of the conversation, as it is sent (null: it cannot be).
+    quote,
     // What the proxy notice needs from this run: the proxy saved at start,
     // whether launchd brings the service back, whether a restart would wait.
     proxyFacts: () => ({ started: String(startedProxy || ''), managed: typeof restartService === 'function',

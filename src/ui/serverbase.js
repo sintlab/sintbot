@@ -9,8 +9,10 @@ const { followupEnabled, groupsView, usageView, machineView, proxyView, connectP
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 // What the console is told when a file for a message is refused, and when the files a message names cannot go.
-const UPLOAD_REFUSALS = { 'too-large': '文件太大：单个文件不能超过 25 MB', empty: '文件是空的', 'store-failed': '文件没能存下，检查磁盘空间后再试',
+const UPLOAD_REFUSALS = { 'too-large': '文件超过 25 MB，传不上来：把它放进项目文件夹，在消息里写出路径', empty: '文件是空的', 'store-failed': '文件没能存下，检查磁盘空间后再试',
   'not-serving': '服务正在启动或停止，稍后再试', unbound: '没有这个项目', unsupported: '这个版本不能在控制台发附件' }
+// A quote the core would not write (an empty selection, a name that is no line).
+const QUOTE_REFUSED = '引用的内容用不了：去掉引用后再发'
 const FILE_REFUSALS = { files: '附件不对：一条消息最多 9 个，刷新后重新添加', 'files-gone': '有附件已经不在了，移除后重新添加',
   unsupported: '这个版本不能在控制台发附件' }
 const os = require('node:os')
@@ -2079,9 +2081,17 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
           /^[0-9a-f]{32}$/.test(b0.requestId) ? b0.requestId : undefined
         if (!requestId) return sendJSON(res, 400, { error: '这次提交缺少有效的提交编号，刷新控制台后再试', reason: 'request-id' })
         let sendText = t
+        // Words it quotes go first, as the core writes them (the files are listed after).
+        // A command goes as a command: a quote never goes with it.
+        if (b0 && b0.quote != null && !t.trim().startsWith('/')) {
+          const raw = readRaw(), gCfg = raw.groups && raw.groups[chatId]
+          const quoted = gCfg && typeof runtimePolicy?.quote === 'function' ? runtimePolicy.quote(t.trim(), b0.quote, chatLang(gCfg, 'local')) : null
+          if (!quoted) return sendJSON(res, 400, { error: QUOTE_REFUSED, reason: 'quote' })
+          sendText = quoted
+        }
         if (fileIds.length) {
           const raw = readRaw(), gCfg = raw.groups && raw.groups[chatId]
-          const made = runtimePolicy?.files && gCfg ? runtimePolicy.files.attach(chatId, t.trim(), fileIds, chatLang(gCfg, 'local')) : { reason: gCfg ? 'unsupported' : 'files' }
+          const made = runtimePolicy?.files && gCfg ? runtimePolicy.files.attach(chatId, sendText !== t ? sendText : t.trim(), fileIds, chatLang(gCfg, 'local')) : { reason: gCfg ? 'unsupported' : 'files' }
           if (made.reason) return sendJSON(res, 409, { error: FILE_REFUSALS[made.reason] || FILE_REFUSALS.files, reason: made.reason })
           sendText = made.text
         }
@@ -2124,10 +2134,18 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         const raw = readRaw()
         const gCfg = raw.groups && raw.groups[chatId]
         if (!gCfg) return sendJSON(res, 404, { error: '没有这个群项目' })
+        // Words it quotes go first, as the core writes them; the group reads them too.
+        // A command goes as a command: a quote never goes with it.
+        let words = t
+        if (b0 && b0.quote != null && !t.startsWith('/')) {
+          const quoted = typeof runtimePolicy?.quote === 'function' ? runtimePolicy.quote(t, b0.quote, chatLang(gCfg, chatPlatformOf(raw, chatId))) : null
+          if (!quoted) return sendJSON(res, 400, { error: QUOTE_REFUSED, reason: 'quote' })
+          words = quoted
+        }
         // Files given with the line: the model is told them after the words, the group is given them under the line.
-        let sayText = t, given = []
+        let sayText = words, given = []
         if (fileIds.length) {
-          const made = runtimePolicy?.files ? runtimePolicy.files.attach(chatId, t, fileIds, chatLang(gCfg, chatPlatformOf(raw, chatId))) : { reason: 'unsupported' }
+          const made = runtimePolicy?.files ? runtimePolicy.files.attach(chatId, words, fileIds, chatLang(gCfg, chatPlatformOf(raw, chatId))) : { reason: 'unsupported' }
           if (made.reason) return sendJSON(res, 409, { error: FILE_REFUSALS[made.reason] || FILE_REFUSALS.files, reason: made.reason })
           sayText = made.text; given = made.files
         }
@@ -2139,7 +2157,7 @@ function createUiServer({ configPath, identityDir = null, pluginHome = null, get
         //   体裁按群消息规矩:纯文本不渲染 markdown,层次只能用【】与「· 」。
         // An English conversation reads the same mark in English. Nothing reads the mark back:
         // the injected text is passed on its own (src/consolesay.js).
-        const shownText = visible ? `${pick(chatLang(gCfg, chatPlatformOf(raw, chatId)), '【管理员】', '[Admin] ')}${redact(t || given.map(file => file.name).join(pick(chatLang(gCfg, chatPlatformOf(raw, chatId)), '、', ', ')), { pii })}` : null
+        const shownText = visible ? `${words !== t ? pick(chatLang(gCfg, chatPlatformOf(raw, chatId)), '【管理员】', '[Admin]') + '\n' : pick(chatLang(gCfg, chatPlatformOf(raw, chatId)), '【管理员】', '[Admin] ')}${redact(words || given.map(file => file.name).join(pick(chatLang(gCfg, chatPlatformOf(raw, chatId)), '、', ', ')), { pii })}` : null
         // say 会先等群里那行「【管理员】…」发出去再注入(见 src/consolesay.js),所以要 await;最多多等一次发送
         // requestId:前端每次提交生成的 32 位十六进制幂等键。静默注入(群里无可见那行字)
         // 时它是唯一跨重启稳定的锚点 —— 带了就能让重复提交落到同一笔持久收据上;没带只是

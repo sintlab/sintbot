@@ -1,5 +1,28 @@
 [
   {
+    "version": "1.6.8",
+    "date": "2026-12-29",
+    "name": "Pictures go through the built-in command, and a smoother console conversation",
+    "items": [
+      {
+        "t": "An older gpt-image skill can stay where it is",
+        "d": "When the model card can make pictures, they are made and edited with SintBot’s own command, and a skill named gpt-image installed on this computer is turned off for those tasks; its files are not touched. When the card cannot make pictures, the skill works as before."
+      },
+      {
+        "t": "Knows sooner that it can make pictures",
+        "d": "At start the service reads each model card’s list of models. If the first try failed, it used to wait ten minutes for the next one, and until then the bot did not know it could make pictures. Now it tries again after 30 seconds."
+      },
+      {
+        "t": "File links in answers open",
+        "d": "In a console conversation, a file link in an answer no longer shows its brackets and path: an image opens in the viewer, another file downloads, and one too large for that is shown in its folder. A file not listed under the answer shows its words and its path."
+      },
+      {
+        "t": "Back to the latest is an icon key",
+        "d": "When you scroll up in a console conversation, the key stands right above the send key and follows the height of the input box, so several lines of text no longer cover it."
+      }
+    ]
+  },
+  {
     "version": "1.6.7",
     "date": "2026-12-29",
     "name": "Pictures in the conversation when the model card can make them",

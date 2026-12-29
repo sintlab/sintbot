@@ -521,6 +521,17 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
     const type = fileType(rel)
     return type.startsWith('image/') && !sniff(headOf(file)) ? 'application/octet-stream' : type
   }
+  // Where in the project a sent file was: as it was named and as it really is (a folder in it may be a link); none for
+  // one from elsewhere.
+  function pathsInProject(file, workdir, root) {
+    let real = file; try { real = fs.realpathSync.native(file) } catch {}
+    const out = new Set()
+    for (const [dir, at] of [[workdir, file], [root, file], [root, real]]) {
+      const rel = typeof dir === 'string' && dir ? path.relative(dir, at) : ''
+      if (rel && !path.isAbsolute(rel) && rel.split(path.sep)[0] !== '..') out.add(rel.split(path.sep).join('/'))
+    }
+    return [...out]
+  }
   // A path the page gives back is taken only as the core reads one in an answer.
   function namedFile(chatId, rel) {
     const workdir = getConfig().groups?.[chatId]?.workdir
@@ -677,6 +688,12 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
         // Each send its own reference (the same bytes may have gone from two places, with two names).
         const sentFiles = fileItems(went.filter(e => e.kind === 'file').map(e => ({ ref: 's:' + e.id + ':' + e.ts, name: e.name, type: e.type, size: e.size })))
         const sentFrom = new Set(went.filter(e => e.from).map(e => { try { return fs.realpathSync.native(e.from) } catch { return e.from } }))
+        // Where in the project each sent file was, for a link to it by its path in the answer; one from elsewhere has none.
+        const sentAt = {}
+        for (const e of went) {
+          const at = e.from ? pathsInProject(e.from, workdir, root) : [], ref = e.kind === 'file' ? 's:' + e.id + ':' + e.ts : 's:' + e.id
+          if (at.length) sentAt[ref] = [...new Set([...(sentAt[ref] || []), ...at])]
+        }
         const named = open ? [] : namedFiles(chatId, line.id, workdir, root, line.reply, sentFrom)
         const tiles = [...went.filter(e => e.kind !== 'file').map(e => ({ ref: 's:' + e.id, name: e.name })),
           ...sentFiles.filter(f => f.show === 'image').map(f => ({ ref: f.ref, name: f.name }))]
@@ -690,6 +707,7 @@ function createC2ConsoleFacade({ getBindings, getCapacity, getConfig, getHeld = 
           asks: asked(line).map(m => ({ id: m.sourceMessageId || m.id, sender: m.sender, state: m.state, ...shown(chatId, filesDir, inbox, m.text) })),
           ...(pics ? { sent: pics } : {}),
           ...(sentRest.length ? { sentFiles: sentRest } : {}),
+          ...(Object.keys(sentAt).length ? { sentAt } : {}),
           ...(namedPics || namedRest.length ? { named: { ...(namedPics ? { media: namedPics } : {}), files: namedRest } } : {}),
           notes: block.notes.map(at => ({ id: lines[at].line.id, ts: lines[at].line.ts, text: lines[at].line.text })),
           // An answer's `>> ` lines are its steps, listed in the fold: not again in its words (records before 1.6.6 kept them there).

@@ -40,6 +40,8 @@ const CODEX_LEGAL = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const CLAUDE_ALIASES = ['opus', 'sonnet', 'haiku'] // 只在拿不到实时清单、退回内置候选时用(原样交给 CLI)
 const CLAUDE_EFFORT = 'xhigh'
 const TTL = 600_000
+const EMPTY_TTL = 30_000 // a card with no list yet: a miss at the start is not kept for ten minutes
+const EMPTY_TRIES = 6 // misses in a row before it waits the full TTL too (a wrong key, an endpoint without a list)
 // How long the chat /model entry waits for a stale list to refresh; past it the
 // old list is used and the refresh finishes in the background.
 const FRESH_WAIT_MS = 8000
@@ -134,11 +136,12 @@ function createModelCatalog({ codexstatus, claudemodels, claudeBin = 'claude', c
   const sourceOf = (kind) => (live[kind] && live[kind].saved && !live[kind].at ? 'saved' : 'live')
 
   // Live lists of key-route and custom endpoint cards, per card endpoint and key (hashed): { at, ids | null, names }. A failed probe keeps the previous
-  // ids and is not retried before the TTL; nothing about the key or the answer is logged.
+  // ids and is not retried before the TTL (one with no list yet, before EMPTY_TTL, EMPTY_TRIES times); nothing about the key or the answer is logged.
   // krDeadline: when the first plain ask of a probe stops waiting. Every plain ask behind it waits until then at
   // most, so a hanging endpoint costs one wait however many asks come (a card confirm asks two or three times, the
   // console warms one in the background), and an ask that comes a little later still gets the list in time.
   const krLive = new Map(), krInflight = new Map(), krDeadline = new Map()
+  const krStale = (c) => !c || now() - c.at >= (c.ids || c.misses >= EMPTY_TRIES ? TTL : EMPTY_TTL)
   async function keyRouteIds(name, p, waitMs, firstWaitMs = 0, custom = false) {
     const key = custom ? cardKey(p) : typeof p.apiKey === 'string' && !p.apiKey.startsWith('env:') ? p.apiKey : ''
     // A custom card's list comes from where its turns go, and a redirect is no list; a preset's from its own address.
@@ -146,9 +149,9 @@ function createModelCatalog({ codexstatus, claudemodels, claudeBin = 'claude', c
     if (!fetchImpl || !key || !base) return null
     const k = `${name}|${base}|${keyHash(key)}`
     const c = krLive.get(k)
-    if ((!c || now() - c.at >= TTL) && !krInflight.has(k)) {
+    if (krStale(c) && !krInflight.has(k)) {
       krInflight.set(k, providers.probeModels({ baseUrl: base, apiKey: key, fetchImpl, ...(custom ? { redirect: 'manual' } : {}) }).catch(() => ({ ok: false }))
-        .then((r) => { krLive.set(k, { at: now(), ids: r.ok ? r.ids : (c && c.ids) || null, names: r.ok ? r.names || {} : (c && c.names) || {} }); if (!r.ok) log(`${name} 可选型号探测失败 —— ${c && c.ids ? '用上次的清单' : custom ? '这个端点暂时没有清单' : '用文档里的清单'}`) })
+        .then((r) => { krLive.set(k, { at: now(), misses: r.ok ? 0 : ((c && c.misses) || 0) + 1, ids: r.ok ? r.ids : (c && c.ids) || null, names: r.ok ? r.names || {} : (c && c.names) || {} }); if (!r.ok) log(`${name} 可选型号探测失败 —— ${c && c.ids ? '用上次的清单' : custom ? '这个端点暂时没有清单' : '用文档里的清单'}`) })
         .finally(() => { krInflight.delete(k); krDeadline.delete(k) }))
     }
     if (krInflight.has(k) && (waitMs > 0 || !c)) {
@@ -226,22 +229,40 @@ function createModelCatalog({ codexstatus, claudemodels, claudeBin = 'claude', c
     }
     return { ok: true, models: null, aliases: [], efforts: CLAUDE_EFFORTS.slice(), recommended: { model: '', effort: CLAUDE_EFFORT } }
   }
+  // Where the list of a card is asked for and kept, or null for a card that has none to ask for.
+  const listOf = (name, p) => {
+    if (!p || p.runner === 'codex') return null
+    const base = cardEndpoint(p), preset = !!providers.forCard(p) && base === p.baseUrl
+    const key = preset && typeof p.apiKey === 'string' && !p.apiKey.startsWith('env:') ? p.apiKey : cardKey(p)
+    return fetchImpl && base && key ? { base, preset, k: `${name}|${base}|${keyHash(key)}` } : null
+  }
   // The image model a card's endpoint offers (core endpoint_step `images`, ABI 70), read from the list this catalog
   // keeps for the card: a turn never waits for it. A list not fetched yet, or past the cache time, is fetched in the
   // background so the next turn knows. Asked where the card's turns go, since their key goes there with the picture's
   // request; a preset card moved by its own variables is asked as a custom one is. { model, endpoint } or null (a subscription, no key, no list or no image model in it).
   catalog.imageModel = (name, provider) => {
-    const p = provider || {}
-    if (p.runner === 'codex') return null
-    const base = cardEndpoint(p), preset = !!providers.forCard(p) && base === p.baseUrl
-    const key = preset && typeof p.apiKey === 'string' && !p.apiKey.startsWith('env:') ? p.apiKey : cardKey(p)
-    if (!fetchImpl || !base || !key) return null
-    const c = krLive.get(`${name}|${base}|${keyHash(key)}`)
-    if (!c || now() - c.at >= TTL) void keyRouteIds(name, p, 0, 0, !preset).catch(() => {})
+    const p = provider || {}, at = listOf(name, p)
+    if (!at) return null
+    const { base, preset } = at, c = krLive.get(at.k)
+    if (krStale(c)) void keyRouteIds(name, p, 0, 0, !preset).catch(() => {})
     if (!c || !c.ids || !c.ids.length) return null
     let model = ''
     try { model = endpointStep({ type: 'images', ids: c.ids }).images[0] || '' } catch { return null }
     return model ? { model, endpoint: base } : null
+  }
+  // At a start: each card's list is asked for at once, so the first turn knows whether its card can make pictures; one
+  // that did not come is asked for again every EMPTY_TTL until it has missed EMPTY_TRIES times (a slow line, a proxy
+  // still starting). `cards` answers the cards as they are now: one removed, hidden, or given another address or key
+  // meanwhile is not asked for with what it had. `later` is the clock, for tests.
+  catalog.warmCards = (cards, { later = (run, ms) => { setTimeout(run, ms).unref?.() } } = {}) => {
+    const where = (name) => { const p = (cards() || {})[name], at = p && !p.hidden ? listOf(name, p) : null; return at && { ...at, p } }
+    const ask = async (name, k, left) => {
+      const at = where(name)
+      if (!at || (k && at.k !== k)) return
+      try { await keyRouteIds(name, at.p, 0, 0, !at.preset); await krInflight.get(at.k) } catch {} // to its end, so the next one is due
+      if (left > 1 && !krLive.get(at.k)?.ids) later(() => ask(name, at.k, left - 1), EMPTY_TTL + 500)
+    }
+    return Promise.all(Object.keys(cards() || {}).map((name) => ask(name, '', EMPTY_TRIES)))
   }
   // 守护进程启动时预热(有哪家的卡才探哪家):第一张模型卡 / 第一次打开群卡就不用等探测
   catalog.warm = (kinds = ['codex']) => Promise.all(kinds.filter((k) => fetchers[k]).map((k) => refresh(k)))

@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = '399689d7c5514a5b3fd4d97f764825cd16ef5df4890f2dd43f699153687b1530'
+const EXPECTED_SHA256 = '56f38166b4442506fb9311615121835d13edb07dea1bece599626fde27d07289'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))

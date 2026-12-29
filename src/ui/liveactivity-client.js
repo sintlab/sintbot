@@ -3,7 +3,8 @@
 // What a message says, drawn: text in, markup out, nothing else read or
 // written. Every character of the source is escaped before a tag is put
 // around it; a link opens only http, https or mailto; an image is given as
-// its link, never loaded. `blocks` gives one piece of markup per top-level
+// its link, never loaded; a link to a file by its path is given its words and
+// the path (`data-path`), which the page ties to a file the turn lists. `blocks` gives one piece of markup per top-level
 // block, so a text that is still arriving redraws only the blocks that changed.
 const pjMarkdown = (() => {
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -22,18 +23,23 @@ const pjMarkdown = (() => {
     const keep = markup => { kept.push(markup); return '\u0000' + (kept.length - 1) + '\u0000' }
     let h = esc(String(text).replace(/\u0000/g, ''))
     h = h.replace(/(`+)([^`\n]|[^`\n][^\n]*?[^`\n])\1(?!`)/g, (m, ticks, code) => keep('<code>' + code + '</code>'))
+    // Spans are bounded: an unclosed mark on a very long line costs one look ahead, not the whole line each time.
+    const spans = s => s.replace(/\*\*(?=\S)([^\n]{0,600}?\S)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*\w\\])\*(?=[^\s*])([^*\n]{0,600}?[^\s*])\*(?![*\w])/g, '$1<em>$2</em>')
+      .replace(/~~(?=\S)([^\n]{0,600}?\S)~~/g, '<del>$1</del>')
     const link = (label, url) => keep('<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '</a>')
-    h = h.replace(/(!?)\[([^\]\n]{1,300})\]\(((?:https?:\/\/|mailto:)[^\s)]{1,2000})\)/g, (m, bang, label, url) => link(label, url))
+    h = h.replace(/(!?)\[([^\]\n]{1,300})\]\(((?:https?:\/\/|mailto:)[^\s)]{1,2000})\)/g, (m, bang, label, url) => link(spans(label), url))
+    // A file by its path: with a folder or an ending, and no scheme, so `a[i](x)` in plain words stays as written.
+    h = h.replace(/!?\[([^\]\n]{1,300})\]\((&lt;)?((?![a-z][\w+.-]+:(?!\d)|\/\/|#)[^()\n\u0000]{1,500}?)(?:&gt;)?\)/gi, (m, label, angle, file) =>
+      /\.[a-z0-9]{1,8}(?::\d+){0,2}$/i.test(file) || (file.includes('/') && !/^\d+(?:\/\d+)+$/.test(file) && (angle || !/\s/.test(file))) ? keep('<a class="pj-file" data-path="' + file + '">' + spans(label) + '</a>') : m)
     h = h.replace(/(^|[\s(（「【，。：；、>])(https?:\/\/[^\s<>）」】，。；、]{1,2000})/g, (m, lead, url) => {
       const tail = /[.,;:!?)'"]+$/.exec(url.replace(/&(?:amp|quot|#39);$/, ''))?.[0] || ''
       const bare = tail ? url.slice(0, -tail.length) : url
       return lead + link(bare, bare) + tail
     })
-    // Spans are bounded: an unclosed mark on a very long line costs one look ahead, not the whole line each time.
-    h = h.replace(/\*\*(?=\S)([^\n]{0,600}?\S)\*\*/g, '<strong>$1</strong>')
-    h = h.replace(/(^|[^*\w\\])\*(?=[^\s*])([^*\n]{0,600}?[^\s*])\*(?![*\w])/g, '$1<em>$2</em>')
-    h = h.replace(/~~(?=\S)([^\n]{0,600}?\S)~~/g, '<del>$1</del>')
-    return h.replace(/\u0000(\d+)\u0000/g, (m, i) => kept[Number(i)])
+    // What was kept may hold something kept before it (code in a link's words), never after, so this ends.
+    const back = s => s.replace(/\u0000(\d+)\u0000/g, (m, i) => back(kept[Number(i)]))
+    return back(spans(h))
   }
   const lines = text => inline(text.replace(/^\n+|\n+$/g, '')).replace(/\n/g, '<br>')
 
@@ -141,6 +147,26 @@ const pjMarkdown = (() => {
   function html(src, depth = 0) { return blocks(src, depth).map(b => b.html).join('') }
   return { blocks, html, inline }
 })()
+// Which file of turn `b` a link's path means: { key } an image in the viewer, { file } another file, or null. A file in
+// the project (`root`) is known by its path there, so of two of one name the right one opens. Only a bare name, or a
+// path outside the project, is taken by its name, and then only when the turn sent one file of that name.
+const pjFileOf = (raw, root, b) => {
+  let at = String(raw); try { at = decodeURIComponent(at) } catch {}
+  at = at.replace(/\\/g, '/').replace(/(?::\d+){1,2}$/, '').replace(/^\.\//, '')
+  if (root && at.startsWith(root + '/')) at = at.slice(root.length + 1)
+  const media = b.named?.media?.items || [], i = media.findIndex(item => item.ref === 'p:' + at)
+  if (i >= 0) return { at, key: ':n:' + i }
+  const file = (b.named?.files || []).find(f => f.ref === 'p:' + at)
+  if (file) return { at, file }
+  const sent = [...(b.sent?.items || []).map((item, n) => ({ item, hit: { at, key: ':s:' + n } })), ...(b.sentFiles || []).map(f => ({ item: f, hit: { at, file: f } }))]
+  const paths = x => b.sentAt?.[x.item.ref] || []
+  const same = sent.filter(x => paths(x).includes(at))
+  if (same.length) return same.at(-1).hit
+  const outside = /^(?:\/|~|[a-z]:)/i.test(at)
+  if (at.includes('/') && !outside) return { at }
+  const name = at.slice(at.lastIndexOf('/') + 1), byName = sent.filter(x => x.item.name === name && !(outside && paths(x).length))
+  return byName.length === 1 ? byName[0].hit : { at }
+}
 /* end pjMarkdown */
 
 // The running/queued readout in the page header while Overview is open. The
@@ -428,7 +454,7 @@ const projectPage = (() => {
       .pj-chk{position:absolute;left:-17px;top:5px;width:11px;height:11px;border-radius:2px;box-shadow:inset 0 0 0 1.25px var(--sb-fg3)}.pj-chk[data-on]{background:var(--sb-fg2);box-shadow:none}
       .pj-md blockquote{padding:0 0 0 12px;border-left:2px solid var(--line-hi);color:var(--dim)}.pj-md blockquote>*+*{margin-top:6px}
       .pj-md hr{border:0;height:1px;margin:12px 0;background:var(--pj-rule)}
-      .pj-md a{color:inherit;text-decoration:underline;text-decoration-color:var(--sb-fg3);text-underline-offset:2px}.pj-md a:hover{text-decoration-color:currentColor}
+      .pj-md a{color:inherit;text-decoration:underline;text-decoration-color:var(--sb-fg3);text-underline-offset:2px}.pj-md a:hover{text-decoration-color:currentColor}.pj-md a.pj-file:not([data-on]){text-decoration:none}.pj-md a.pj-file[data-on]{cursor:pointer}.pj-md a.pj-file:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:2px}
       .pj-md code{font-family:var(--mono);font-size:12px;padding:1px 5px;border-radius:2px;background:var(--pj-code-bg);color:var(--pj-code-fg);box-shadow:inset 0 0 0 .5px var(--sb-line);overflow-wrap:anywhere}
       .pj-code{max-width:100%;border-radius:4px;background:var(--pj-block);box-shadow:var(--pj-block-edge);overflow:hidden}
       .pj-code-h{display:flex;align-items:center;justify-content:space-between;height:26px;padding:0 2px 0 12px;font:400 10px/16px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
@@ -444,7 +470,11 @@ const projectPage = (() => {
       .pj-tbl th{font-weight:500;color:var(--dim);background:var(--pj-th);white-space:nowrap}
       .pj-live>:is(p,h3,h4):last-child:after,.pj-live>:is(ul,ol):last-child>li:last-child:after,.pj-live>.pj-code:last-child code:after{content:'';display:inline-block;width:6px;height:13px;margin-left:3px;vertical-align:-2px;border-radius:1px;background:var(--sb-fg3);animation:pj-caret 1.1s steps(2,jump-none) infinite}
       @keyframes pj-caret{to{opacity:.15}}@media(prefers-reduced-motion:reduce){.pj-live :after{animation:none!important}}
-      .pj-latest{position:absolute;right:24px;bottom:84px;z-index:2}
+      /* back to the end: one round key right over the send key, on its axis, standing just above the box however tall it is; there it is mostly clear of the answers */
+      .pj-jump{flex:none;position:relative;width:calc(100% - 64px);max-width:760px;height:0;margin:0 auto;z-index:2}
+      .iconbtn.pj-latest{position:absolute;right:4px;bottom:12px;width:32px;height:32px;transition:var(--tr-ui),transform .12s var(--sb-ease),opacity .12s,visibility 0s}
+      .pj-latest[data-away]{opacity:0;visibility:hidden;transform:translateY(6px);transition:opacity .12s,transform .12s var(--sb-ease),visibility 0s .12s}
+      @media(prefers-reduced-motion:reduce){.iconbtn.pj-latest,.pj-latest[data-away]{transition:none}}
       .pj-warn{flex:none;padding:6px 24px;font-size:12px;line-height:18px;color:var(--faint);box-shadow:inset 0 1px 0 var(--sb-part)}
       /* the box to write in: one plate; what is attached sits above the words, the keys on the line with them */
       .pj-dock{flex:none;background:var(--sb-plate-plain);box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part);padding:12px 32px 10px}
@@ -536,7 +566,7 @@ const projectPage = (() => {
         .pjnav{order:4;flex:1 1 100%;flex-direction:row;align-items:center;gap:6px;margin:0 0 6px}.pjnav-h{padding:0 0 0 2px;gap:4px}.pj-q,.pj-unb{display:none}
         .pj-list{flex:1;flex-direction:row;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.pj-list::-webkit-scrollbar{display:none}.pj-item{flex:none;max-width:180px}.pj-item .drag{display:none!important}
         .main:has(#project.on) .pbody{display:block;overflow:visible}#project.on{flex:none;height:calc(100dvh - 176px);min-height:420px}
-        .pj-strip{height:auto;flex-wrap:wrap}.pj-cell{flex:1 1 50%;height:36px;padding:0 12px}.pj-cell:first-child{padding-left:16px}.pj-cell:last-child{padding-right:16px}.pj-cell[data-cell=context]{order:1;flex:1 1 100%;padding-left:16px;border-left:0;box-shadow:inset 0 1px 0 var(--sb-part)}.pj-cell[data-cell=context] .pj-track{max-width:none}.pj-flow{padding:16px 16px 24px}.pj-dock{padding:10px 16px}.pj-ask{max-width:92%}.pj-lb{grid-template-columns:52px minmax(0,1fr) 52px}.pj-lb-nav,.pj-lb-bot{grid-row:3}.pj-lb .pj-lb-nav{align-self:stretch;height:auto}.pj-lb-nav{background:var(--sb-plate-plain);box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part)}.pj-lb-bot{grid-column:2;padding:8px 0}.pj-lb-top{padding:0 12px 0 16px;gap:8px}.pj-lb-top .pj-lb-meta,.pj-lb-zoom,.pj-lb-zoom+i{display:none}.pj-hold,.pj-warn{padding-left:16px;padding-right:16px}.pj-latest{right:16px}
+        .pj-strip{height:auto;flex-wrap:wrap}.pj-cell{flex:1 1 50%;height:36px;padding:0 12px}.pj-cell:first-child{padding-left:16px}.pj-cell:last-child{padding-right:16px}.pj-cell[data-cell=context]{order:1;flex:1 1 100%;padding-left:16px;border-left:0;box-shadow:inset 0 1px 0 var(--sb-part)}.pj-cell[data-cell=context] .pj-track{max-width:none}.pj-flow{padding:16px 16px 24px}.pj-dock{padding:10px 16px}.pj-jump{width:calc(100% - 32px)}.pj-ask{max-width:92%}.pj-lb{grid-template-columns:52px minmax(0,1fr) 52px}.pj-lb-nav,.pj-lb-bot{grid-row:3}.pj-lb .pj-lb-nav{align-self:stretch;height:auto}.pj-lb-nav{background:var(--sb-plate-plain);box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part)}.pj-lb-bot{grid-column:2;padding:8px 0}.pj-lb-top{padding:0 12px 0 16px;gap:8px}.pj-lb-top .pj-lb-meta,.pj-lb-zoom,.pj-lb-zoom+i{display:none}.pj-hold,.pj-warn{padding-left:16px;padding-right:16px}
       }
       @media(prefers-reduced-motion:reduce){.pj-lamp[data-s=busy]{animation:none}.pj-fill{transition:none}}`
     document.head.append(css)
@@ -736,8 +766,12 @@ const projectPage = (() => {
     const hold = node('div', 'pj-hold'); hold.hidden = true; hold.setAttribute('role', 'status')
     const flow = node('div', 'pj-flow'); flow.setAttribute('aria-live', 'polite')
     const col = node('div', 'pj-col'); flow.append(col)
-    const latest = node('button', 'btn sm pj-latest'); latest.type = 'button'; latest.hidden = true
-    latest.onclick = () => { flow.scrollTop = flow.scrollHeight }
+    const jump = node('div', 'pj-jump'), latest = node('button', 'iconbtn pj-latest'); latest.type = 'button'; latest.innerHTML = IC.down; latest.dataset.away = ''; jump.append(latest)
+    // A short way glides; a long one goes at once, past images not read yet.
+    latest.onclick = () => {
+      const near = flow.scrollHeight - flow.scrollTop < 3 * flow.clientHeight && !matchMedia('(prefers-reduced-motion: reduce)').matches
+      flow.scrollTo({ top: flow.scrollHeight, behavior: near ? 'smooth' : 'auto' })
+    }
     const warn = node('div', 'pj-warn'); warn.hidden = true; warn.setAttribute('role', 'status')
     const dock = node('div', 'pj-dock'), box = node('div', 'pj-in'), input = node('textarea'), send = node('button', 'btn primary ikey')
     input.rows = 1; send.type = 'button'; send.innerHTML = IC.send
@@ -751,7 +785,7 @@ const projectPage = (() => {
     const line = node('div', 'pj-line'); line.append(clip, input, send, picker)
     box.append(qchip, tray, hint, line); dock.append(box, node('div', 'pj-foot'))
     const drop = node('div', 'pj-drop'); drop.hidden = true
-    root.append(strip, hold, flow, latest, warn, dock, drop); host.replaceChildren(root)
+    root.append(strip, hold, flow, jump, warn, dock, drop); host.replaceChildren(root)
     // A screenshot or a copied file pasted in goes with the message; pasted words stay words.
     input.addEventListener('paste', e => {
       const files = [...(e.clipboardData?.files || [])]
@@ -790,7 +824,7 @@ const projectPage = (() => {
     })
     flow.addEventListener('scroll', () => {
       const away = flow.scrollHeight - flow.scrollTop - flow.clientHeight
-      latest.hidden = away < 400
+      latest.toggleAttribute('data-away', away < 400)
       const st = selected && chats.get(selected)
       if (st && st.before && !st.older && flow.scrollTop < 80) void loadOlder(selected)
     }, { passive: true })
@@ -992,6 +1026,21 @@ const projectPage = (() => {
     while (box.children.length > parts.length) box.lastElementChild.remove()
     return box
   }
+  // Links to files by path in a drawn answer: one the turn lists opens (an image in the viewer, another file as its
+  // plate does); any other keeps its words, with the path beside them unless they say it.
+  function tieFiles(chatId, words, b) {
+    const root = String(groupOf(chatId)?.workdir || '').replace(/\\/g, '/').replace(/\/+$/, '')
+    for (const a of words.querySelectorAll('a.pj-file')) {
+      const { at, key, file: f } = pjFileOf(a.dataset.path, root, b)
+      let run = null
+      if (key) run = () => lightbox(chatId, keyOf(b) + key, a)
+      else if (f?.open) run = () => void downloadRef(chatId, f)
+      else if (f && chatOf(chatId).canReveal) run = () => void reveal(chatId, f)
+      a.title = at
+      if (run) { a.dataset.on = ''; a.tabIndex = 0; a.setAttribute('role', 'button'); a.onclick = run; a.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run() } } }
+      else if (!a.textContent.includes(at)) a.append(' ', node('code', '', at))
+    }
+  }
   // The keys under a message: copy it, or quote all of it (its words as shown, from `box`) in the next message.
   function actions(text, box, ts) {
     const acts = node('span', 'pj-acts')
@@ -1156,7 +1205,7 @@ const projectPage = (() => {
     if (b.open) {
       // What it has said so far: one box kept across redraws, so only the end of the text is drawn again.
       el._live = old?._live || node('div', 'pj-md pj-live'); ans.append(el._live); paintLive(el, b)
-    } else if (parts.has('answer')) { const words = markdown(b.reply || ''); words.dataset.qwho = 'SintBot'; words.dataset.qat = String(b.endedAt || b.ts || 0); ans.append(words); el._words = words }
+    } else if (parts.has('answer')) { const words = markdown(b.reply || ''); tieFiles(selected, words, b); words.dataset.qwho = 'SintBot'; words.dataset.qat = String(b.endedAt || b.ts || 0); ans.append(words); el._words = words }
     else if (!b.bare && !parts.has('error') && b.tag !== 'silent') ans.append(node('div', 'pj-note', tr('（没有回复内容）', '(No reply content)')))
     // The images and files it sent in the conversation, under what it said; then the project files its answer names.
     if (b.sent?.items?.length || b.sentFiles?.length) {
@@ -1253,7 +1302,7 @@ const projectPage = (() => {
       el.append(ask)
     } else {
       const hd = node('div', 'pj-hd'); hd.append(node('b', '', 'SintBot'), node('time', '', stamp(b.ts)))
-      const words = markdown(b.text || ''); words.dataset.qwho = 'SintBot'; words.dataset.qat = String(b.ts || 0)
+      const words = markdown(b.text || ''); tieFiles(selected, words, {}); words.dataset.qwho = 'SintBot'; words.dataset.qat = String(b.ts || 0)
       if ((b.text || '').trim()) hd.append(actions(b.text, words, b.ts))
       el.append(hd, words)
       if (b.media?.items?.length) { const g = galleryNode(selected, b.media, keyOf(b), old); el._gal.set(keyOf(b), g); el.append(g) }
@@ -1300,7 +1349,7 @@ const projectPage = (() => {
     const problem = !online ? tr('连接已断开，显示的是最后收到的内容', 'Disconnected; showing what was last received')
       : st.storageError ? tr('对话记录没能写入磁盘，新的内容可能缺失', 'The conversation record could not be written; new content may be missing') : ''
     put(page.warn, problem); page.warn.hidden = !problem
-    put(page.latest, tr('回到最新', 'Latest'))
+    { const tip = tr('回到最新', 'Back to the latest'); if (page.latest.getAttribute('aria-label') !== tip) { page.latest.title = tip; page.latest.setAttribute('aria-label', tip) } }
   }
   function cached(st, key, sig, make) {
     const hit = st.nodes.get(key)

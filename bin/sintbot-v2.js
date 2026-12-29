@@ -1007,11 +1007,9 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       .map(p => p.runner === 'codex' ? 'codex' : !p.baseUrl ? 'claude' : '').filter(Boolean))
     const warm = setTimeout(() => { void modelCatalog.warm([...runners]).catch(() => {}) }, 30_000)
     warm.unref?.()
-    // Each card's model list (custom and preset) is asked for at once, one small request each: the first turn after
-    // a start then knows whether the card can make pictures.
-    for (const [name, p] of Object.entries(cfg.providers || {})) {
-      if (p && !p.hidden && p.runner !== 'codex') { try { modelCatalog.imageModel(name, p) } catch {} }
-    }
+    // Each card's model list (custom and preset) is asked for at once, one small request each, and again while it has
+    // not come: the first turn after a start then knows whether the card can make pictures.
+    void modelCatalog.warmCards(() => cfg.providers).catch(() => {})
     scheduleCardDefaultsMigration({ service, configControl, updater, cfg, stateDir,
       log: message => process.stderr.write(`SintBot · ${message}\n`) })
   } catch (error) {

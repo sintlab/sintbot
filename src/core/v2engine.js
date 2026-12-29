@@ -648,6 +648,13 @@ function v2QueueSelection(queue, threads = null) {
   return { jobs, anchor: effect.anchor.slice('receipt:job:'.length) }
 }
 
+// The image facts of a turn as its environment carries them: a model id of visible ASCII, an http(s) endpoint with
+// no control character or white space. Anything else would stop the executor's spawn, so the turn goes without.
+function imageFactsUsable(image) {
+  const plain = (text, max) => typeof text === 'string' && text.length > 0 && text.length <= max && /^[\x21-\x7e]+$/.test(text)
+  return !!image && plain(image.model, 256) && plain(image.endpoint, 2048) && /^https?:\/\//i.test(image.endpoint)
+}
+
 // The group skills the release entry serves through `sbot feishu` (the same
 // executable as `sintbot`): messages, notice cards, history, reply, edit,
 // recall, download and reactions. Canvas, image generation and takeover cards
@@ -745,6 +752,8 @@ class Engine {
       durableV2DataDir, durableV2ConsoleEnabled, durableV2CompactSession, durableV2CapacitySnapshot,
       durableV2RecoveryNotes, durableV2RollbackWindow })
     this.projectMemory = options.projectMemory || null
+    // The image model a turn's card offers (modelcatalog imageModel): (name, provider) → { model, endpoint } | null.
+    this.durableV2ImageModel = typeof options.durableV2ImageModel === 'function' ? options.durableV2ImageModel : null
     this.repoInfo = options.repoInfo || null
     this.activity = options.activity || null
     // The folder of files the console gave with this conversation's messages, when it has one.
@@ -977,6 +986,22 @@ _turnSkillEnv(chatId, msg) {
     const g = (this.cfg.groups || {})[chatId]
     const thread = typeof msg?.thread === 'string' && msg.thread ? msg.thread : null
     return this.slackSocket && g?.platform === 'slack' && thread ? { SBOT_SLACK_THREAD: thread } : {}
+  }
+
+// What the image command of a turn reads (src/imagegen.js): the model and the endpoint the card offers, the
+// project it keeps pictures in, and whether it sends them to the conversation, as the manifest told the model.
+_imageSkillEnv(rt, group, platform) {
+    const image = rt?.v2Image
+    if (!image || !group?.workdir || !imageFactsUsable(image)) return {}
+    return { SBOT_IMAGE_MODEL: image.model, SBOT_IMAGE_ENDPOINT: image.endpoint, SBOT_PROJECT_DIR: group.workdir,
+      ...(this._imageSends(group, platform) ? { SBOT_IMAGE_SEND: '1' } : {}), ...(image.see === false ? { SBOT_IMAGE_NO_LOOK: '1' } : {}) }
+  }
+
+// The command sends the picture where the conversation has a tool to send it with: a Feishu group with its
+// skills, or a Slack conversation the service holds a socket for.
+_imageSends(group, platform) {
+    if (group?.platform === 'slack') return !!this.slackSocket
+    return group?.platform === 'feishu' && manifestFeatures(platform?.features || {}).skills === true
   }
 
 _resolveGroup(chatId) {
@@ -2955,6 +2980,16 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
       // when any message it starts with was posted by a scheduled task.
       const scheduledTurn = cohort.jobs.some(item => isScheduledMessage(item.msg))
       rt.v2Brain = turnBrain(this._brain(job.group, name, provider), { scheduled: scheduledTurn })
+      // The picture this turn can make (ABI 70): a Claude Code card whose endpoint lists a model of the OpenAI image
+      // interface. Read from the card's kept model list, never waited for; Codex has its own image tool.
+      rt.v2Image = null
+      if (provider.runner !== 'codex' && this.durableV2ImageModel) {
+        try { rt.v2Image = this.durableV2ImageModel(name, provider) || null } catch { rt.v2Image = null }
+        // What goes into the turn's environment must not be able to keep the executor from starting.
+        if (rt.v2Image && !imageFactsUsable(rt.v2Image)) rt.v2Image = null
+        // A card with vision off sees a placeholder for any picture: it is not told to look at one.
+        if (rt.v2Image) rt.v2Image = { ...rt.v2Image, see: provider.vision !== false }
+      }
       rt.v2CardModelInfo = cardModelInfo(rt.v2Brain, this._chatLang(chatId))
       this._observeActivity('start', { chatId, receiptId, receiptIds: cohort.receiptIds, generation,
         sessionId: this.store.getSession(chatId), model: rt.v2Brain.model, effort: rt.v2Brain.effort,
@@ -3454,7 +3489,8 @@ async startDurableV2Runner({ chatId, receiptId, turnToken, effectId } = {}) {
         provider, config: this.cfg, brain: { model: rt.v2Brain.model, effort: rt.v2Brain.effort,
           ...(rt.v2Brain.speed === 'fast' ? { speed: 'fast' } : {}) },
         sessionId: this.store.getSession(chatId) || null,
-        signal: controller.signal, extraEnv: { ...this.baseSkillEnv(chatId), ...this._turnSkillEnv(chatId, job.msg) },
+        signal: controller.signal, extraEnv: { ...this.baseSkillEnv(chatId), ...this._turnSkillEnv(chatId, job.msg),
+          ...this._imageSkillEnv(rt, job.group, job.platform) },
         onDurableEvent: event => {
           projection.accept(event)
           enqueueFrame(event)
@@ -4007,6 +4043,8 @@ classifyDurableV2UnresolvedTurn({ chatId, receiptId, turnToken, effectId,
         // Feishu group takes the card the command sends.
         ...(this.browserAvailable?.() ? { browser: { takeover: this.durableV2ConsoleEnabled === true && !!this.uiLocalUrl,
           send: group.platform === 'feishu', command, reach: this.takeoverReach?.() || 'local' } } : {}),
+        // The image command (ABI 70), for a turn whose card can make pictures (rt.v2Image).
+        ...(rt?.v2Image && group.workdir ? { image: { send: this._imageSends(group, platform), see: rt.v2Image.see !== false, command } } : {}),
         pmem: this.projectMemory ? this.projectMemory(group.workdir,
           { full: policy.full, isCodex: provider.runner === 'codex' }) : null,
         unredactedPii: group.redactPii === false,

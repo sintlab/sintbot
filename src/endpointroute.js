@@ -16,6 +16,13 @@ const { proxyFromEnv } = require('./core/proxy')
 // The endpoint a turn on the card really uses: the card's own variables are
 // applied after its fields (src/agent/claudecode.js), so one named there wins.
 const cardEndpoint = provider => String((provider && ((provider.env && provider.env.ANTHROPIC_BASE_URL) || provider.baseUrl)) || '')
+// The key that goes there, by the same precedence: a card whose variables name another endpoint may name its key too,
+// and the one in its field then belongs elsewhere. '' when there is none written out (`env:NAME` is not read here).
+const cardKey = provider => {
+  const p = provider || {}, own = p.env || {}
+  const key = own.ANTHROPIC_AUTH_TOKEN || p.apiKey || own.ANTHROPIC_API_KEY
+  return typeof key === 'string' && !key.startsWith('env:') ? key : ''
+}
 
 // The endpoint in Claude Code's own settings (`env.ANTHROPIC_BASE_URL` of
 // <home>/.claude/settings.json), '' when there is none. Read only for a home
@@ -81,9 +88,12 @@ function directAnswers(url, { timeoutMs = PROBE_MS, connect = { net: net.connect
 //   cards()  the model cards in use now
 //   home     the account's home (for Claude Code's own settings)
 // A host is tried again after `againMs`; one that answered before and has
-// just missed once is tried again sooner (`soonMs`), so the core's answer for
-// it settles within minutes either way.
-const AGAIN_MS = 10 * 60_000, SOON_MS = 2 * 60_000, EVERY_MS = 60_000
+// just missed once, or that has never answered, is tried again sooner
+// (`soonMs`), so the core's answer for it settles within minutes either way.
+// The first time it is tried up to FIRST_TRIES times at once: on a slow line a
+// single miss at the start would leave its turns behind the proxy, which may
+// not even be running.
+const FIRST_TRIES = 3, AGAIN_MS = 10 * 60_000, SOON_MS = 2 * 60_000, EVERY_MS = 60_000
 function createDirectRoute({ env = process.env, cards = () => [], home = '', probe = directAnswers, now = Date.now,
   log = () => {}, againMs = AGAIN_MS, soonMs = SOON_MS, everyMs = EVERY_MS } = {}) {
   // The exceptions the service has apart from the hosts added here: what it
@@ -145,14 +155,14 @@ function createDirectRoute({ env = process.env, cards = () => [], home = '', pro
       const entry = seen.get(host) || { url, at: 0, misses: null, pending: false }
       seen.set(host, entry); entry.url = url
       const age = now() - entry.at
-      if (!entry.pending && (!entry.at || age >= (entry.misses === 1 ? soonMs : againMs))) due.push(entry)
+      if (!entry.pending && (!entry.at || age >= (entry.misses === 1 || entry.misses === null ? soonMs : againMs))) due.push(entry)
     }
     try { apply(hosts) } catch (error) { log(`proxy exceptions not decided: ${error?.message || String(error)}`) }
     if (!due.length) return
     await Promise.all(due.map(async (entry) => {
       entry.pending = true
       let ok = false
-      try { ok = await probe(entry.url) === true } catch { ok = false }
+      for (let left = entry.at ? 1 : FIRST_TRIES; left > 0 && !ok; left--) { try { ok = await probe(entry.url) === true } catch { ok = false } }
       entry.pending = false; entry.at = now()
       // The fact the core is given: null until a try has answered, then the
       // misses in a row since the last answer.
@@ -170,4 +180,4 @@ function createDirectRoute({ env = process.env, cards = () => [], home = '', pro
   }
 }
 
-module.exports = { cardEndpoint, settingsEndpoint, cardRoute, directAnswers, createDirectRoute }
+module.exports = { cardEndpoint, cardKey, settingsEndpoint, cardRoute, directAnswers, createDirectRoute }

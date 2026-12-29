@@ -32,7 +32,7 @@ const providers = require('./providers')
 const { recommendEffort } = require('./core/modelcmd') // 推荐深度的口径只此一份(engine 的 /model 与模型卡同用)
 const { setModelNames } = require('./core/modelname')
 const { endpointStep } = require('./agent/privatecore')
-const { cardEndpoint } = require('./endpointroute') // the endpoint a card's turns go to (its env first)
+const { cardEndpoint, cardKey } = require('./endpointroute') // the endpoint a card's turns go to and the key they carry (its env first)
 
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] // Claude Code 的五档(code.claude.com model-config)
 // Codex 服务端真正接受的档(与控制台 RE_LEGAL 同一份口径):model/list 会过报(把 ultra 列进去),先过一道
@@ -140,7 +140,7 @@ function createModelCatalog({ codexstatus, claudemodels, claudeBin = 'claude', c
   // console warms one in the background), and an ask that comes a little later still gets the list in time.
   const krLive = new Map(), krInflight = new Map(), krDeadline = new Map()
   async function keyRouteIds(name, p, waitMs, firstWaitMs = 0, custom = false) {
-    const key = typeof p.apiKey === 'string' && !p.apiKey.startsWith('env:') ? p.apiKey : ''
+    const key = custom ? cardKey(p) : typeof p.apiKey === 'string' && !p.apiKey.startsWith('env:') ? p.apiKey : ''
     // A custom card's list comes from where its turns go, and a redirect is no list; a preset's from its own address.
     const base = custom ? cardEndpoint(p) : p.baseUrl
     if (!fetchImpl || !key || !base) return null
@@ -225,6 +225,23 @@ function createModelCatalog({ codexstatus, claudemodels, claudeBin = 'claude', c
         recommended: { model: '', effort: CLAUDE_EFFORT }, source: 'live' }
     }
     return { ok: true, models: null, aliases: [], efforts: CLAUDE_EFFORTS.slice(), recommended: { model: '', effort: CLAUDE_EFFORT } }
+  }
+  // The image model a card's endpoint offers (core endpoint_step `images`, ABI 70), read from the list this catalog
+  // keeps for the card: a turn never waits for it. A list not fetched yet, or past the cache time, is fetched in the
+  // background so the next turn knows. Asked where the card's turns go, since their key goes there with the picture's
+  // request; a preset card moved by its own variables is asked as a custom one is. { model, endpoint } or null (a subscription, no key, no list or no image model in it).
+  catalog.imageModel = (name, provider) => {
+    const p = provider || {}
+    if (p.runner === 'codex') return null
+    const base = cardEndpoint(p), preset = !!providers.forCard(p) && base === p.baseUrl
+    const key = preset && typeof p.apiKey === 'string' && !p.apiKey.startsWith('env:') ? p.apiKey : cardKey(p)
+    if (!fetchImpl || !base || !key) return null
+    const c = krLive.get(`${name}|${base}|${keyHash(key)}`)
+    if (!c || now() - c.at >= TTL) void keyRouteIds(name, p, 0, 0, !preset).catch(() => {})
+    if (!c || !c.ids || !c.ids.length) return null
+    let model = ''
+    try { model = endpointStep({ type: 'images', ids: c.ids }).images[0] || '' } catch { return null }
+    return model ? { model, endpoint: base } : null
   }
   // 守护进程启动时预热(有哪家的卡才探哪家):第一张模型卡 / 第一次打开群卡就不用等探测
   catalog.warm = (kinds = ['codex']) => Promise.all(kinds.filter((k) => fetchers[k]).map((k) => refresh(k)))

@@ -1,5 +1,28 @@
 [
   {
+    "version": "1.6.7",
+    "date": "2026-12-29",
+    "name": "Pictures in the conversation when the model card can make them",
+    "items": [
+      {
+        "t": "Make pictures in the conversation",
+        "d": "With a Claude Code model card whose endpoint offers the OpenAI image interface (it lists gpt-image models), the bot makes and edits pictures from your description: the original goes to the project’s generated/ folder, is posted straight to a Feishu group or Slack conversation that takes pictures, is named by its path in a local conversation, and shows in the console conversation. Several versions can be made at once; the background is opaque unless you ask for a transparent one; a picture to change should be in the project."
+      },
+      {
+        "t": "Fast and light",
+        "d": "Pictures come back as a stream and large references are scaled down before they go up; the bot checks a 512-pixel preview instead of reading the original into the conversation, so later turns carry far less."
+      },
+      {
+        "t": "A new image viewer",
+        "d": "Open an image in a console conversation and the viewer now looks like the rest of the console, in light and dark: the file’s name, dimensions and size on top, a key on each side to turn, and the conversation’s other images below. Zoom in (click, pinch, or the plus and minus keys), drag to move, copy the image, or show it in its folder; close it and the page is at the image you last looked at. Wide and tall images are no longer cut to squares in the conversation, and transparent ones stand on a light check. Fixed: the turning keys jumped down under the pointer, and their icons could not be seen in the light theme."
+      },
+      {
+        "t": "A slow line no longer sends a custom endpoint through the proxy",
+        "d": "At start the service checks whether a model card’s endpoint can be reached directly. Before, one timeout on a slow line meant ten minutes before the next try, and if the proxy was not running every task failed meanwhile. Now it tries twice more at once, and again after two minutes if it still gets no answer."
+      }
+    ]
+  },
+  {
     "version": "1.6.6",
     "date": "2026-12-28",
     "name": "Progress and subagents in the console conversation",

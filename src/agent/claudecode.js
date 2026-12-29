@@ -144,6 +144,8 @@ function buildEnv(provider = {}, baseUrlOverride, extraEnv, effort = '', home = 
   // Engine-injected non-provider context (e.g. SBOT_CHAT_ID for the feishu base skill).
   // Applied last but namespaced (SBOT_*), so it never collides with provider ANTHROPIC_* env.
   if (extraEnv) Object.assign(env, extraEnv)
+  // Where this turn's own requests go, the vision proxy included: the image command holds the key to it.
+  if (env.SBOT_IMAGE_MODEL) env.SBOT_IMAGE_TURN_BASE = env.ANTHROPIC_BASE_URL || ''
   // A group turn ends with its result; work left running in the background
   // would report after it and leave the group's outcome unknown (11-22).
   // Subagents still run, in the foreground and in parallel.
@@ -364,7 +366,8 @@ function runTurn({
           undefined, { shell: require('../runtimefacts').agentShell('claude') }) : '',
         permissionMode, autocompactTokens, autocompactSupported,
         settingsPath, allowedTools, pluginAllows, pluginDenies, disallowedTools,
-        appendSystemPrompt, workdir, attachDir: extraEnv?.SBOT_ATTACH_DIR || '', inboxDir: extraEnv?.SBOT_INBOX_DIR || '' })
+        appendSystemPrompt, workdir, attachDir: extraEnv?.SBOT_ATTACH_DIR || '', inboxDir: extraEnv?.SBOT_INBOX_DIR || '',
+        ...(extraEnv?.SBOT_IMAGE_MODEL ? { imageGen: true } : {}) })
 
       const { file, spawnArgs, fallback } = resolveSpawn(bin, args)
       if (fallback) log(`配置的 agent 路径 '${bin}' 不存在,本轮改用 ${fallback} —— 请把配置改回正确路径`) // 兜底只救急,配置仍是错的

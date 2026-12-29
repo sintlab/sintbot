@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
-const EXPECTED_SHA256 = 'c3ef955d21046bda72eef83c67d35e0709c2ef029a7225dfd902651957da4577'
+const EXPECTED_SHA256 = '399689d7c5514a5b3fd4d97f764825cd16ef5df4890f2dd43f699153687b1530'
 let bytes
 try {
   bytes = fs.readFileSync(path.join(__dirname, 'privatecore.wasm'))
@@ -26,7 +26,7 @@ try {
 } catch (cause) {
   throw new Error('SintBot binary core cannot start on this runtime', { cause })
 }
-if (core.abi_version() !== 69) throw new Error('SintBot binary core ABI mismatch')
+if (core.abi_version() !== 70) throw new Error('SintBot binary core ABI mismatch')
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
@@ -1264,6 +1264,9 @@ function endpointStep(input) {
     : type === 'models'
       ? isObject(value) && Array.isArray(value.models) && value.models.every(id => typeof id === 'string' && id) &&
         (value.aliasOf === undefined || (isObject(value.aliasOf) && Object.values(value.aliasOf).every(id => typeof id === 'string' && id)))
+    // ABI 70: the models of the OpenAI image interface the endpoint lists, the one to use first.
+    : type === 'images'
+      ? isObject(value) && Array.isArray(value.images) && value.images.every(id => typeof id === 'string' && id)
     : isObject(value) && ENDPOINT_KINDS.includes(value.kind) && typeof value.thirdParty === 'boolean' && typeof value.host === 'string' &&
       strings(value.env) && (value.settings === null || isObject(value.settings))
   if (!ok) throw new Error('SintBot binary core returned an invalid endpoint decision')

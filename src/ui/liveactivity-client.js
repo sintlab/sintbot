@@ -480,13 +480,14 @@ const projectPage = (() => {
       .pj-sentfiles{flex-direction:column;align-items:flex-start}.pj-fone{display:flex;align-items:center;gap:4px;max-width:100%}.pj-fone:has(.pj-player){flex-wrap:wrap}
       .pj-fchip:disabled{cursor:progress;opacity:.7}.pj-play .ic{--s:16;margin:0}
       .pj-player{display:block;flex:0 1 auto;min-width:0;max-width:min(100%,480px);max-height:360px;border-radius:4px;background:var(--pj-block)}audio.pj-player{background:none;width:360px;max-width:100%}
-      /* images a message carried: one alone keeps its shape (at most 360 by 280), two side by side, then rows of three squares; sunk tiles that keep their size before they load */
+      /* images a message carried: one alone keeps its shape (at most 360 by 280), more in rows of two or three at 3:2, filled by a picture near that shape and holding any other one whole; sunk tiles that keep their size before they load. A picture with a clear background stands on a light check in either theme, so dark words on it stay readable */
       .pj-gal{display:grid;gap:4px;width:fit-content;max-width:100%}.pj-ask .pj-gal{margin-left:auto}
-      .pj-gal[data-cols="2"]{grid-template-columns:repeat(2,168px)}.pj-gal[data-cols="3"]{grid-template-columns:repeat(3,120px)}
+      .pj-gal[data-cols="2"]{grid-template-columns:repeat(2,minmax(0,224px))}.pj-gal[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,168px))}
       .pj-tile{appearance:none;position:relative;display:block;max-width:100%;padding:0;border:0;border-radius:4px;overflow:hidden;background:var(--pj-block);box-shadow:var(--pj-block-edge);color:inherit;font:inherit;cursor:zoom-in}
-      .pj-gal[data-cols="1"] .pj-tile{width:240px;height:180px}.pj-gal:not([data-cols="1"]) .pj-tile{aspect-ratio:1}
-      .pj-tile img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .15s}.pj-tile img[data-on]{opacity:1}.pj-gal[data-cols="1"] .pj-tile img{object-fit:contain}
-      .pj-tile:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .5px var(--line-hi);pointer-events:none}
+      .pj-gal[data-cols="1"] .pj-tile{width:240px;height:180px}.pj-gal:not([data-cols="1"]) .pj-tile{aspect-ratio:3/2}
+      :is(.pj-tile,.pj-lb-mid,.pj-lb-dot) img{background:repeating-conic-gradient(#dcdcdc 0 25%,#ececec 0 50%) 0 0/16px 16px}
+      .pj-tile img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .15s}.pj-tile img[data-on]{opacity:1}.pj-tile img[data-whole]{position:absolute;inset:0;margin:auto;width:auto;height:auto;max-width:100%;max-height:100%}.pj-gal[data-cols="1"] .pj-tile img{object-fit:contain}
+      .pj-tile:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .5px var(--line-hi);transition:var(--tr-ui);pointer-events:none}.pj-tile:hover:after{box-shadow:inset 0 0 0 1.5px var(--sb-fg2)}
       .pj-tile:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
       .pj-tile .pj-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);color:#f2f2f2;font:500 15px/20px var(--sans)}
       .pj-tile.gone{cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px;color:var(--sb-fg2);font-size:11px;line-height:16px;text-align:center}
@@ -495,25 +496,47 @@ const projectPage = (() => {
       .pj-cap{display:flex;align-items:center;gap:6px;min-width:0;font:400 11px/16px var(--mono);color:var(--sb-fg2)}
       .pj-cap i{flex:none;font-style:normal;padding:0 5px;border-radius:2px;box-shadow:inset 0 0 0 .5px var(--line-hi);font-size:10px;line-height:16px}
       .pj-cap span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      /* an image opened: dark ground whatever the theme; who, when, where and which on top, the keys beside them, a strip of the others below */
-      .pj-lb{position:fixed;inset:0;z-index:80;display:grid;grid-template-rows:48px minmax(0,1fr) auto;background:rgba(6,6,7,.92);color:#f2f2f2}
-      .pj-lb-top{display:flex;align-items:center;gap:10px;min-width:0;padding:0 20px 0 24px;font:400 11px/16px var(--mono);color:#98989d}
-      .pj-lb-top>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pj-lb-top b{margin-right:10px;font:500 13px/20px var(--sans);color:#f2f2f2}
-      .pj-lb-keys{flex:none;margin-left:auto;display:flex;gap:6px}
-      .pj-lb-mid{position:relative;display:flex;align-items:center;justify-content:center;min-height:0;padding:8px 80px}
-      .pj-lb-mid img{max-width:100%;max-height:100%;border-radius:4px;box-shadow:0 0 0 .5px #000,0 12px 32px -12px rgba(0,0,0,.9)}
-      .pj-lb-nav{position:absolute;top:50%;transform:translateY(-50%)}.pj-lb-nav.l{left:20px}.pj-lb-nav.r{right:20px}.pj-lb-nav.l .ic{transform:scaleX(-1)}
-      .pj-lb-bot{display:flex;justify-content:center;gap:6px;padding:8px 16px 14px;min-height:22px}
-      .pj-lb-dot{appearance:none;flex:none;width:44px;height:32px;padding:0;border:0;border-radius:3px;overflow:hidden;opacity:.45;background:#0e0e0f;box-shadow:0 0 0 .5px #000;cursor:pointer}
-      .pj-lb-dot[aria-current=true]{opacity:1;box-shadow:0 0 0 1.5px #f2f2f2}.pj-lb-dot img{display:block;width:100%;height:100%;object-fit:cover}
-      .pj-lb .iconbtn{color:#f2f2f2}
+      /* an image opened: the console's own bench over the page, in its theme. A plate on top (which one, its name, whose and
+         what size; the keys), the picture on the ground, a gutter either side that turns to the one before or after, and a
+         plate below with the others. The gutter is the key's target, the cap in it is what moves: a key placed by a
+         transform would lose its place to the lift every console key has on hover. */
+      .pj-lb{position:fixed;inset:0;z-index:80;display:grid;grid-template:52px minmax(0,1fr) auto/72px minmax(0,1fr) 72px;background:var(--sb-grain),var(--bg);color:var(--ink);outline:0;animation:pj-lb-in .14s var(--sb-ease)}
+      @keyframes pj-lb-in{from{opacity:0}}@media(prefers-reduced-motion:reduce){.pj-lb{animation:none}}
+      .pj-lb-top{grid-column:1/-1;display:flex;align-items:center;gap:12px;min-width:0;padding:0 24px;background:var(--sb-plate-plain);box-shadow:inset 0 -1px 0 var(--sb-part),0 1px 0 var(--sb-part-hi);z-index:1}
+      .pj-lb-top>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .pj-lb-top .pj-lb-n{flex:none;padding:0 6px;border-radius:2px;box-shadow:inset 0 0 0 .5px var(--line-hi);font:400 11px/18px var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
+      .pj-lb-top .pj-lb-name{flex:0 1 auto;font:500 13px/20px var(--sans)}
+      .pj-lb-top .pj-lb-meta{flex:0 100 auto;font:400 11px/16px var(--mono);color:var(--dim)}
+      .pj-lb-keys{flex:none;margin-left:auto;display:flex;align-items:center;gap:8px}.pj-lb-keys>i{flex:none;width:1px;height:16px;background:var(--line-hi)}
+      .pj-lb-zoom{display:flex;align-items:center;height:28px;padding:0 2px;border-radius:999px;background:var(--sb-well);box-shadow:var(--sb-sunk)}
+      .pj-lb-zoom .iconbtn{width:24px;height:24px}.pj-lb-zoom .iconbtn .ic{--s:14}
+      .pj-lb-pct{appearance:none;width:46px;height:24px;padding:0;border:0;border-radius:4px;background:none;color:var(--dim);font:400 11px/24px var(--mono);font-variant-numeric:tabular-nums;text-align:center;cursor:pointer;transition:var(--tr-ui)}.pj-lb-pct:hover{color:var(--ink)}.pj-lb-pct:disabled{color:var(--sb-off-fg);pointer-events:none}
+      .pj-lb-mid{grid-column:1/-1;grid-row:2;position:relative;min-width:0;min-height:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+      .pj-lb-mid img{position:absolute;left:50%;top:50%;max-width:none;border-radius:3px;box-shadow:0 0 0 .5px var(--line-hi);cursor:zoom-in;-webkit-user-drag:none}
+      .pj-lb-mid[data-zoomed] img{cursor:grab;border-radius:0}.pj-lb-mid[data-drag] img{cursor:grabbing}
+      .pj-lb-mid:is([data-s=load],[data-s=gone]) img{visibility:hidden}
+      .pj-lb-say{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;font-size:13px;line-height:20px;color:var(--dim);pointer-events:none}.pj-lb-say[hidden]{display:none}.pj-lb-say .btn{pointer-events:auto}
+      .pj-lb-nav{appearance:none;grid-row:2;z-index:1;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:none;cursor:pointer}.pj-lb-nav.l{grid-column:1}.pj-lb-nav.r{grid-column:3}
+      /* closer than it fits, the picture runs under the keys: only the caps take the hand then */
+      .pj-lb:has([data-zoomed]) .pj-lb-nav{align-self:center;height:72px}
+      .pj-lb-nav .iconbtn{width:36px;height:36px;pointer-events:none}.pj-lb-nav:hover .iconbtn{color:var(--ink);filter:brightness(var(--sb-hover));transform:translateY(-1px);box-shadow:var(--sb-lift-up)}
+      .pj-lb-nav:active .iconbtn{transform:scale(.985);filter:none;background:var(--sb-key-down);box-shadow:var(--sb-gap)}
+      .pj-lb-nav:focus-visible{outline:0}.pj-lb-nav:focus-visible .iconbtn{outline:2px solid var(--focus);outline-offset:2px}
+      .pj-lb-nav:disabled{cursor:default;pointer-events:none}.pj-lb-nav:disabled .iconbtn{color:var(--sb-off-fg);background:var(--sb-key-off);box-shadow:none}
+      .pj-lb-bot{grid-column:1/-1;grid-row:3;display:flex;justify-content:center;align-items:center;gap:6px;min-width:0;padding:10px 16px;background:var(--sb-plate-plain);box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part);overflow:hidden}
+      .pj-lb-dot{appearance:none;position:relative;flex:none;width:56px;height:42px;padding:0;border:0;border-radius:4px;overflow:hidden;background:var(--sb-well);cursor:pointer}.pj-lb-dot[data-gap]{margin-left:10px}
+      .pj-lb-dot img{display:block;width:100%;height:100%;object-fit:cover;opacity:.5;transition:opacity .12s}.pj-lb-dot:is(:hover,[aria-current=true]) img{opacity:1}.pj-lb-dot img:not([src]){visibility:hidden}
+      .pj-lb-dot:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .5px var(--line-hi)}.pj-lb-dot[aria-current=true]:after{box-shadow:inset 0 0 0 2px var(--ink),inset 0 0 0 3px var(--bg)}
+      .pj-lb-dot:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+      .pj-lb[data-one] :is(.pj-lb-nav,.pj-lb-bot){display:none}
+      body:has(>.pj-lb) #toast{z-index:90;bottom:84px}
       .pj-foot{max-width:760px;margin:6px auto 0;font-size:11px;line-height:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       @media(max-width:1000px){.pj-cell[data-cell=session]{display:none}.pj-cell[data-cell=model] .pj-s{display:none}.pjmeta .pj-path{display:none}}
       @media(max-width:860px){
         .pjnav{order:4;flex:1 1 100%;flex-direction:row;align-items:center;gap:6px;margin:0 0 6px}.pjnav-h{padding:0 0 0 2px;gap:4px}.pj-q,.pj-unb{display:none}
         .pj-list{flex:1;flex-direction:row;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}.pj-list::-webkit-scrollbar{display:none}.pj-item{flex:none;max-width:180px}.pj-item .drag{display:none!important}
         .main:has(#project.on) .pbody{display:block;overflow:visible}#project.on{flex:none;height:calc(100dvh - 176px);min-height:420px}
-        .pj-strip{height:auto;flex-wrap:wrap}.pj-cell{flex:1 1 50%;height:36px;padding:0 12px}.pj-cell:first-child{padding-left:16px}.pj-cell:last-child{padding-right:16px}.pj-cell[data-cell=context]{order:1;flex:1 1 100%;padding-left:16px;border-left:0;box-shadow:inset 0 1px 0 var(--sb-part)}.pj-cell[data-cell=context] .pj-track{max-width:none}.pj-flow{padding:16px 16px 24px}.pj-dock{padding:10px 16px}.pj-ask{max-width:92%}.pj-gal[data-cols="2"]{grid-template-columns:repeat(2,minmax(0,140px))}.pj-gal[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,96px))}.pj-lb-mid{padding:8px 12px}.pj-lb-nav{display:none}.pj-hold,.pj-warn{padding-left:16px;padding-right:16px}.pj-latest{right:16px}
+        .pj-strip{height:auto;flex-wrap:wrap}.pj-cell{flex:1 1 50%;height:36px;padding:0 12px}.pj-cell:first-child{padding-left:16px}.pj-cell:last-child{padding-right:16px}.pj-cell[data-cell=context]{order:1;flex:1 1 100%;padding-left:16px;border-left:0;box-shadow:inset 0 1px 0 var(--sb-part)}.pj-cell[data-cell=context] .pj-track{max-width:none}.pj-flow{padding:16px 16px 24px}.pj-dock{padding:10px 16px}.pj-ask{max-width:92%}.pj-lb{grid-template-columns:52px minmax(0,1fr) 52px}.pj-lb-nav,.pj-lb-bot{grid-row:3}.pj-lb .pj-lb-nav{align-self:stretch;height:auto}.pj-lb-nav{background:var(--sb-plate-plain);box-shadow:inset 0 1px 0 var(--sb-part-hi),0 -1px 0 var(--sb-part)}.pj-lb-bot{grid-column:2;padding:8px 0}.pj-lb-top{padding:0 12px 0 16px;gap:8px}.pj-lb-top .pj-lb-meta,.pj-lb-zoom,.pj-lb-zoom+i{display:none}.pj-hold,.pj-warn{padding-left:16px;padding-right:16px}.pj-latest{right:16px}
       }
       @media(prefers-reduced-motion:reduce){.pj-lamp[data-s=busy]{animation:none}.pj-fill{transition:none}}`
     document.head.append(css)
@@ -1439,9 +1462,9 @@ const projectPage = (() => {
   // and every one of a project goes when another is opened. A tile showing one
   // that goes is emptied too unless it is near the view; it loads again when it
   // comes near (the browser keeps a copy).
-  const MAX_BLOBS = 60, blobs = new Map(), users = new Map() // key -> tiles drawn with it
+  const MAX_BLOBS = 60, blobs = new Map(), users = new Map(), weight = new Map() // key -> tiles drawn with it; key -> bytes
   function letGo(key) {
-    const made = blobs.get(key); blobs.delete(key); made?.then(url => URL.revokeObjectURL(url), () => {})
+    const made = blobs.get(key); blobs.delete(key); weight.delete(key); made?.then(url => URL.revokeObjectURL(url), () => {})
     for (const tile of users.get(key) || []) tile._unload?.()
     users.delete(key)
   }
@@ -1451,7 +1474,7 @@ const projectPage = (() => {
     let made = blobs.get(key)
     if (made && !again) { blobs.delete(key); blobs.set(key, made); return made }
     if (made) letGo(key)
-    made = fetchImage(chatId, ref, again).then(blob => URL.createObjectURL(blob))
+    made = fetchImage(chatId, ref, again).then(blob => { weight.set(key, blob.size); return URL.createObjectURL(blob) })
     made.catch(() => { if (blobs.get(key) === made) blobs.delete(key) })
     blobs.set(key, made)
     while (blobs.size > MAX_BLOBS) letGo(blobs.keys().next().value)
@@ -1559,7 +1582,7 @@ const projectPage = (() => {
   }
   const nearEnd = () => !!page && page.flow.scrollHeight - page.flow.scrollTop - page.flow.clientHeight < 120
   function tileNode(chatId, item, cols, more, at) {
-    const tile = node('button', 'pj-tile'), label = item.name || tr('图片', 'Image'); tile.type = 'button'
+    const tile = node('button', 'pj-tile'), label = item.name || tr('图片', 'Image'); tile.type = 'button'; tile.dataset.at = at
     tile.setAttribute('aria-label', tr('查看 ', 'View ') + label); if (item.name) tile.title = item.name
     if (cols === 1) shape(tile, dims.get(item.ref))
     const cover = more ? node('span', 'pj-n', '+' + more) : null
@@ -1572,7 +1595,8 @@ const projectPage = (() => {
         const img = node('img'); img.alt = label; img.decoding = 'async'
         img.onload = () => {
           const end = nearEnd()
-          if (cols === 1) { const wh = [img.naturalWidth, img.naturalHeight]; dims.set(item.ref, wh); if (dims.size > 500) dims.delete(dims.keys().next().value); shape(tile, wh) }
+          if (cols === 1) { img.dataset.whole = ''; const wh = [img.naturalWidth, img.naturalHeight]; dims.set(item.ref, wh); if (dims.size > 500) dims.delete(dims.keys().next().value); shape(tile, wh) }
+          else { const k = img.naturalWidth / img.naturalHeight / 1.5; img.toggleAttribute('data-whole', Math.max(k, 1 / k) > 1.15) }
           img.dataset.on = ''
           if (end) page.flow.scrollTop = page.flow.scrollHeight
         }
@@ -1622,51 +1646,176 @@ const projectPage = (() => {
     }
     return out
   }
+  // One image over the page, with every other one of the conversation a key away. It opens to fit; a click, the wheel with
+  // Ctrl or a pinch goes closer, a drag moves it. Closed, the page stands at the image last looked at.
   function lightbox(chatId, at, from) {
-    const list = imagesOf(chatId)
-    let i = Math.max(0, list.findIndex(e => e.at === at))
+    const list = imagesOf(chatId), first = Math.max(0, list.findIndex(e => e.at === at))
     if (!list.length) return
+    let i = first, start = 0, nat = null, scale = 1, x = 0, y = 0, fitted = true, wait = 0
     const box = node('div', 'pj-lb'), top = node('div', 'pj-lb-top'), mid = node('div', 'pj-lb-mid'), bot = node('div', 'pj-lb-bot')
-    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true')
-    const line = node('span'), keys = node('span', 'pj-lb-keys'), img = node('img')
-    const key = (cls, icon, zh, en, run) => { const k = node('button', 'iconbtn' + (cls ? ' ' + cls : '')); k.type = 'button'; k.innerHTML = icon; const tip = tr(zh, en); k.title = tip; k.setAttribute('aria-label', tip); k.onclick = e => { e.stopPropagation(); run() }; return k }
-    const save = key('', IC.download, '下载', 'Download', () => void saveImage(list[i]))
-    const shut = key('', IC.x, '关闭', 'Close', () => close())
-    keys.append(save, shut); top.append(line, keys)
-    const prev = key('pj-lb-nav l', IC.chevronRight, '上一张', 'Previous', () => go(-1)), next = key('pj-lb-nav r', IC.chevronRight, '下一张', 'Next', () => go(1))
-    mid.append(img); if (list.length > 1) mid.append(prev, next)
-    box.append(top, mid, bot)
-    const show = () => {
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', tr('查看图片', 'Image viewer')); box.setAttribute('data-i18n-skip', ''); box.tabIndex = -1
+    if (list.length === 1) box.dataset.one = ''
+    const key = (icon, tip, run) => { const k = node('button', 'iconbtn'); k.type = 'button'; k.innerHTML = icon; k.title = tip; k.setAttribute('aria-label', tip); k.onclick = run; return k }
+    const count = node('span', 'pj-lb-n'), name = node('span', 'pj-lb-name'), meta = node('span', 'pj-lb-meta'), keys = node('span', 'pj-lb-keys')
+    const zoom = node('span', 'pj-lb-zoom'), pct = node('button', 'pj-lb-pct'); pct.type = 'button'
+    const less = key(IC.minus, tr('缩小', 'Zoom out'), () => near(scale / 1.5)), more = key(IC.plus, tr('放大', 'Zoom in'), () => near(scale * 1.5))
+    less.classList.add('sm'); more.classList.add('sm'); pct.onclick = () => fitted && fit() < .995 ? near(1) : reset()
+    zoom.append(less, pct, more)
+    const copy = key(IC.copy, tr('复制图片', 'Copy image'), () => void copyImage(chatId, list[i]))
+    const show = key(IC.folder, revealWord(), () => void reveal(chatId, list[i]))
+    const save = key(IC.download, tr('下载', 'Download'), () => void saveImage(chatId, list[i])), shut = key(IC.x, tr('关闭', 'Close'), () => close())
+    copy.hidden = typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write
+    keys.append(zoom, node('i'), ...(copy.hidden ? [] : [copy]), show, save, node('i'), shut); top.append(count, name, meta, keys)
+    const turn = (side, icon, tip, d) => { const k = node('button', 'pj-lb-nav ' + side), cap = node('span', 'iconbtn'); k.type = 'button'; k.setAttribute('aria-label', tip); cap.innerHTML = icon; k.append(cap); k.onclick = () => go(i + d); return k }
+    const prev = turn('l', IC.chevronLeft, tr('上一张', 'Previous'), -1), next = turn('r', IC.chevronRight, tr('下一张', 'Next'), 1)
+    const img = node('img'), say = node('div', 'pj-lb-say'); img.draggable = false; say.hidden = true; mid.append(img, say)
+    count.setAttribute('aria-live', 'polite'); box.append(top, prev, mid, next, bot)
+    const ready = on => { for (const k of [pct, copy, save, ...(on ? [] : [less, more])]) k.disabled = !on }
+    // ── how close ──
+    const room = () => [mid.clientWidth, mid.clientHeight]
+    const fit = () => { if (!nat) return 1; const [w, h] = room(), pad = innerWidth > 860 ? (list.length > 1 ? 144 : 48) : 24; return Math.min(1, Math.max(.02, Math.min((w - pad) / nat[0], (h - 48) / nat[1]))) }
+    const place = () => {
+      if (!nat) return
+      const [w, h] = room(), iw = nat[0] * scale, ih = nat[1] * scale, mx = Math.max(0, (iw - w) / 2), my = Math.max(0, (ih - h) / 2)
+      x = Math.min(mx, Math.max(-mx, x)); y = Math.min(my, Math.max(-my, y))
+      img.style.width = iw + 'px'; img.style.height = ih + 'px'; img.style.transform = `translate(${Math.round(x - iw / 2)}px,${Math.round(y - ih / 2)}px)`
+      mid.toggleAttribute('data-zoomed', !fitted); pct.textContent = Math.round(scale * 100) + '%'; pct.setAttribute('aria-label', tr('缩放 ', 'Zoom ') + pct.textContent)
+      pct.title = fitted ? tr('按原大看', 'Actual size') : tr('放进窗口', 'Fit to window'); less.disabled = fitted; more.disabled = scale >= 8
+    }
+    const reset = () => { scale = fit(); x = y = 0; fitted = true; place() }
+    // Closer or further around a point of the picture's room (its middle unless one is given), never smaller than it fits.
+    const near = (to, px = 0, py = 0) => {
+      if (!nat) return
+      const least = fit(); to = Math.min(8, to)
+      if (to <= least * 1.005) { reset(); return }
+      x = px - (px - x) * to / scale; y = py - (py - y) * to / scale; scale = to; fitted = false; place()
+    }
+    const spot = e => { const r = mid.getBoundingClientRect(); return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2] }
+    // ── which one ──
+    const tell = text => { say.hidden = !text; say.replaceChildren(...(text ? [node('span', '', text)] : [])) }
+    const details = e => {
+      const n = weight.get(chatId + ':' + e.ref)
+      meta.textContent = [e.name ? e.who : '', stamp(e.ts), e.where, nat ? nat[0] + ' × ' + nat[1] : '', n ? sizeText(n) : ''].filter(Boolean).join(' · '); meta.title = meta.textContent
+    }
+    const paint = (again = false) => {
       const e = list[i]
-      line.replaceChildren(node('b', '', e.who), document.createTextNode([stamp(e.ts), e.where, list.length > 1 ? (i + 1) + ' / ' + list.length : ''].filter(Boolean).join(' · ')))
-      img.alt = e.name || tr('图片', 'Image'); img.removeAttribute('src')
-      imageOf(chatId, e.ref).then(url => { if (list[i] === e) img.src = url }, () => { if (list[i] === e) img.alt = tr('这张图取不到了', 'This image could not be loaded') })
-      // The two beside it are read ahead; the strip shows at most five either side.
-      for (const d of [-1, 1]) { const n = list[i + d]; if (n) imageOf(chatId, n.ref).catch(() => {}) }
-      bot.replaceChildren()
-      if (list.length > 1) for (let k = Math.max(0, i - 5); k <= Math.min(list.length - 1, i + 5); k++) {
-        const dot = node('button', 'pj-lb-dot'), small = node('img'); dot.type = 'button'; dot.setAttribute('aria-label', (k + 1) + ' / ' + list.length)
-        if (k === i) dot.setAttribute('aria-current', 'true')
-        imageOf(chatId, list[k].ref).then(url => { small.src = url }, () => {})
-        dot.append(small); const to = k; dot.onclick = e2 => { e2.stopPropagation(); i = to; show() }; bot.append(dot)
+      ready(false); count.textContent = (i + 1) + ' / ' + list.length; count.hidden = list.length < 2
+      name.textContent = e.name || e.who; name.title = e.name || ''; nat = null; details(e)
+      prev.disabled = i === 0; next.disabled = i === list.length - 1; show.hidden = !(chatOf(chatId).canReveal && e.ref.startsWith('p:'))
+      img.alt = e.name || tr('图片', 'Image')
+      // The one before stays until this one is here; only a slow one is said to be coming.
+      clearTimeout(wait); wait = setTimeout(() => { mid.dataset.s = 'load'; tell(tr('正在读取', 'Loading')) }, 200)
+      const lost = () => {
+        if (list[i] !== e || !box.isConnected) return
+        clearTimeout(wait); mid.dataset.s = 'gone'; pct.textContent = '–'; pct.removeAttribute('aria-label'); tell(tr('这张图取不到了', 'This image could not be loaded'))
+        const retry = node('button', 'btn', tr('重试', 'Try again')); retry.type = 'button'; retry.onclick = () => paint(true); say.append(retry)
       }
+      imageOf(chatId, e.ref, again).then(url => {
+        if (list[i] !== e || !box.isConnected) return
+        img.onload = () => { if (list[i] !== e || !box.isConnected) return; clearTimeout(wait); delete mid.dataset.s; tell(''); nat = [img.naturalWidth || 1, img.naturalHeight || 1]; details(e); ready(true); reset() }
+        img.onerror = lost; img.src = url
+      }, lost)
+      // The two beside it are read ahead.
+      for (const d of [-1, 1]) { const n = list[i + d]; if (n) imageOf(chatId, n.ref).catch(() => {}) }
+      strip()
     }
-    const go = d => { if (list.length < 2) return; i = (i + d + list.length) % list.length; show() }
-    const close = () => { box.remove(); document.removeEventListener('keydown', onKey, true); if (from?.isConnected) from.focus() }
+    // As many of the others as there is room for; the row stands still until the one looked at comes to its end. A wider gap: another message.
+    const dots = new Map(), said = e => e.at.slice(0, e.at.lastIndexOf(':'))
+    const strip = () => {
+      if (list.length < 2) return
+      const n = Math.min(list.length, Math.max(3, Math.min(17, Math.floor((innerWidth - (innerWidth > 860 ? 80 : 120)) / 66))))
+      if (i < start + 1 || i > start + n - 2) start = i - (n >> 1)
+      start = Math.max(0, Math.min(list.length - n, start))
+      const row = []
+      for (let k = start; k < start + n; k++) {
+        let dot = dots.get(k)
+        if (!dot) {
+          const small = node('img'); small.alt = ''; dot = node('button', 'pj-lb-dot'); dot.type = 'button'; dot.setAttribute('aria-label', (k + 1) + ' / ' + list.length); dot.append(small); dot.onclick = () => go(k); dots.set(k, dot)
+          imageOf(chatId, list[k].ref).then(url => { small.src = url }, () => {})
+        }
+        dot.toggleAttribute('data-gap', k > start && said(list[k]) !== said(list[k - 1]))
+        if (k === i) dot.setAttribute('aria-current', 'true'); else dot.removeAttribute('aria-current')
+        row.push(dot)
+      }
+      if (row.length !== bot.children.length || row.some((d, k) => bot.children[k] !== d)) bot.replaceChildren(...row)
+    }
+    const go = to => { if (to < 0 || to >= list.length || to === i) return; i = to; paint() }
+    // ── hand and keys ──
+    // One finger or the button held moves a picture that is closer than it fits; two fingers go closer; a flick at rest turns to the next.
+    const hold = new Map(); let moved = false, apart = 0, begun = null
+    const gap = () => { const [a, b] = [...hold.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }
+    mid.onpointerdown = e => {
+      if (e.button || e.ctrlKey || e.target.closest?.('.btn')) return
+      hold.set(e.pointerId, spot(e)); try { mid.setPointerCapture(e.pointerId) } catch {}
+      if (hold.size === 1) { moved = false; begun = { at: spot(e), on: e.target === img } } else { moved = true; apart = gap() }
+    }
+    mid.onpointermove = e => {
+      const was = hold.get(e.pointerId); if (!was) return
+      // The button came up where the page could not see it (a menu, another window): let go.
+      if (e.pointerType === 'mouse' && !e.buttons) { hold.clear(); apart = 0; delete mid.dataset.drag; return }
+      const now = spot(e); hold.set(e.pointerId, now)
+      if (hold.size === 2) { const [a, b] = [...hold.values()], g = gap(); if (apart) near(scale * g / apart, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); apart = g; return }
+      if (!moved && Math.hypot(now[0] - begun.at[0], now[1] - begun.at[1]) < 4) return
+      moved = true
+      if (!fitted) { mid.dataset.drag = ''; x += now[0] - was[0]; y += now[1] - was[1]; place() }
+    }
+    const drop = e => {
+      if (!hold.delete(e.pointerId)) return
+      delete mid.dataset.drag; if (hold.size) return
+      const now = spot(e), dx = now[0] - begun.at[0]
+      if (e.type === 'pointercancel') { apart = 0; return }
+      if (moved) { if (fitted && !apart && e.pointerType === 'touch' && Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(now[1] - begun.at[1])) go(i + (dx < 0 ? 1 : -1)) }
+      // A click beside the picture closes; one on it goes closer there, and back.
+      else if (!begun.on) close()
+      else if (!fitted) reset()
+      else { const f = fit(); near(f < .6 ? 1 : f * 2, ...now) }
+      apart = 0
+    }
+    mid.onpointerup = drop; mid.onpointercancel = drop
+    box.addEventListener('wheel', e => {
+      e.preventDefault()
+      if (e.ctrlKey || e.metaKey) near(scale * Math.exp(-e.deltaY * (e.deltaMode ? .1 : .01)), ...spot(e))
+      else if (!fitted) { x -= e.deltaX; y -= e.deltaY; place() }
+    }, { passive: false })
+    // Safari and the desktop app report a trackpad pinch as gestures, not as the wheel.
+    let base = 1
+    box.addEventListener('gesturestart', e => { e.preventDefault(); base = scale })
+    box.addEventListener('gesturechange', e => { e.preventDefault(); if (!hold.size) near(base * e.scale, ...spot(e)) })
     const onKey = e => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() }
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); go(e.key === 'ArrowLeft' ? -1 : 1) }
+      const run = { Escape: () => close(), ArrowLeft: () => go(i - 1), ArrowRight: () => go(i + 1), Home: () => go(0), End: () => go(list.length - 1),
+        '+': () => near(scale * 1.5), '=': () => near(scale * 1.5), '-': () => near(scale / 1.5), 0: reset, 1: () => near(1) }[e.key]
+      if (run && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); run(); return }
+      if (e.key !== 'Tab') return
+      const all = [...box.querySelectorAll('button:not(:disabled)')].filter(k => k.offsetParent), n = all.indexOf(document.activeElement)
+      e.preventDefault(); e.stopPropagation(); all[(n < 0 ? (e.shiftKey ? all.length - 1 : 0) : n + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus()
     }
-    // A click on the dark ground closes; one on the image or a key does not.
-    box.onclick = e => { if (e.target === box || e.target === mid || e.target === bot || e.target === top) close() }
-    document.addEventListener('keydown', onKey, true); document.body.append(box); show(); shut.focus()
+    const resized = () => { if (fitted) reset(); else place(); strip() }
+    const close = () => {
+      clearTimeout(wait); box.remove(); document.removeEventListener('keydown', onKey, true); removeEventListener('resize', resized)
+      // Its tile, or the last one of its message when it stands behind "+n".
+      const tiles = i === first || chatId !== selected ? [] : [...page.flow.querySelectorAll('.pj-tile')], e = list[i]
+      const to = tiles.find(t => t.dataset.at === e.at) || tiles.filter(t => t.dataset.at.startsWith(said(e) + ':')).pop()
+      if (to) { to.scrollIntoView({ block: 'center' }); to.focus({ preventScroll: true }) } else if (from?.isConnected) from.focus({ preventScroll: true })
+    }
+    document.addEventListener('keydown', onKey, true); addEventListener('resize', resized); document.body.append(box); paint(); box.focus()
   }
-  async function saveImage(e) {
+  async function saveImage(chatId, e) {
     try {
-      const url = await imageOf(selected, e.ref), a = node('a')
+      const url = await imageOf(chatId, e.ref), a = node('a')
       const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' }[(await (await fetch(url)).blob()).type] || ''
       a.href = url; a.download = e.name || 'image' + ext; document.body.append(a); a.click(); a.remove()
     } catch { toast(tr('这张图取不到了', 'This image could not be loaded'), 'err') }
+  }
+  // The clipboard takes PNG only: any other kind is drawn again as one. The promise goes in unread, as Safari asks.
+  async function copyImage(chatId, e) {
+    const png = async () => {
+      const blob = await (await fetch(await imageOf(chatId, e.ref))).blob()
+      if (blob.type === 'image/png') return blob
+      const map = await createImageBitmap(blob), c = node('canvas'); c.width = map.width; c.height = map.height; c.getContext('2d').drawImage(map, 0, 0)
+      return new Promise((done, fail) => c.toBlob(b => b ? done(b) : fail(new Error('no picture')), 'image/png'))
+    }
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]); toast(tr('图片已复制', 'Image copied'), 'ok') }
+    catch { toast(tr('没能复制这张图，可以改用下载', 'Could not copy this image; download it instead'), 'err') }
   }
   // What stays in the box once a message went: the words typed and the files
   // added while it was on its way. Words that still begin with what was sent

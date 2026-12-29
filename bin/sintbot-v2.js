@@ -744,6 +744,8 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
               return out
             },
             durableV2ModelCatalog: (name, provider, opts) => modelCatalog(name, provider, opts),
+            // The image model a turn's card offers, from the list the catalog keeps (src/imagegen.js runs it).
+            durableV2ImageModel: (name, provider) => modelCatalog.imageModel(name, provider),
             durableV2ModelCard: state => buildModelCard(state),
             durableV2UsageProbe: usageProbe, durableV2Issues: issues,
             durableV2Version: require('../package.json').version,
@@ -1005,6 +1007,11 @@ async function startMultiGroupService({ installation, preflightOnly, uiEnabled =
       .map(p => p.runner === 'codex' ? 'codex' : !p.baseUrl ? 'claude' : '').filter(Boolean))
     const warm = setTimeout(() => { void modelCatalog.warm([...runners]).catch(() => {}) }, 30_000)
     warm.unref?.()
+    // Each card's model list (custom and preset) is asked for at once, one small request each: the first turn after
+    // a start then knows whether the card can make pictures.
+    for (const [name, p] of Object.entries(cfg.providers || {})) {
+      if (p && !p.hidden && p.runner !== 'codex') { try { modelCatalog.imageModel(name, p) } catch {} }
+    }
     scheduleCardDefaultsMigration({ service, configControl, updater, cfg, stateDir,
       log: message => process.stderr.write(`SintBot · ${message}\n`) })
   } catch (error) {
@@ -1064,6 +1071,7 @@ Usage:
   sintbot config restore <version> [--config <absolute path>] [--data-dir <absolute path>]
   sintbot slack send-file|send-image <relative-path> | history|thread [count]
   sintbot feishu <action> [arguments…] [--chat <oc_…>] [--config <path>]
+  sintbot image "<prompt>" [--ref <project image> …] [--shape square|landscape|portrait] [--count 1-4] [--transparent] [--name <name>] [--no-send]
   sintbot version
   sintbot help
 
@@ -1087,6 +1095,9 @@ browser link asks the console for a one-time link to one page of the robot brows
 its address, for a script that drives it.
 slack shares project files and reads recent messages of a Slack channel, thread or direct message through the
 running service, from that conversation's own task context.
+image makes or edits pictures at the endpoint of a Claude Code task's model card, when that endpoint offers the
+OpenAI image interface: the original goes to the project's generated/ (and to the Feishu group or Slack
+conversation), a small preview to generated/.preview/. It runs only inside such a task.
 Scheduled tasks are managed in the console; they are kept in the data directory, fire at most once and are
 not made up for when missed. Canvas, terminal chat and other chat platforms are unavailable.
 A group whose last result cannot be proven is held alone; the other groups keep serving.
@@ -1126,7 +1137,7 @@ async function main(argv = process.argv.slice(2)) {
     process.exitCode = await require('../src/macservice').runMacServiceCommand(rest, { entry: __filename })
     return
   }
-  if (!['init', 'start', 'connect', 'incident', 'config', 'feishu', 'wecom', 'slack', 'browser'].includes(sub)) {
+  if (!['init', 'start', 'connect', 'incident', 'config', 'feishu', 'wecom', 'slack', 'browser', 'image'].includes(sub)) {
     throw new Error(`${sub} is unavailable in this release; use sintbot help`)
   }
   if (process.platform !== 'darwin' && process.platform !== 'win32') throw new Error('this release supports macOS and Windows only')
@@ -1142,6 +1153,11 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (sub === 'slack') {
     await require('../src/slacktools').runSlackAction(rest)
+    return
+  }
+  if (sub === 'image') {
+    // A turn's pictures, at the endpoint of its model card (src/imagegen.js).
+    process.exitCode = await require('../src/imagegen').runImageCommand(rest)
     return
   }
   if (sub === 'browser') {

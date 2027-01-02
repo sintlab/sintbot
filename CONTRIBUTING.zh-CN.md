@@ -2,7 +2,7 @@
 
 [English](./CONTRIBUTING.md) · 简体中文
 
-本仓包含 SintBot 1.4.32 的平台集成、文档及带内置核心的运行产物。本版支持 macOS、1–32 个 Slack 会话（私聊或频道）、飞书群或企业微信会话（单聊或群）、每个项目选用 Codex 或 Claude Code、群内命令与本机控制台。
+本仓包含 SintBot 的平台集成、文档及带内置核心的运行产物。当前版本支持 macOS 和 Windows、合计 1–32 个项目对话（Slack 私聊或频道、飞书群）、每个项目选用 Codex 或 Claude Code、群内命令、后台服务与本机控制台。
 
 ## 验证修改
 

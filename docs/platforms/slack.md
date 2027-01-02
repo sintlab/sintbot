@@ -84,7 +84,7 @@ Keep your Mac awake and the SintBot service running. Closing the window does not
 | "You pasted the bot token…" or another token kind | Paste each token in its own field: `xapp-` first, `xoxb-` second. |
 | The app-level token is refused | Generate a new one under **Basic Information → App-Level Tokens** with `connections:write`. |
 | "The two tokens belong to different Slack apps" | Copy both tokens from the same app's settings. |
-| "Could not reach Slack" | Check the network. If this Mac reaches Slack through a proxy (for example on mainland-China networks), enter it under **Proxy** in the Slack step of the setup page and try again. For an installation already in use, set the `proxy` block in the configuration (such as `{"https": "http://127.0.0.1:7890"}`) and restart the service; it applies to both the checks and the connection. |
+| "Could not reach Slack" | Check the network. If this Mac reaches Slack through a proxy (for example on mainland-China networks), enter it under **Proxy** in the Slack step of the setup page and try again. For an installation already in use, set the network proxy under **Settings → General** in the console and restart the service; it applies to both the checks and the connection. |
 | The app is missing scopes | Create the app again from the link, or add the scopes on the app's **App Manifest** page and click **Reinstall to Workspace**. |
 | Waiting for a message times out | Send the bot a direct message, or invite it to the channel before you @mention it, then retry. |
 | The bot does not answer in a channel | @mention it, and check it has been invited (`/invite @your-bot-name`). If it replies that the channel is not connected to a project yet, add the channel in the console (the sidebar lists it under the projects, with **Add this channel**). |
@@ -97,5 +97,3 @@ Keep your Mac awake and the SintBot service running. Closing the window does not
 If the link does not open, go to [api.slack.com/apps](https://api.slack.com/apps), choose **Create New App → From a manifest**, pick the workspace and paste [`slack-app-manifest.yaml`](../slack-app-manifest.yaml). Continue from step 2. This manifest does not declare a Slack Agent; if you do want one, remove the `# ` in front of the three lines named at the top of the file (see step 1 for what it does and what cannot be undone).
 
 Do not turn on token rotation for the app: it cannot be turned off again, and the bot token would then expire every 12 hours.
-
-How the adapter works and the Slack platform facts behind it: [SLACK.md](../SLACK.md).

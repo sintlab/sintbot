@@ -84,7 +84,7 @@ SintBot 显示「等待你的消息」时，点「在 Slack 里打开机器人�
 | 提示「你贴的是 Bot Token」或别的令牌 | 两枚令牌各贴各的框：先 `xapp-`，后 `xoxb-`。 |
 | 应用级令牌被拒绝 | 在 **Basic Information → App-Level Tokens** 重新生成一枚，权限选 `connections:write`。 |
 | 提示「两枚令牌来自不同的 Slack 应用」 | 两枚令牌都从同一个应用的设置页复制。 |
-| 提示「连不上 Slack」 | 检查网络。这台 Mac 要经代理访问 Slack 时（例如中国大陆网络），在接入页 Slack 步骤的「代理」里填上地址再试。已经在用的安装，在配置里设置 `proxy`（如 `{"https": "http://127.0.0.1:7890"}`）后重启服务，验证和连接都会走它。 |
+| 提示「连不上 Slack」 | 检查网络。这台 Mac 要经代理访问 Slack 时（例如中国大陆网络），在接入页 Slack 步骤的「代理」里填上地址再试。已经在用的安装，在控制台「设置 → 通用设置」里填网络代理，重启服务后，验证和连接都会走它。 |
 | 提示应用缺少权限 | 用链接重新创建应用，或在应用的 **App Manifest** 页补上权限后点 **Reinstall to Workspace**。 |
 | 等待消息超时 | 给机器人发一条私聊，或先把它请进频道再 @它，然后重试。 |
 | 机器人在频道里不回话 | 要 @它，并确认已经用 `/invite @机器人名` 请进频道。它回复这个频道还没连接项目时，到控制台添加这个频道（侧栏项目列表下会列出它，点「添加这个频道」）。 |
@@ -97,5 +97,3 @@ SintBot 显示「等待你的消息」时，点「在 Slack 里打开机器人�
 链接打不开时，到 [api.slack.com/apps](https://api.slack.com/apps) 选择 **Create New App → From a manifest**，选工作区并粘贴 [`slack-app-manifest.yaml`](../../slack-app-manifest.yaml)，然后从第 2 步继续。这份清单默认不声明 Slack Agent；确实要声明的话，按文件开头的说明去掉三行前面的 `# `（效果和不可撤销的部分见第 1 步）。
 
 不要给应用打开令牌轮换：它是单向开关，打开后关不掉，Bot Token 会每 12 小时过期。
-
-适配器的机制和背后的 Slack 平台事实见 [SLACK.md](../SLACK.md)。

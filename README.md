@@ -23,7 +23,7 @@
 
 SintBot is a free, open-source personal AI agent that runs on your own computer, Mac or Windows. You message it in Slack or Feishu, and it does the work on your computer: it reads and changes code, designs, runs scripts and reports back. On your own, it is your assistant in a direct message. In a team's channel or project group, it is a teammate anyone there can hand work to. Either way a conversation is bound to a project directory, and everything runs on your own machine.
 
-SintBot uses **Claude Code** and **Codex** as agent runners, with tools, MCP servers, skills and project instructions. Each group chooses its runner and model: Claude through Claude Code, GPT through Codex, or GLM, MiniMax, DeepSeek and other compatible endpoints through Claude Code.
+SintBot uses **Claude Code** and **Codex** as agent runners, with tools, MCP servers, skills and project instructions. Each group chooses its runner and model: Claude through Claude Code, GPT through Codex, or DeepSeek, GLM, Kimi, MiniMax and other compatible endpoints through Claude Code.
 
 SintBot is free and open source, distributed under the [PolyForm Shield License 1.0.0](./LICENSE).
 
@@ -68,7 +68,7 @@ The runner handles tools and project work; the model handles reasoning and gener
 
 | Runner | Models and providers |
 |---|---|
-| **Claude Code** | Claude, or GLM, MiniMax, DeepSeek and other Anthropic-compatible endpoints |
+| **Claude Code** | Claude, or DeepSeek, GLM, Kimi, MiniMax and other Anthropic-compatible endpoints |
 | **Codex** | GPT models available through your configured Codex account |
 
 Choose a model for each project and keep durable context in shared project notes. Account requirements, available models and usage limits follow the provider you choose. See [models on the website](https://sintbot.com/#models) for the product overview and the installation guide for setup.
@@ -81,7 +81,7 @@ Choose a model for each project and keep durable context in shared project notes
 | **Commands** | Check status, switch models, stop work or start a fresh conversation from the group. See the [usage guide](https://sintbot.com/guide/usage/). |
 | **Permissions** | Set permissions per group: read-only, developer or full trust. Configure allowed tools, mask secrets in outgoing messages and choose how personal data is handled. |
 | **Scheduled tasks** | Cron, aliases such as `daily`, or plain “every day at 09:00”. A task can wake the agent, post a reminder or run a script, once or on a schedule. |
-| **Design** | Design pages and interfaces in the project itself, from a description or a reference image, and review the result in the chat. |
+| **Design** | Design pages and interfaces in the project itself, from a description or a reference image, and review the result in the chat. With a Claude Code model card whose endpoint also offers the OpenAI image interface, SintBot makes and edits pictures itself. |
 | **Files & browser** | Screenshots, pages and other results come back to the chat as files. When a browser task needs sign-in or verification, a group member takes over through a one-time link. |
 | **Console** | A local web page with a page per project: its conversation, and a box to send tasks with screenshots and files. Models, permissions, plugins, scheduled tasks and queues are managed there too. Available in English or Chinese. |
 | **Operations** | Manage task limits and concurrency, follow failures and check progress from the console. Preserve task state when investigating an interrupted run. |
@@ -115,13 +115,13 @@ This README introduces SintBot's overall product workflow. For installation requ
 <details>
 <summary><b>Do I need a Claude subscription?</b></summary>
 
-No. Claude Code can use compatible model providers such as GLM, MiniMax and DeepSeek; Codex provides the GPT route. Follow the installation guide for the currently distributed setup and the chosen provider’s account requirements.
+No. Claude Code can use compatible model providers such as DeepSeek, GLM, Kimi and MiniMax; Codex provides the GPT route. Follow the installation guide for the currently distributed setup and the chosen provider’s account requirements.
 </details>
 
 <details>
 <summary><b>Can I use it in mainland China?</b></summary>
 
-Feishu and providers such as DeepSeek, GLM and MiniMax offer mainland services. Choose the appropriate regional endpoint and check that the machine can reach your chat platform and model provider. The [Chinese website](https://sintbot.com/zh/) has the product introduction and installation instructions.
+Feishu and providers such as DeepSeek, GLM, Kimi and MiniMax offer mainland services. Choose the appropriate regional endpoint and check that the machine can reach your chat platform and model provider. The [Chinese website](https://sintbot.com/zh/) has the product introduction and installation instructions.
 </details>
 
 <details>
@@ -133,7 +133,7 @@ No. SintBot runs on a computer you keep on, a Mac or a Windows PC. It only makes
 <details>
 <summary><b>Does switching models lose the project's memory?</b></summary>
 
-A switch starts a fresh conversation. Project files and saved shared notes in `CLAUDE.md` and `AGENTS.md` remain available, but the full chat transcript and an agent's private memory are not automatically shared. Save important decisions in the project before switching.
+Changing the model or thinking depth within one provider continues the conversation. Moving to another provider, or between Claude Code and Codex, starts a fresh one: project files and saved shared notes in `CLAUDE.md` and `AGENTS.md` remain available, but the full chat transcript and an agent's private memory are not automatically shared. Save important decisions in the project first.
 </details>
 
 <details>
